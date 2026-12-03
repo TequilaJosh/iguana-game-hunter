@@ -325,6 +325,7 @@ namespace GameTracker.Views
             Step(1, "Settings → Chat → ⚙ Features is the control room for chat: the chatter-count header (total or per platform, on the overlay or not), points, perks, replies, and redeems.");
             Step(2, "Chat style: classic log, or colored boxes — pick up to 10 rotating colors (click a swatch for the color picker).");
             Step(3, "Point redeems: map a !command to Confetti, Fireworks, Screen shake, a Custom image, a Video, or one of your saved voice morphs. Set the point cost (0 = free), and use ▶ to test any of them instantly.");
+            Step(4, "Tick \"mid-sentence\" on a redeem and it fires on its word anywhere in a message, exactly like a sound alert — so a video can play when someone just says the word, no ! and no command. Pair it with a cost of 0 for a free trigger. Whole words only (\"boom\" won't fire on \"boombox\"), typing the command still works, and if the redeem does cost points, anyone who can't afford it is passed over quietly instead of being told off.");
 
             Section("Sound alerts");
             Img("soundalerts.png");

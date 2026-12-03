@@ -126,16 +126,8 @@ namespace GameTracker.Services
                 })
                 .ToList();
 
-        // Whole-word matcher for the command with any leading "!" stripped, so "!right"
-        // fires on "you're right" but not on "bright". The lookarounds (rather than \b)
-        // keep it correct for commands that start or end with punctuation.
-        private static Regex? WordMatcher(string? command)
-        {
-            var bare = (command ?? string.Empty).Trim().TrimStart('!').Trim();
-            if (bare.Length == 0) return null;
-            return new Regex(@"(?<!\w)" + Regex.Escape(bare) + @"(?!\w)",
-                             RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        }
+        // Shared with point redeems so both fire mid-sentence by the same rule.
+        private static Regex? WordMatcher(string? command) => ChatWordMatch.For(command);
 
         /// <summary>
         /// Play the alert this message triggers, if any. An exact first-word match on the

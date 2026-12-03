@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -121,6 +122,7 @@ namespace GameTracker.Views
 
             // Chat features: counts, chatters list, points, style, redeems.
             _features = SettingsService.LoadChatFeatures();
+            RebuildRedeemMatchers();
             ApplyChatTemplate();
             UpdateChattersUi();
             _chattersTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -308,6 +310,21 @@ namespace GameTracker.Views
             if (snapshot.WasConnected) ConnectSaved();
         }
 
+        // Whole-word matchers for the redeems allowed to fire mid-sentence, built when the
+        // features load rather than rebuilt on every message. Same rule as sound alerts.
+        private List<(int Index, Regex Word)> _redeemAnywhere = new();
+
+        private void RebuildRedeemMatchers()
+        {
+            var list = new List<(int, Regex)>();
+            for (var i = 0; i < _features.Redeems.Count; i++)
+            {
+                if (!_features.Redeems[i].MatchAnywhere) continue;
+                if (ChatWordMatch.For(_features.Redeems[i].Command) is { } word) list.Add((i, word));
+            }
+            _redeemAnywhere = list;
+        }
+
         private void HandleCommands(ChatMessage m)
         {
             var text = m.Text ?? string.Empty;
@@ -403,9 +420,20 @@ namespace GameTracker.Views
                 return;
             }
 
-            // Point redeems -> spend points, fire the effect.
+            // Point redeems -> spend points, fire the effect. The command as the first word
+            // always wins; redeems set to fire mid-sentence then match their bare word
+            // anywhere in the message, the same way sound alerts do.
             var idx = _features.Redeems.FindIndex(r =>
                 string.Equals(r.Command.Trim(), cmd, StringComparison.OrdinalIgnoreCase));
+            var midSentence = false;
+            if (idx < 0)
+            {
+                foreach (var (i, word) in _redeemAnywhere)
+                {
+                    if (!word.IsMatch(text)) continue;
+                    idx = i; midSentence = true; break;
+                }
+            }
             if (idx >= 0)
             {
                 var r = _features.Redeems[idx];
@@ -428,8 +456,10 @@ namespace GameTracker.Views
                     OverlayServer.PushActivity("redeem", m.User, $"{m.User} redeemed {r.Command.TrimStart('!')}", m.Platform);
                     SendChatReply($"@{m.User} redeemed {r.Command.TrimStart('!')}!", m.Platform);
                 }
-                else
+                else if (!midSentence)
                 {
+                    // Only nag when they actually typed the command. Someone who merely used
+                    // the word in a sentence didn't ask to buy anything.
                     var missing = r.Cost - PointsService.Get(m.Platform, m.User);
                     OverlayServer.Toast($"{m.User} needs {missing} more {_features.PointsName} for {r.Command}");
                     SendChatReply($"@{m.User} you need {missing} more {_features.PointsName} for {r.Command}", m.Platform);
@@ -613,6 +643,7 @@ namespace GameTracker.Views
         public void ReloadFeatures()
         {
             _features = SettingsService.LoadChatFeatures();
+            RebuildRedeemMatchers();
             ApplyChatTemplate();
             OverlayServer.SetStyle(_features.ChatStyle, _features.BoxColors);
             UpdateChattersUi();

@@ -89,6 +89,7 @@ namespace GameTracker.Views
                     Command = r.Command, Effect = r.Effect, Cost = r.Cost,
                     SoundPath = r.SoundPath, ImagePath = r.ImagePath, VideoPath = r.VideoPath,
                     MorphPreset = r.MorphPreset, Volume = r.Volume, Hotkey = r.Hotkey,
+                    MatchAnywhere = r.MatchAnywhere,
                 });
             RedeemList.ItemsSource = _redeems;
 
@@ -447,6 +448,7 @@ namespace GameTracker.Views
                         MorphPreset = r.MorphPreset,
                         Volume = Math.Clamp(r.Volume, 0, 1),
                         Hotkey = r.Hotkey,
+                        MatchAnywhere = r.MatchAnywhere,
                     }).ToList();
 
         private void Save_Click(object sender, RoutedEventArgs e)
@@ -558,6 +560,7 @@ namespace GameTracker.Views
             private string _morph = "";
             private int _cost = 100;
             private double _volume = 1.0;
+            private bool _anywhere;
 
             public string MorphPreset
             {
@@ -571,6 +574,7 @@ namespace GameTracker.Views
             public string Command { get => _command; set { _command = value; Raise(nameof(Command)); } }
             public string Effect { get => _effect; set { _effect = value; Raise(nameof(Effect)); } }
             public int Cost { get => _cost; set { _cost = value; Raise(nameof(Cost)); } }
+            public bool MatchAnywhere { get => _anywhere; set { _anywhere = value; Raise(nameof(MatchAnywhere)); } }
             public double Volume { get => _volume; set { _volume = value; Raise(nameof(Volume)); } }
             public string SoundPath
             {

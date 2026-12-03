@@ -14,6 +14,12 @@ namespace GameTracker.Models
         public HotkeyBinding? Hotkey { get; set; }            // optional global hotkey (fires free)
         public string MorphPreset { get; set; } = string.Empty; // optional streamer voice-morph to activate
         public double Volume { get; set; } = 1.0;
+
+        // Fire when the command's bare word (no leading "!") appears anywhere in a message,
+        // the way sound alerts can — not just as the first word. Whole words only, so a
+        // redeem on "boom" fires on "that was boom" but not on "boombox". A mid-sentence
+        // hit that the chatter can't afford stays silent instead of nagging them.
+        public bool MatchAnywhere { get; set; } = false;
     }
 
     /// <summary>

@@ -364,6 +364,18 @@ namespace GameTracker.Views
             if (sender is FrameworkElement fe && fe.Tag is RedeemItem r) _redeems.Remove(r);
         }
 
+        /// <summary>
+        /// Turning on mid-sentence firing makes a redeem behave like a sound alert, and
+        /// sound alerts are free — nobody typed a command to buy anything. So the cost
+        /// drops to 0 as the default. Typing a cost back in afterwards still works, and
+        /// this only runs on a real click, so loading saved redeems never rewrites one.
+        /// </summary>
+        private void MidSentence_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { Tag: RedeemItem r } && r.MatchAnywhere && r.Cost > 0)
+                r.Cost = 0;
+        }
+
         private void PickSound_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not FrameworkElement fe || fe.Tag is not RedeemItem r) return;

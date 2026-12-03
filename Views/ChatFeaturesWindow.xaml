@@ -352,8 +352,9 @@
                                                       ItemsSource="{Binding MorphChoicesShared, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       SelectedItem="{Binding MorphPreset}"/>
                                             <CheckBox Content="mid-sentence" IsChecked="{Binding MatchAnywhere}"
+                                                      Tag="{Binding}" Click="MidSentence_Click"
                                                       Style="{StaticResource Chk}" Margin="14,0,0,0" VerticalAlignment="Center"
-                                                      ToolTip="Fire when this word turns up anywhere in a message, like a sound alert — not just as the first word. Whole words only. Set the cost to 0 for a free trigger; if it does cost points, a chatter who can't afford it is passed over quietly."/>
+                                                      ToolTip="Fire when this word turns up anywhere in a message, like a sound alert — not just as the first word. Whole words only. Ticking this sets the cost to 0, since nobody typed a command to buy anything; type a cost back in if you do want it to charge, and then a chatter who can't afford it is passed over quietly."/>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>

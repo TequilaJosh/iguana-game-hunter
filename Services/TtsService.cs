@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -34,7 +34,37 @@ namespace GameTracker.Services
         private IWavePlayer? _out;
         private readonly List<IDisposable> _parts = new();   // readers/streams for the current utterance
 
-        public int MaxBacklog { get; set; } = 5;
+        // Lines that may wait to be read. Ten is the floor in every case: five dropped too much
+        // of a busy chat, and a backlog is only ever a few seconds of reading.
+        public int MaxBacklog { get; set; } = 10;
+
+        // While an alert has the stage the voice is holding, so chat stacks up behind it. Those
+        // lines aren't being read slowly — they're waiting on a video — so the queue is allowed
+        // to run this much deeper for that stretch, instead of throwing the room away. Back to
+        // the normal backlog the moment it's talking again.
+        private const int HeldBacklogFactor = 2;
+
+        // Read under _gate: the cap that applies right now.
+        private int BacklogLimit =>
+            DateTime.UtcNow < _holdUntilUtc ? MaxBacklog * HeldBacklogFactor : MaxBacklog;
+
+        /// <summary>True while a line is being read or waiting to be read. The alert queue asks,
+        /// so a redeem never starts on top of the voice.</summary>
+        public bool IsBusy { get { lock (_gate) return _speaking || _q.Count > 0; } }
+
+        // A redeem is playing until this moment: queued lines wait rather than being read under
+        // a video's soundtrack. They aren't dropped, just held.
+        private DateTime _holdUntilUtc = DateTime.MinValue;
+        private bool _holdPumpQueued;
+
+        /// <summary>Hold the voice for <paramref name="span"/> — an alert has the stage. Extends an
+        /// existing hold, never shortens it.</summary>
+        public void HoldFor(TimeSpan span)
+        {
+            if (span <= TimeSpan.Zero) return;
+            var until = DateTime.UtcNow + span;
+            lock (_gate) if (until > _holdUntilUtc) _holdUntilUtc = until;
+        }
 
         // Playback target: "" = system default output. Resolved device is cached.
         public string OutputDevice { get; set; } = "";
@@ -294,7 +324,7 @@ namespace GameTracker.Services
             if (string.IsNullOrWhiteSpace(text)) return;
             lock (_gate)
             {
-                if (_q.Count >= MaxBacklog) return;
+                if (_q.Count >= BacklogLimit) return;
                 _q.Enqueue(new Item(text, voice ?? string.Empty, effect ?? "normal", rate, volume));
             }
             Pump();
@@ -307,7 +337,7 @@ namespace GameTracker.Services
             if (string.IsNullOrWhiteSpace(text)) return;
             lock (_gate)
             {
-                if (_q.Count >= MaxBacklog) return;
+                if (_q.Count >= BacklogLimit) return;
                 _q.Enqueue(new Item(text, voice ?? string.Empty, "normal", 0, volume, morph));
             }
             Pump();
@@ -319,6 +349,21 @@ namespace GameTracker.Services
             lock (_gate)
             {
                 if (_speaking || _q.Count == 0) return;
+
+                // An alert is playing: wait it out rather than read chat under it, then pump again.
+                var wait = _holdUntilUtc - DateTime.UtcNow;
+                if (wait > TimeSpan.Zero)
+                {
+                    if (_holdPumpQueued) return;
+                    _holdPumpQueued = true;
+                    _ = Task.Delay(wait + TimeSpan.FromMilliseconds(60)).ContinueWith(_ =>
+                    {
+                        lock (_gate) _holdPumpQueued = false;
+                        Pump();
+                    });
+                    return;
+                }
+
                 it = _q.Dequeue();
                 _speaking = true;
             }
@@ -414,7 +459,7 @@ namespace GameTracker.Services
 
         public void StopAll()
         {
-            lock (_gate) { _q.Clear(); }
+            lock (_gate) { _q.Clear(); _holdUntilUtc = DateTime.MinValue; }
             try { _out?.Stop(); } catch { }
             lock (_gate) { _speaking = false; }
         }

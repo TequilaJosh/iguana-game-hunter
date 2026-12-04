@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -119,6 +119,11 @@ namespace GameTracker.Views
             _ttsSettings = SettingsService.LoadTts();
             _voices.SetProfiles(TtsService.AllProfiles(_ttsSettings.Custom));
             ApplyBadWordFilter();
+
+            // The alert queue and the chat voice share one stage: no redeem starts while a line
+            // is being read, and no line is read while a redeem is playing.
+            AlertQueue.SpeechBusy = () => _tts.IsBusy;
+            AlertQueue.HoldSpeech = _tts.HoldFor;
 
             // Chat features: counts, chatters list, points, style, redeems.
             _features = SettingsService.LoadChatFeatures();
@@ -329,6 +334,13 @@ namespace GameTracker.Views
         {
             var text = m.Text ?? string.Empty;
 
+            // Our own replies come back from SSN as ordinary chat lines. Acting on one is
+            // what turned a mid-sentence redeem into a loop: the reply "@viewer redeemed
+            // chaos!" contains "chaos", so it fired the redeem again, and the reply to that
+            // fired it once more until the dedupe window finally caught the repeat. Nothing
+            // we said ourselves is ever a chatter's command.
+            if (IsOwnEcho(text)) return;
+
             // Sound alerts: play if the first word matches a configured command.
             _sound.CheckAndPlay(text);
 
@@ -420,51 +432,77 @@ namespace GameTracker.Views
                 return;
             }
 
-            // Point redeems -> spend points, fire the effect. The command as the first word
-            // always wins; redeems set to fire mid-sentence then match their bare word
-            // anywhere in the message, the same way sound alerts do.
-            var idx = _features.Redeems.FindIndex(r =>
+            // Point redeems. The command typed as the first word always fires; on top of that,
+            // every redeem set to fire mid-sentence whose word turns up in the message fires
+            // too, in the order the words appear. Three redeem words in one line now play all
+            // three — one after another on the alert queue, not three videos at once.
+            var hits = new List<(int Index, int At, bool MidSentence)>();
+            var typed = _features.Redeems.FindIndex(r =>
                 string.Equals(r.Command.Trim(), cmd, StringComparison.OrdinalIgnoreCase));
-            var midSentence = false;
-            if (idx < 0)
+            if (typed >= 0) hits.Add((typed, -1, false));   // -1: the command goes first
+
+            // A line of the shape "<user> redeemed <reward>" is an announcement, not someone
+            // saying the word — ours, another bot's, or Twitch's own relay. It never counts
+            // as a mid-sentence trigger, so no echo of a redeem can set it off again.
+            if (!IsRedeemAnnouncement(text, m.User))
             {
                 foreach (var (i, word) in _redeemAnywhere)
                 {
-                    if (!word.IsMatch(text)) continue;
-                    idx = i; midSentence = true; break;
+                    if (i == typed) continue;               // already firing as the command
+                    var hit = word.Match(text);
+                    if (hit.Success) hits.Add((i, hit.Index, true));
                 }
             }
-            if (idx >= 0)
+
+            foreach (var h in hits.OrderBy(h => h.At))
+                QueueRedeem(h.Index, h.MidSentence, m);
+        }
+
+        /// <summary>
+        /// Charge for one redeem and put it on the alert queue. It isn't played here: the queue
+        /// gives each alert the stage on its own, once the one before it has finished and the
+        /// chat voice has stopped talking, so nothing lands on top of anything else.
+        /// </summary>
+        private void QueueRedeem(int idx, bool midSentence, ChatMessage m)
+        {
+            if (idx < 0 || idx >= _features.Redeems.Count) return;
+            if (!AlertQueue.HasRoom) return;   // backed up: don't charge for an alert that won't play
+            var r = _features.Redeems[idx];
+
+            if (_features.PointsEnabled && r.Cost > 0 &&
+                !PointsService.TrySpend(m.Platform, m.User, r.Cost))
             {
-                var r = _features.Redeems[idx];
-                if (!_features.PointsEnabled || r.Cost <= 0 ||
-                    PointsService.TrySpend(m.Platform, m.User, r.Cost))
-                {
-                    PointsService.Save();
-                    if (!_sound.Muted && !string.IsNullOrWhiteSpace(r.SoundPath))
-                        _sound.Play(r.SoundPath, r.Volume);
-                    OverlayServer.TriggerEffect(r.Effect,
-                        r.Effect == "custom" && !string.IsNullOrWhiteSpace(r.ImagePath) ? "/fx/" + idx : null);
-                    if (!string.IsNullOrWhiteSpace(r.VideoPath))
-                        OverlayServer.PlayVideo("/fxvideo/" + idx, (int)(Math.Clamp(r.Volume, 0, 1) * 100));
-                    if (!string.IsNullOrWhiteSpace(r.MorphPreset))
-                        VoiceMorphService.ActivateByName(r.MorphPreset);   // overlay shows the countdown
-                    StreamStatsService.CountRedeem();
-                    if (!string.IsNullOrWhiteSpace(r.VideoPath)) StreamStatsService.CountVideo();
-                    if (!string.IsNullOrWhiteSpace(r.MorphPreset)) StreamStatsService.CountMorph();
-                    OverlayServer.Toast($"{m.User} redeemed {r.Command.TrimStart('!')}!", confetti: false);
-                    OverlayServer.PushActivity("redeem", m.User, $"{m.User} redeemed {r.Command.TrimStart('!')}", m.Platform);
-                    SendChatReply($"@{m.User} redeemed {r.Command.TrimStart('!')}!", m.Platform);
-                }
-                else if (!midSentence)
-                {
-                    // Only nag when they actually typed the command. Someone who merely used
-                    // the word in a sentence didn't ask to buy anything.
-                    var missing = r.Cost - PointsService.Get(m.Platform, m.User);
-                    OverlayServer.Toast($"{m.User} needs {missing} more {_features.PointsName} for {r.Command}");
-                    SendChatReply($"@{m.User} you need {missing} more {_features.PointsName} for {r.Command}", m.Platform);
-                }
+                // Only nag when they actually typed the command. Someone who merely used the
+                // word in a sentence didn't ask to buy anything.
+                if (midSentence) return;
+                var missing = r.Cost - PointsService.Get(m.Platform, m.User);
+                OverlayServer.Toast($"{m.User} needs {missing} more {_features.PointsName} for {r.Command}");
+                SendChatReply($"@{m.User} you need {missing} more {_features.PointsName} for {r.Command}", m.Platform);
+                return;
             }
+            PointsService.Save();
+
+            var user = m.User;
+            var platform = m.Platform;
+            var name = r.Command.TrimStart('!');
+
+            AlertQueue.Enqueue(AlertQueue.LengthOf(r), () =>
+            {
+                if (!_sound.Muted && !string.IsNullOrWhiteSpace(r.SoundPath))
+                    _sound.Play(r.SoundPath, r.Volume);
+                OverlayServer.TriggerEffect(r.Effect,
+                    r.Effect == "custom" && !string.IsNullOrWhiteSpace(r.ImagePath) ? "/fx/" + idx : null);
+                if (!string.IsNullOrWhiteSpace(r.VideoPath))
+                    OverlayServer.PlayVideo("/fxvideo/" + idx, (int)(Math.Clamp(r.Volume, 0, 1) * 100));
+                if (!string.IsNullOrWhiteSpace(r.MorphPreset))
+                    VoiceMorphService.ActivateByName(r.MorphPreset);   // overlay shows the countdown
+                StreamStatsService.CountRedeem();
+                if (!string.IsNullOrWhiteSpace(r.VideoPath)) StreamStatsService.CountVideo();
+                if (!string.IsNullOrWhiteSpace(r.MorphPreset)) StreamStatsService.CountMorph();
+                OverlayServer.Toast($"{user} redeemed {name}!", confetti: false);
+                OverlayServer.PushActivity("redeem", user, $"{user} redeemed {name}", platform);
+                SendChatReply($"@{user} redeemed {name}!", platform);
+            }, audible: AlertQueue.IsAudible(r));
         }
 
         // ─── Stream events: gifts (tiered alerts), follows, subs → feed + toast + recap ───
@@ -622,7 +660,8 @@ namespace GameTracker.Views
         {
             _sound.Muted = !_sound.Muted;
             RedeemAudioService.Muted = _sound.Muted;
-            if (_sound.Muted) { _sound.StopAll(); _tts.StopAll(); RedeemAudioService.StopAll(); }   // panic: kill alerts, TTS + redeem video sound
+            // panic: kill alerts, TTS + redeem video sound, and drop whatever was still queued
+            if (_sound.Muted) { _sound.StopAll(); _tts.StopAll(); RedeemAudioService.StopAll(); AlertQueue.Clear(); }
             UpdateMuteButton();
         }
 
@@ -1141,8 +1180,31 @@ namespace GameTracker.Views
         public void SendChatReply(string text, string? platform = null)
         {
             if (!_features.ReplyInChat || !_ssn.IsConnected || string.IsNullOrWhiteSpace(text)) return;
+            RememberSentLine(text);
             _ = _ssn.SendChatAsync(text, ReplyTarget(platform));
         }
+
+        // The last few lines we sent to chat ourselves, normalized the way ChatKey normalizes
+        // an incoming one. SSN relays our own replies back as incoming messages, and a reply
+        // that trips a command (a redeem word, a sound alert, a clip link) would answer itself
+        // forever. Small ring: a chatter who happens to repeat our exact wording within the
+        // last 40 replies is simply not answered that once.
+        private readonly HashSet<string> _sentLines = new();
+        private readonly Queue<string> _sentOrder = new();
+
+        private static string NormalizeLine(string? text) =>
+            Regex.Replace(InvisibleChars.Replace(text ?? string.Empty, ""), @"\s+", " ")
+                 .Trim().ToLowerInvariant();
+
+        private void RememberSentLine(string text)
+        {
+            var key = NormalizeLine(text);
+            if (key.Length == 0) return;
+            if (_sentLines.Add(key)) _sentOrder.Enqueue(key);
+            while (_sentOrder.Count > 40) _sentLines.Remove(_sentOrder.Dequeue());
+        }
+
+        private bool IsOwnEcho(string? text) => _sentLines.Contains(NormalizeLine(text));
 
         // Tavern Tales command words that get forwarded to the bot's /game bridge.
         private static readonly HashSet<string> GameCommands = new(StringComparer.OrdinalIgnoreCase)
@@ -1326,6 +1388,9 @@ namespace GameTracker.Views
             PointsService.Save();
             _overlayTimer.Stop();
             OverlayService.ClearChatHtml();
+            AlertQueue.SpeechBusy = null;      // this window owned the voice the queue asks about
+            AlertQueue.HoldSpeech = null;
+            AlertQueue.Clear();
             _tts.Dispose();
             _twitch.Dispose();
             _ssn.Dispose();

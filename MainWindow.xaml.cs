@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -268,16 +268,24 @@ namespace GameTracker
                 return;
             }
             var r = redeems[index];
-            if (!string.IsNullOrWhiteSpace(r.SoundPath))
-                _hotkeySound.Play(r.SoundPath, r.Volume);
-            Services.OverlayServer.TriggerEffect(r.Effect,
-                r.Effect == "custom" && !string.IsNullOrWhiteSpace(r.ImagePath) ? "/fx/" + index : null);
-            if (!string.IsNullOrWhiteSpace(r.VideoPath))
-                Services.OverlayServer.PlayVideo("/fxvideo/" + index, (int)(Math.Clamp(r.Volume, 0, 1) * 100));
-            if (!string.IsNullOrWhiteSpace(r.MorphPreset))
-                Services.VoiceMorphService.ActivateByName(r.MorphPreset);
-            Services.StreamStatsService.CountRedeem();
-            StatusText.Text = $"Hotkey: fired {r.Command} (slot {index + 1}).";
+
+            // Same stage as chat redeems: it waits its turn behind anything already playing
+            // and behind the chat voice, rather than landing on top of them.
+            Services.AlertQueue.Enqueue(Services.AlertQueue.LengthOf(r), () =>
+            {
+                if (!string.IsNullOrWhiteSpace(r.SoundPath))
+                    _hotkeySound.Play(r.SoundPath, r.Volume);
+                Services.OverlayServer.TriggerEffect(r.Effect,
+                    r.Effect == "custom" && !string.IsNullOrWhiteSpace(r.ImagePath) ? "/fx/" + index : null);
+                if (!string.IsNullOrWhiteSpace(r.VideoPath))
+                    Services.OverlayServer.PlayVideo("/fxvideo/" + index, (int)(Math.Clamp(r.Volume, 0, 1) * 100));
+                if (!string.IsNullOrWhiteSpace(r.MorphPreset))
+                    Services.VoiceMorphService.ActivateByName(r.MorphPreset);
+                Services.StreamStatsService.CountRedeem();
+            }, audible: Services.AlertQueue.IsAudible(r));
+            StatusText.Text = Services.AlertQueue.Queued > 0
+                ? $"Hotkey: {r.Command} queued (slot {index + 1})."
+                : $"Hotkey: fired {r.Command} (slot {index + 1}).";
         }
 
         // A per-counter +/- hotkey fired. If the editor is open it owns the value (keeps its UI

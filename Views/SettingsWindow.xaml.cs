@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -326,6 +326,7 @@ namespace GameTracker.Views
             Step(2, "Chat style: classic log, or colored boxes — pick up to 10 rotating colors (click a swatch for the color picker).");
             Step(3, "Point redeems: map a !command to Confetti, Fireworks, Screen shake, a Custom image, a Video, or one of your saved voice morphs. Set the point cost (0 = free), and use ▶ to test any of them instantly.");
             Step(4, "Tick \"mid-sentence\" on a redeem and it fires on its word anywhere in a message, exactly like a sound alert — so a video or a sound can play when someone just says the word, no ! and no command. Ticking it sets the cost to 0, because nobody typed a command to buy anything; type a cost back in if you want it to charge anyway. Whole words only (\"boom\" won't fire on \"boombox\"), typing the command still works, and a chatter who can't afford a priced one is passed over quietly instead of being told off.");
+            Step(5, "One message can set off several redeems — every mid-sentence word in it fires, in the order the words appear. They take turns: each alert waits for the one before it to finish, and an alert with sound waits for TTS to stop reading (and keeps it quiet while it plays) so nothing is drowned out. Hotkey redeems join the same queue; the 🔇 panic button empties it.");
 
             Section("Sound alerts");
             Img("soundalerts.png");

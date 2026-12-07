@@ -31,14 +31,14 @@ closed the script idles quietly; with BizHawk closed Game Hunter simply says so.
 | Game Hunter | Running at the same time, overlay server on (it is, by default). |
 | The script | `gamehunter.lua` — the **▶ Start BizHawk** button writes it and loads it for you. |
 
-Everything is configured in one window: **Settings → Chat → 🎮 Game Effects**. The
+Everything is configured in one window: **Settings → Alerts → 🎮 Game Effects**. The
 window also has a **? Guide** button that opens the same walkthrough inside the app.
 
 ---
 
 ## 2. Hooking it up (one-time)
 
-1. **Settings → Chat → 🎮 Game Effects** and tick **let chat touch the game** at the top.
+1. **Settings → Alerts → 🎮 Game Effects** and tick **let chat touch the game** at the top.
    Nothing can fire while that is off.
 2. Click **▶ Start BizHawk**. The first time, it asks where `EmuHawk.exe` is; after that it
    remembers (Shift-click the button to pick a different one). BizHawk opens with the

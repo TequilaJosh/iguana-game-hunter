@@ -410,11 +410,11 @@ namespace GameTracker.Views
                  "emulator and does the work.");
             Step(1, "You need: BizHawk on this PC (built against 2.9/2.10, tested in the real emulator on 2.11), Game Hunter running at the same time, and a ROM open in BizHawk. Any system BizHawk emulates works — NES, SNES, N64, GB/GBC/GBA, Genesis, PS1 and the rest.");
             Step(2, "Nothing goes near the internet. The script only ever calls 127.0.0.1 — your own machine — and it is always the emulator that calls out; Game Hunter never reaches into BizHawk. With Game Hunter closed the script just idles.");
-            Step(3, "Everything is set up in one place: Settings → Chat → 🎮 Game Effects. Master switch, which effects chat may use, how long they last, cooldowns, how many at once, the chaos timer, and per-game memory pokes.");
+            Step(3, "Everything is set up in one place: Settings → Alerts → 🎮 Game Effects. Master switch, which effects chat may use, how long they last, cooldowns, how many at once, the chaos timer, and per-game memory pokes.");
             Step(4, "Nothing can happen until you tick \"let chat touch the game\" at the top of that window. It starts off.");
 
             Section("Chat plays the game — hooking up BizHawk (one-time)");
-            Step(1, "Settings → Chat → 🎮 Game Effects → tick the master switch at the top.");
+            Step(1, "Settings → Alerts → 🎮 Game Effects → tick the master switch at the top.");
             Step(2, "Click \"▶ Start BizHawk\". The first time it asks where EmuHawk.exe is, then remembers it (Shift-click the button to pick a different one). BizHawk opens with its Lua Console already running the script — nothing to load by hand.");
             Step(3, "Load your ROM in BizHawk (File → Open ROM). Within a second or so the dot at the top of the Game Effects window turns green and reads \"Hooked up to <your game>\".");
             Step(4, "Leave the Lua Console open. Closing it, or unticking the script in its list, stops everything — minimise it instead. (Its output pane is also where the script talks: look for lines starting with [Game Hunter].)");

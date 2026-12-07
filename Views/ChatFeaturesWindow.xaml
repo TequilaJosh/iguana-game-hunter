@@ -367,7 +367,7 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="&#127918; In-game" Foreground="{DynamicResource ThemeTextDim}" FontSize="11"
                                                        VerticalAlignment="Center" Margin="0,0,6,0"
-                                                       ToolTip="Reach into the game itself. Needs BizHawk and the Game Hunter script — set that up in Settings → Chat → Game Effects."/>
+                                                       ToolTip="Reach into the game itself. Needs BizHawk and the Game Hunter script — set that up in Settings → Alerts → Game Effects."/>
                                             <ComboBox Grid.Column="1" ItemsSource="{Binding GameEffectChoicesShared, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       DisplayMemberPath="Label" SelectedValuePath="Id"
                                                       SelectedValue="{Binding GameEffect, Mode=TwoWay}" Margin="0,0,6,0"

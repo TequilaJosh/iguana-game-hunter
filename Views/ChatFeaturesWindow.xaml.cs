@@ -29,7 +29,7 @@ namespace GameTracker.Views
         public ObservableCollection<string> MorphChoicesShared { get; } = new();
 
         /// <summary>What a redeem can do to the game: nothing, a catalog effect, or one of the
-        /// memory pokes set up against a ROM in Settings → Chat → Game Effects.</summary>
+        /// memory pokes set up against a ROM in Settings → Alerts → Game Effects.</summary>
         public ObservableCollection<GameEffectChoice> GameEffectChoicesShared { get; } = new();
 
         public sealed class GameEffectChoice

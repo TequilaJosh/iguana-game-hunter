@@ -615,6 +615,7 @@ namespace GameTracker.Services
         {
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (string.IsNullOrEmpty(body)) return map;
+            body = Unwrap(body);
             foreach (var raw in body.Split('\n'))
             {
                 var line = raw.Trim('\r', ' ', '\t');
@@ -624,6 +625,21 @@ namespace GameTracker.Services
                 map[line[..eq].Trim()] = line[(eq + 1)..].Trim();
             }
             return map;
+        }
+
+        /// <summary>
+        /// BizHawk's comm.httpPost doesn't send the text as it is: it sends a form with one
+        /// field, "payload", URL-encoded. Take the text back out of that; a raw body (a test,
+        /// curl, a future BizHawk) passes straight through.
+        /// </summary>
+        internal static string Unwrap(string body)
+        {
+            var b = body.Trim();
+            if (!b.StartsWith("payload=", StringComparison.Ordinal) || b.Contains('\n')) return body;
+            foreach (var part in b.Split('&'))
+                if (part.StartsWith("payload=", StringComparison.Ordinal))
+                    return global::System.Net.WebUtility.UrlDecode(part["payload=".Length..]);
+            return body;
         }
 
         // Nothing we send may break the line-per-record format, and nothing from chat may either:

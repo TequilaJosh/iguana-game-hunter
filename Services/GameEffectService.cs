@@ -316,6 +316,7 @@ namespace GameTracker.Services
             if (!string.IsNullOrWhiteSpace(p.Domain)) parts.Add("domain=" + p.Domain);
             if (p.BigEndian) parts.Add("be=1");
             if (p.Seconds > 0) parts.Add("restore=1");
+            if (p.Hold && p.Seconds > 0) parts.Add("hold=1");
             return string.Join(",", parts);
         }
 

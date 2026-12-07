@@ -217,7 +217,10 @@
                 </DockPanel>
 
                 <DockPanel Grid.Column="1">
-                    <TextBlock DockPanel.Dock="Top" Text="THIS GAME" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold" Margin="2,0,0,4"/>
+                    <TextBlock DockPanel.Dock="Top" Text="PER-GAME POKES" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold" Margin="2,0,0,4"/>
+                    <ComboBox DockPanel.Dock="Top" x:Name="PokeGameBox" FontSize="11" Margin="0,0,0,6"
+                              DisplayMemberPath="Label" SelectionChanged="PokeGame_Changed"
+                              ToolTip="Which game's pokes you're editing. The game BizHawk has open comes first."/>
                     <TextBlock DockPanel.Dock="Top" x:Name="PokeHint" Margin="2,0,0,6" TextWrapping="Wrap"
                                Foreground="{DynamicResource ThemeTextFaint}" FontSize="10"
                                Text="Pokes write straight into the game's memory, so they're set up per game. Load a ROM in BizHawk and they'll attach to it."/>
@@ -266,6 +269,17 @@
                                                          Style="{StaticResource InputBox}"
                                                          ToolTip="Seconds before the old value is put back. 0 = leave it changed."/>
                                             </Grid>
+                                            <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                                <CheckBox Content="On" IsChecked="{Binding Enabled}" Style="{StaticResource Chk}"
+                                                          FontSize="11" Margin="0,0,10,0"
+                                                          ToolTip="Off means chat can't fire it, whatever a redeem says"/>
+                                                <CheckBox Content="Hold" IsChecked="{Binding Hold}" Style="{StaticResource Chk}"
+                                                          FontSize="11" Margin="0,0,10,0"
+                                                          ToolTip="Keep writing it every frame — for values the game puts back itself (needs a duration)"/>
+                                                <CheckBox Content="Big-endian" IsChecked="{Binding BigEndian}" Style="{StaticResource Chk}"
+                                                          FontSize="11"
+                                                          ToolTip="For 2/4-byte values on big-endian systems (N64, GameCube, Genesis)"/>
+                                            </StackPanel>
                                             <TextBlock Text="{Binding Id}" Foreground="{DynamicResource ThemeTextFaint}" FontSize="10" Margin="0,4,0,0"
                                                        ToolTip="Point a redeem at this id"/>
                                         </StackPanel>

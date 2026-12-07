@@ -25,7 +25,12 @@ namespace GameTracker.Views
         private readonly ObservableCollection<EffectRow> _rows = new();
         private readonly ObservableCollection<GameMemoryEffect> _pokes = new();
         private readonly DispatcherTimer _tick;
+        private readonly ObservableCollection<PokeGame> _pokeGames = new();
         private string _pokeRom = string.Empty;
+        private string _pokeGameName = string.Empty;
+        private string _pokeSystem = string.Empty;
+        private bool _fillingGames;         // guards the picker while it is being rebuilt
+        private string _liveRom = string.Empty;
 
         public GameEffectsWindow()
         {
@@ -54,7 +59,8 @@ namespace GameTracker.Views
             AnnounceChk.Click += (_, _) => _working.AnnounceInChat = AnnounceChk.IsChecked == true;
             OverlayChk.Click += (_, _) => _working.ShowOnOverlay = OverlayChk.IsChecked == true;
 
-            LoadPokesForCurrentGame();
+            PokeGameBox.ItemsSource = _pokeGames;
+            RefreshPokeGames(GameEffectService.RomHash);
             RefreshStatus();
 
             _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -94,28 +100,91 @@ namespace GameTracker.Views
                       string.Join(", ", running.Select(r => $"{r.Label} ({r.Remaining:0}s)"));
             }
 
-            if (hasGame && !string.Equals(_pokeRom, GameEffectService.RomHash, StringComparison.OrdinalIgnoreCase))
-                LoadPokesForCurrentGame();
+            // A ROM change in BizHawk pulls the editor over to that game, which is what you
+            // want when you have just loaded the thing you are setting up.
+            var live = GameEffectService.RomHash ?? string.Empty;
+            if (hasGame && !string.Equals(_liveRom, live, StringComparison.OrdinalIgnoreCase))
+                RefreshPokeGames(live);
         }
 
         // ---- per-game pokes ----
 
-        private void LoadPokesForCurrentGame()
+        /// <summary>One game in the picker: the one BizHawk has open, or one already saved.</summary>
+        public sealed class PokeGame
         {
-            _pokeRom = GameEffectService.RomHash ?? string.Empty;
-            _pokes.Clear();
+            public string RomHash { get; init; } = string.Empty;
+            public string GameName { get; init; } = string.Empty;
+            public string System { get; init; } = string.Empty;
+            public bool Live { get; init; }
 
+            public string Name => GameName.Length > 0 ? GameName
+                                : RomHash.Length > 0 ? RomHash
+                                : "no game";
+            public string Label => (Live ? "▶ " : "") + Name +
+                                   (System.Length > 0 && System != "NULL" ? "  (" + System + ")" : "");
+        }
+
+        /// <summary>
+        /// Rebuild the picker: whatever BizHawk has open first, then every game with pokes
+        /// saved against it — so a game can be set up before its ROM is anywhere near the
+        /// emulator, and last night's pokes are still reachable this morning.
+        /// </summary>
+        private void RefreshPokeGames(string? select)
+        {
+            _liveRom = GameEffectService.RomHash ?? string.Empty;
+            var want = select ?? _pokeRom;
+
+            _fillingGames = true;
+            _pokeGames.Clear();
+            if (_liveRom.Length > 0)
+                _pokeGames.Add(new PokeGame
+                {
+                    RomHash = _liveRom,
+                    GameName = GameEffectService.GameName,
+                    System = GameEffectService.System,
+                    Live = true,
+                });
+            foreach (var p in _working.Profiles.OrderBy(p => p.GameName, StringComparer.OrdinalIgnoreCase))
+            {
+                if (string.Equals(p.RomHash, _liveRom, StringComparison.OrdinalIgnoreCase)) continue;
+                _pokeGames.Add(new PokeGame { RomHash = p.RomHash, GameName = p.GameName, System = p.System });
+            }
+            _fillingGames = false;
+
+            var pick = _pokeGames.FirstOrDefault(g =>
+                           string.Equals(g.RomHash, want, StringComparison.OrdinalIgnoreCase))
+                       ?? _pokeGames.FirstOrDefault();
+            PokeGameBox.SelectedItem = pick;        // fires PokeGame_Changed, which loads the list
+            if (pick == null) LoadPokes(null);      // nothing saved and nothing loaded
+            PokeGameBox.Visibility = _pokeGames.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void PokeGame_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_fillingGames) return;
+            LoadPokes(PokeGameBox.SelectedItem as PokeGame);
+        }
+
+        private void LoadPokes(PokeGame? game)
+        {
+            _pokeRom = game?.RomHash ?? string.Empty;
+            _pokeGameName = game?.GameName ?? string.Empty;
+            _pokeSystem = game?.System ?? string.Empty;
+
+            _pokes.Clear();
             var profile = _working.Profiles.FirstOrDefault(p =>
                 string.Equals(p.RomHash, _pokeRom, StringComparison.OrdinalIgnoreCase));
-            if (profile != null) foreach (var e in profile.Effects) _pokes.Add(e);
+            if (profile != null) foreach (var x in profile.Effects) _pokes.Add(x);
 
             var known = _pokeRom.Length > 0;
             AddPokeBtn.IsEnabled = known;
-            PokeHint.Text = known
-                ? $"Pokes for {(GameEffectService.GameName.Length > 0 ? GameEffectService.GameName : _pokeRom)}. " +
-                  "Point a redeem at a poke's id to let chat fire it."
-                : "Pokes write straight into a game's memory, so they belong to one game. " +
-                  "Load a ROM in BizHawk and they'll attach to it.";
+            PokeHint.Text = !known
+                ? "Pokes write straight into a game's memory, so they belong to one game. " +
+                  "Load a ROM in BizHawk and they'll attach to it."
+                : game!.Live
+                    ? $"Pokes for {game.Name}. Point a redeem at a poke's id to let chat fire it."
+                    : $"Pokes for {game.Name} — not the game that's loaded, so ▶ won't do " +
+                      "anything until it is. Clear a game's pokes to forget it.";
         }
 
         private GameRomProfile CurrentProfile()
@@ -127,8 +196,8 @@ namespace GameTracker.Views
                 profile = new GameRomProfile
                 {
                     RomHash = _pokeRom,
-                    GameName = GameEffectService.GameName,
-                    System = GameEffectService.System,
+                    GameName = _pokeGameName,
+                    System = _pokeSystem,
                 };
                 _working.Profiles.Add(profile);
             }

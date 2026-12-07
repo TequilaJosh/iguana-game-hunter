@@ -50,6 +50,14 @@ namespace GameTracker.Models
         public int Size { get; set; } = 1;                   // 1, 2 or 4 bytes
         public bool BigEndian { get; set; }
         public double Seconds { get; set; }                  // >0: put the old value back after
+
+        /// <summary>
+        /// Keep writing the value every frame while the effect runs. Plenty of games write
+        /// their own counters back each frame (lives, health, a HUD), and a single poke just
+        /// gets overwritten; this holds it. Only means anything with Seconds above zero.
+        /// </summary>
+        public bool Hold { get; set; }
+
         public bool Enabled { get; set; } = true;
     }
 

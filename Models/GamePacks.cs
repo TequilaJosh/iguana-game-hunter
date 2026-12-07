@@ -13,7 +13,7 @@ namespace GameTracker.Models
     /// Addresses in a pack are only ever as good as the dump they were written against,
     /// which is why every pack says which version it was taken from and why the ▶ button
     /// exists. Nothing here is guesswork dressed up as fact: anything that couldn't be
-    /// confirmed from two sources ships switched off, with "test me" in its name.
+    /// confirmed ships switched off, with "test me" in its name.
     /// </summary>
     public sealed class GamePack
     {
@@ -73,11 +73,11 @@ namespace GameTracker.Models
                 Add("Give ten coins", 0x7DA2, 10, max: 99, domain: "System Bus"),
                 Sub("Take ten coins", 0x7DA2, 10, domain: "System Bus"),
 
-                // ---- kill them. Two documented ways, because the disassembly's dying
-                // byte is worked out by arithmetic while the RAM map's trick is written
-                // down plainly. Whichever works for you, keep that one.
+                // ---- kill them. Both tried in the real game (BizHawk 2.11, Rev 1): the
+                // first is the "player is dying" byte, the second drops them off the bottom
+                // of the screen, so it plays as falling down a pit.
                 New("Kill them outright", 0x00F1, 1),
-                New("Kill them (the other way) — test me", 0x00B4, 0xC0, enabled: false),
+                New("Kill them (down a pit)", 0x00B4, 0xC0),
 
                 // ---- the clock. $05EE-$05F0 are the three digits; zero all three and
                 // time is up whichever order they're in. $05F3 freezes the countdown.
@@ -90,10 +90,10 @@ namespace GameTracker.Models
                 Timed("No running", 0x03DD, 0, seconds: 15, hold: true,
                       label: "Pins the P-meter at nothing, so they can't build a run"),
 
-                // ---- spawning something in front of them. The slot tables are solid in
-                // both sources; which byte wakes a slot up is not, so this one ships off
-                // until you've tried it with ▶.
-                Spawn("Spawn an enemy — test me", Slot),
+                // ---- spawning something in front of them. Tried in the real game: a slot
+                // marked 1 ("starting up") gets set up by the game itself, comes alive (2)
+                // and walks. Only does anything inside a level.
+                Spawn("Spawn an enemy", Slot),
             };
 
             for (int i = 0; i < pokes.Count; i++) pokes[i].Id = "smb3_" + (i + 1);
@@ -103,9 +103,8 @@ namespace GameTracker.Models
                 Name = "Super Mario Bros. 3",
                 System = "NES",
                 Match = "supermariobros3",
-                Note = "Taken from the USA Rev 1 (PRG1) dump. Try each one with ▶ before chat gets it — " +
-                       "a different revision can move an address. The two marked \"test me\" are off " +
-                       "until you've confirmed them.",
+                Note = "Taken from the USA Rev 1 (PRG1) dump and tried in the real game. Another revision " +
+                       "can move an address, so try each one with ▶ before chat gets it.",
                 Pokes = pokes,
             };
 
@@ -174,10 +173,9 @@ namespace GameTracker.Models
                     Address = "0x" + (0x0671 + slot).ToString("X4"),
                     Values = "0x72,0x6C,0x6D,0x71,0x55,0x82",   // goomba, green/red koopa, spiny, bob-omb, boomerang bro
                     Size = 1,
-                    Enabled = false,
                     Extra = string.Join(";", new[]
                     {
-                        $"0x{0x0661 + slot:X4}:1",                        // mark the slot live
+                        $"0x{0x0661 + slot:X4}:1",                        // "starting up": the game does the rest
                         $"0x{0x0076 + slot:X4}:@0x{PlayerXHi:X4}",        // same screen as the player
                         $"0x{0x0091 + slot:X4}:@0x{PlayerX:X4}+56",       // a little way in front
                         $"0x{0x0088 + slot:X4}:@0x{PlayerYHi:X4}",

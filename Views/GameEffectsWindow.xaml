@@ -109,18 +109,21 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="{DynamicResource ThemeTextFaint}" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="StatusText" Text="Looking for BizHawk..." FontSize="12"
+                    <DockPanel Grid.Column="0" LastChildFill="True" VerticalAlignment="Center">
+                        <Ellipse x:Name="StatusDot" DockPanel.Dock="Left" Width="10" Height="10" Fill="{DynamicResource ThemeTextFaint}" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="StatusText" DockPanel.Dock="Left" Text="Looking for BizHawk..." FontSize="12"
                                    Foreground="{DynamicResource ThemeText}" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="StatusDetail" FontSize="11" Margin="10,0,0,0"
+                        <!-- Fills what's left and trims, so a long message never runs under the buttons. -->
+                        <TextBlock x:Name="StatusDetail" FontSize="11" Margin="10,0,8,0" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource ThemeTextFaint}" VerticalAlignment="Center"/>
-                    </StackPanel>
+                    </DockPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button Content="? Guide" Click="Help_Click" Style="{StaticResource SmallBtn}"
                                 ToolTip="The full walkthrough: hooking BizHawk up, the effects, chaos votes, pokes, and what to do when it misbehaves"/>
+                        <Button Content="&#9654; Start BizHawk" Click="StartBizHawk_Click" Style="{StaticResource SmallBtn}"
+                                ToolTip="Opens BizHawk with the script already running and its web connection switched on. The first time, it asks where EmuHawk.exe is. Shift-click to pick a different one."/>
                         <Button Content="Save script..." Click="SaveScript_Click" Style="{StaticResource SmallBtn}"
-                                ToolTip="Write gamehunter.lua somewhere you can find it, then open it in BizHawk's Lua Console"/>
+                                ToolTip="Write gamehunter.lua somewhere you can find it, for starting BizHawk yourself (its shortcut needs the --url_post flag; see the guide)"/>
                         <Button Content="&#127922; Chaos now" Click="ChaosNow_Click" Style="{StaticResource SmallBtn}"
                                 ToolTip="Don't wait for the timer — set one off now (a vote, if chat votes is ticked)"/>
                         <Button Content="Stop everything" Click="PanicEffects_Click" Style="{StaticResource SmallBtn}" Margin="0"

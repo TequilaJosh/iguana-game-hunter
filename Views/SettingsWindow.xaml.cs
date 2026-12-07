@@ -408,21 +408,20 @@ namespace GameTracker.Views
                  "invert the controls, slow the game to a crawl, black the screen out, or write straight " +
                  "into the game's memory. It works through BizHawk — a small Lua script runs inside the " +
                  "emulator and does the work.");
-            Step(1, "You need: BizHawk on this PC (built and tested against 2.9/2.10), Game Hunter running at the same time, and a ROM open in BizHawk. Any system BizHawk emulates works — NES, SNES, N64, GB/GBC/GBA, Genesis, PS1 and the rest.");
+            Step(1, "You need: BizHawk on this PC (built against 2.9/2.10, tested in the real emulator on 2.11), Game Hunter running at the same time, and a ROM open in BizHawk. Any system BizHawk emulates works — NES, SNES, N64, GB/GBC/GBA, Genesis, PS1 and the rest.");
             Step(2, "Nothing goes near the internet. The script only ever calls 127.0.0.1 — your own machine — and it is always the emulator that calls out; Game Hunter never reaches into BizHawk. With Game Hunter closed the script just idles.");
             Step(3, "Everything is set up in one place: Settings → Chat → 🎮 Game Effects. Master switch, which effects chat may use, how long they last, cooldowns, how many at once, the chaos timer, and per-game memory pokes.");
             Step(4, "Nothing can happen until you tick \"let chat touch the game\" at the top of that window. It starts off.");
 
             Section("Chat plays the game — hooking up BizHawk (one-time)");
             Step(1, "Settings → Chat → 🎮 Game Effects → tick the master switch at the top.");
-            Step(2, "Click \"Save script…\" and save gamehunter.lua somewhere you'll find it again — Documents is fine, next to EmuHawk.exe is tidier. The file is written with your current overlay port baked into it.");
-            Step(3, "In BizHawk: Tools → Lua Console. In the Lua Console that opens: Script → Open Script… → pick gamehunter.lua. It starts running the moment it loads.");
+            Step(2, "Click \"▶ Start BizHawk\". The first time it asks where EmuHawk.exe is, then remembers it (Shift-click the button to pick a different one). BizHawk opens with its Lua Console already running the script — nothing to load by hand.");
+            Step(3, "Load your ROM in BizHawk (File → Open ROM). Within a second or so the dot at the top of the Game Effects window turns green and reads \"Hooked up to <your game>\".");
             Step(4, "Leave the Lua Console open. Closing it, or unticking the script in its list, stops everything — minimise it instead. (Its output pane is also where the script talks: look for lines starting with [Game Hunter].)");
-            Step(5, "Load your ROM. Within a second or so the dot at the top of the Game Effects window turns green and reads \"Hooked up to <your game>\".");
-            Step(6, "To have it start itself every time, launch the emulator with the script on the command line: EmuHawk.exe --lua=C:\\path\\to\\gamehunter.lua — make a desktop shortcut with that on the end and use it instead of the normal one.");
-            Step(7, "Order doesn't matter. Start Game Hunter first or BizHawk first; the script keeps trying quietly and drops to a slow poll (about every three seconds) while nothing answers, so it costs the emulator nothing to sit there waiting.");
+            Step(5, "Order doesn't matter. Start Game Hunter first or BizHawk first; the script keeps trying quietly and drops to a slow poll (about every three seconds) while nothing answers, so it costs the emulator nothing to sit there waiting.");
+            Step(6, "Starting BizHawk your own way (a shortcut, a launcher)? BizHawk keeps its web connection switched off unless EmuHawk is started with a --url_post flag, and without it the script can't reach Game Hunter at all. Click \"Save script…\" (it also copies the flag), then put this on the end of your EmuHawk shortcut's Target: --url_post=http://127.0.0.1:3620/game/poll --lua=\"C:\\path\\to\\gamehunter.lua\" (3620 is the default overlay port — use yours).");
+            Step(7, "If you change the overlay port (Settings → Overlay) and start BizHawk your own way, save the script again and fix the port in your shortcut. The \"▶ Start BizHawk\" button always uses the right one.");
             Step(8, "Test before you go live: the ▶ button beside any effect in the editor fires it for real, cooldown and all ignored. Watch what it does to your game, then decide whether chat gets it.");
-            Step(9, "If you ever change the overlay port (Settings → Overlay), save the script again — or edit the HOST line at the top of the .lua file by hand. The port in the script has to match the app.");
 
             Section("Chat plays the game — the effects, one by one");
             Body("Twenty-four built-in effects. Each row in the editor has its own tick (on/off), duration in seconds, " +
@@ -432,7 +431,7 @@ namespace GameTracker.Views
             Step(2, "Button names are BizHawk's own, spelled the way BizHawk spells them in its controller config: A, B, X, Y, L, R, Start, Select, Up, Down, Left, Right (and the likes of Z, C-Up on an N64 pad).");
             Step(3, "Speed: Slow motion (percent=50), Hyper speed (percent=200), Freeze. \"Freeze\" is a crawl rather than a real pause, because BizHawk's pause stops Lua too — which would stop the script along with the game.");
             Step(4, "Screen: Blackout, Fog the screen, Censor bars, Slap an image on screen (path=C:\\pics\\lizard.png), Banner message (text=hello). The emulator draws these itself, so they land inside your game capture rather than on the overlay.");
-            Step(4, "Hide the sprites and Hide the background (NES): the console stops drawing one layer. Hide the sprites makes the player and every enemy invisible at once while the level stays; hide the background leaves everyone floating in the void. On other consoles they tell chat they can't, rather than doing something odd.");
+            Step(4, "Hide the sprites and Hide the background (NES): the console stops drawing one layer. Hide the sprites makes the player and every enemy invisible at once while the level stays; hide the background leaves everyone floating in the void. On other consoles they tell chat they can't, rather than doing something odd. Many NES games (SMB3 too) run on BizHawk's QuickNES core, which can hide sprites but not the background — Hide the background says so beside the status; pick Config → Cores → NES → NesHawk and reload the game to have both.");
             Step(6, "Sound and window: Mute the game (your mic, TTS and alerts are untouched), Shrink the window, Blow up the window.");
             Step(7, "Savestates: Set a checkpoint, Back to the checkpoint, Rewind (seconds=10). Rewind and \"back to the checkpoint\" need the Rewind box set above 0 — the emulator only starts snapshotting itself when it is, so it costs nothing while it's off.");
             Step(8, "Reset the game is marked rough stuff: it does nothing unless \"allow destructive effects\" is also ticked. Everything since the last in-game save is gone, so leave it off unless you mean it.");
@@ -467,7 +466,7 @@ namespace GameTracker.Views
             Body("A poke writes a value straight into the game's RAM: 999 rupees, one life left, full health, " +
                  "no health. Every game's memory map is its own, so pokes belong to one ROM and you write them " +
                  "yourself. It is the one part of this with homework — and the part that gets the biggest reaction.");
-            Step(1, "Ready-made pokes come first: for a game we already know (Super Mario Bros. 3 so far), a \"+ Super Mario Bros. 3 pokes\" button appears under the list while it's the game being edited. It adds a full set — power-ups, lives, coins, the clock, star power, killing them, spawning an enemy — as your own rows to rename and retune. Pressing it again only adds what's missing. The ones marked \"test me\" start switched off: try them with ▶ first.");
+            Step(1, "Ready-made pokes come first: for a game we already know (Super Mario Bros. 3 so far), a \"+ Super Mario Bros. 3 pokes\" button appears under the list while it's the game being edited. It adds a full set — power-ups, lives, coins, the clock, star power, killing them, spawning an enemy — as your own rows to rename and retune. Pressing it again only adds what's missing. All of it was tried in the real game (USA Rev 1); a different revision can move an address, so still try each with ▶ first.");
             Step(2, "The right-hand column of the Game Effects window is per-game. The picker at the top shows the game BizHawk has open (marked ▶) and every game you've set pokes up for before, so you can prepare one with the ROM nowhere near the emulator.");
             Step(3, "+ Add poke gives you a row: a label (what chat sees), the address, set/add/sub, the value, the size in bytes, the memory domain, a duration, a \"random\" box, an \"also\" box, and three switches. Its id — poke1, poke2 and so on, shown in grey at the bottom of the row — is what a redeem points at, and it never changes under you.");
             Step(4, "Address: hex with the 0x on the front (0x7EF360) or plain decimal, whichever you have. Size is how many bytes the value takes: 1 for most counters, 2 for anything over 255, 4 rarely.");
@@ -488,12 +487,14 @@ namespace GameTracker.Views
             Section("Chat plays the game — when it doesn't work");
             Step(1, "Grey dot, \"BizHawk isn't connected\": the Lua Console isn't open, the script isn't loaded, or it's still backed off — give it three seconds. The Lua Console's output pane shows what the script thinks, with every line starting [Game Hunter].");
             Step(2, "\"Script running, no game loaded\": the script is talking to the app but BizHawk is sitting on its menu. Open a ROM.");
-            Step(3, "A redeem does nothing: check the master switch, then the effect's own tick, then its cooldown, then \"how many at once\", and finally — for Reset the game — \"allow destructive effects\". The viewer's reply says which it was.");
-            Step(4, "The Lua Console says comm is nil (or similar): your BizHawk is too old for the HTTP calls the script needs. Update BizHawk.");
-            Step(5, "The game stutters while this is running: almost always the port. The script talks to one port and one address; if the app has moved, every poll pays for a failed connection first. Save the script again from the editor so it picks the new port up.");
-            Step(6, "An effect seemed to stick: the script ends anything it is running by itself if the app goes quiet, and tidies up completely when BizHawk closes. \"Stop everything\" / 🔇 clears the lot by hand.");
-            Step(7, "A poke does nothing: wrong domain, wrong address for your ROM revision, or the game is writing its own value straight back — try Hold. Test it with ▶ while the right game is loaded.");
-            Step(8, "Chat can't see what's happening: add the /gamefx Browser source (Settings → Overlay → Copy game effects URL) and tick \"say in chat what fired\".");
+            Step(3, "The Lua Console says BizHawk's web connection is switched off: BizHawk was started without the --url_post flag, so nothing the script sends gets out. Close BizHawk and use \"▶ Start BizHawk\", or add the flag to your shortcut (see hooking up, step 6).");
+            Step(4, "\"⚠ didn't work: …\" beside the status: the emulator tried and couldn't — a bad address or domain in a poke, or a switch that core doesn't have. Hover it for the whole reason.");
+            Step(5, "A redeem does nothing: check the master switch, then the effect's own tick, then its cooldown, then \"how many at once\", and finally — for Reset the game — \"allow destructive effects\". The viewer's reply says which it was.");
+            Step(6, "The Lua Console says comm is nil (or similar): your BizHawk is too old for the HTTP calls the script needs. Update BizHawk.");
+            Step(7, "The game stutters while this is running: almost always the port. The script talks to one port and one address; if the app has moved, every poll pays for a failed connection first. Save the script again from the editor so it picks the new port up.");
+            Step(8, "An effect seemed to stick: the script ends anything it is running by itself if the app goes quiet, and tidies up completely when BizHawk closes. \"Stop everything\" / 🔇 clears the lot by hand.");
+            Step(9, "A poke does nothing: wrong domain, wrong address for your ROM revision, or the game is writing its own value straight back — try Hold. Test it with ▶ while the right game is loaded.");
+            Step(10, "Chat can't see what's happening: add the /gamefx Browser source (Settings → Overlay → Copy game effects URL) and tick \"say in chat what fired\".");
 
             Section("Goals (progress bars)");
             Img("goals.png");

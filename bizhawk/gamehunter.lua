@@ -312,12 +312,18 @@ local function forget_order(id)
   end
 end
 
+-- One line per failure on the wire, and ";" separates them, so neither may appear inside.
+local function report_failure(id, err)
+  local why = string.gsub(tostring(err), "[%c;]", " ")
+  table.insert(failed, id .. ":" .. why)
+end
+
 local function stop_effect(id, report)
   local st = active[id]
   if not st then return end
   if st.def.stop then
     local ok, err = pcall(st.def.stop, st)
-    if not ok then table.insert(failed, id .. ":" .. tostring(err)) end
+    if not ok then report_failure(id, err) end
   end
   active[id] = nil
   forget_order(id)
@@ -333,7 +339,7 @@ end
 local function start_effect(id, name, seconds, args)
   local def = effects[name]
   if not def then
-    table.insert(failed, id .. ":unknown effect " .. tostring(name))
+    report_failure(id, "unknown effect " .. tostring(name))
     return
   end
 
@@ -352,7 +358,7 @@ local function start_effect(id, name, seconds, args)
   if def.start then
     local ok, err = pcall(def.start, st)
     if not ok then
-      table.insert(failed, id .. ":" .. tostring(err))
+      report_failure(id, err)
       return
     end
   end
@@ -369,12 +375,17 @@ local function run_frame()
   for _, id in ipairs(copy_ids()) do
     local st = active[id]
     if st then
-      if st.ends_frame and now() >= st.ends_frame then
+      -- Game Hunter keeps the real clock and says when to stop. Counting frames only takes
+      -- over without it -- or if something is badly overdue -- because frames run fast
+      -- whenever the game is sped up, and a ten-second star would be over in five.
+      local due = st.ends_frame and now() >= st.ends_frame
+      local overdue = st.ends_frame and now() >= st.started + (st.ends_frame - st.started) * 4
+      if due and (not connected or overdue) then
         stop_effect(id)
       elseif st.def.frame then
         local ok, err = pcall(st.def.frame, st)
         if not ok then
-          table.insert(failed, id .. ":" .. tostring(err))
+          report_failure(id, err)
           stop_effect(id)
         end
       end
@@ -751,6 +762,12 @@ effects.no_background = {
     local ok, was = pcall(nes.getdispbackground)
     st.was = (not ok) and true or was
     nes.setdispbackground(false)
+    -- QuickNES (BizHawk's quick NES core) has a sprite switch but no background one, and
+    -- quietly ignores this. Say so, rather than charge chat for nothing.
+    local ok2, still_on = pcall(nes.getdispbackground)
+    if ok2 and still_on then
+      error("this NES core can't hide the background -- in BizHawk pick Config > Cores > NES > NesHawk, then reload the game")
+    end
   end,
   stop = function(st)
     pcall(nes.setdispbackground, st.was == nil and true or st.was)
@@ -879,9 +896,21 @@ local function set_connected(flag)
   end
 end
 
+-- BizHawk only turns its web client on when EmuHawk is started with --url_post (or
+-- --url_get). Without it comm.httpPost hands back nothing at all, which looks exactly
+-- like Game Hunter not being there -- so say which it is, once.
+local told_about_flag = false
+
 local function poll()
   local body = status_body()
   local ok, reply = pcall(comm.httpPost, URL, body)
+
+  if ok and reply == nil and not told_about_flag then
+    told_about_flag = true
+    log("BizHawk's web connection is switched off, so Game Hunter can't hear this script.")
+    log("Easiest fix: close BizHawk and use the Start BizHawk button in Game Hunter's Game Effects window.")
+    log("Or add this to EmuHawk's shortcut, after the .exe:  --url_post=" .. URL)
+  end
 
   if not ok or reply == nil or reply == "" then
     set_connected(false)

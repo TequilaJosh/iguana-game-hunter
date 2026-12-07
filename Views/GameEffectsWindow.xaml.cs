@@ -88,7 +88,7 @@ namespace GameTracker.Views
             if (!connected)
             {
                 StatusText.Text = "BizHawk isn't connected";
-                StatusDetail.Text = "Save the script below and open it in BizHawk's Lua Console.";
+                StatusDetail.Text = "Press ▶ Start BizHawk — it opens with the script running.";
             }
             else if (!hasGame)
             {
@@ -109,6 +109,16 @@ namespace GameTracker.Views
                           string.Join(", ", running.Select(r => $"{r.Label} ({r.Remaining:0}s)")))
                     + (left != null ? " · " + left : "");
             }
+
+            // Something the emulator couldn't do: say so for a couple of minutes, in full on hover.
+            var failure = GameEffectService.LastFailure;
+            var fresh = failure.Length > 0 && DateTime.UtcNow - GameEffectService.LastFailureUtc < TimeSpan.FromMinutes(2);
+            if (connected && fresh)
+            {
+                var shortText = failure.Length > 70 ? failure[..70] + "..." : failure;
+                StatusDetail.Text += " · ⚠ didn't work: " + shortText;
+            }
+            StatusDetail.ToolTip = connected && fresh ? "Didn't work — " + failure : null;
 
             var doms = GameEffectService.Domains;
             if (!doms.SequenceEqual(DomainChoices))
@@ -380,17 +390,51 @@ namespace GameTracker.Views
 
         // ---- the script ----
 
+        private void StartBizHawk_Click(object sender, RoutedEventArgs e)
+        {
+            var path = _working.EmuHawkPath;
+            var pick = string.IsNullOrWhiteSpace(path) || !File.Exists(path)
+                       || (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) != 0;
+            if (pick)
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "Where is BizHawk? Pick EmuHawk.exe",
+                    Filter = "EmuHawk (EmuHawk.exe)|EmuHawk.exe|Programs (*.exe)|*.exe",
+                    FileName = "EmuHawk.exe",
+                };
+                var dir = string.IsNullOrWhiteSpace(path) ? null : Path.GetDirectoryName(path);
+                if (dir != null && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+                if (dlg.ShowDialog(this) != true) return;
+                path = dlg.FileName;
+
+                // Remembered straight away, not only when the window is saved: closing with
+                // Cancel shouldn't mean being asked again next time.
+                _working.EmuHawkPath = path;
+                var saved = SettingsService.LoadGameEffects();
+                saved.EmuHawkPath = path;
+                SettingsService.SaveGameEffects(saved);
+            }
+
+            try
+            {
+                BizHawkLauncher.Start(path);
+                FooterHint.Text = "BizHawk is starting with the script running — open your game (File → Open ROM) and it hooks up by itself.";
+            }
+            catch (Exception ex)
+            {
+                FooterHint.Text = "Couldn't start BizHawk: " + ex.Message;
+            }
+        }
+
         private void SaveScript_Click(object sender, RoutedEventArgs e)
         {
-            var text = OverlayServer.ReadEmbeddedText("gamehunter.lua");
+            var text = BizHawkLauncher.ScriptText();
             if (text == null)
             {
                 FooterHint.Text = "Couldn't find the script inside this build — reinstall Game Hunter.";
                 return;
             }
-
-            // The script talks to whatever port the overlay is on, which the streamer may have moved.
-            text = text.Replace("http://127.0.0.1:3620", "http://127.0.0.1:" + OverlayServer.Port);
 
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
@@ -404,8 +448,10 @@ namespace GameTracker.Views
             try
             {
                 File.WriteAllText(dlg.FileName, text);
-                FooterHint.Text = "Saved. In BizHawk: Tools → Lua Console → Open Script → " +
-                                  Path.GetFileName(dlg.FileName);
+                // The flag is the step everyone misses, so it goes on the clipboard too.
+                try { Clipboard.SetText(BizHawkLauncher.UrlFlag); } catch { /* clipboard busy */ }
+                FooterHint.Text = "Saved. Start EmuHawk with " + BizHawkLauncher.UrlFlag +
+                                  " (copied), then Tools → Lua Console → Open Script → " + Path.GetFileName(dlg.FileName);
             }
             catch (Exception ex)
             {

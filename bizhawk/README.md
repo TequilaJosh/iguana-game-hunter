@@ -26,10 +26,10 @@ closed the script idles quietly; with BizHawk closed Game Hunter simply says so.
 
 | | |
 |---|---|
-| BizHawk | On the same PC. Built and tested against 2.9 / 2.10. |
+| BizHawk | On the same PC. Built against 2.9 / 2.10, tested in the real emulator on 2.11. |
 | A ROM | Anything BizHawk emulates: NES, SNES, N64, GB/GBC/GBA, Genesis, PS1, the rest. |
 | Game Hunter | Running at the same time, overlay server on (it is, by default). |
-| The script | `gamehunter.lua`, saved out of the app so it carries your overlay port. |
+| The script | `gamehunter.lua` — the **▶ Start BizHawk** button writes it and loads it for you. |
 
 Everything is configured in one window: **Settings → Chat → 🎮 Game Effects**. The
 window also has a **? Guide** button that opens the same walkthrough inside the app.
@@ -40,30 +40,43 @@ window also has a **? Guide** button that opens the same walkthrough inside the 
 
 1. **Settings → Chat → 🎮 Game Effects** and tick **let chat touch the game** at the top.
    Nothing can fire while that is off.
-2. Click **Save script…** and put `gamehunter.lua` somewhere you'll find it again.
-   Documents is fine; next to `EmuHawk.exe` is tidier. The file is written with your
-   current overlay port baked in.
-3. In BizHawk: **Tools → Lua Console**. In the Lua Console: **Script → Open Script…** and
-   pick `gamehunter.lua`. It starts the moment it loads.
+2. Click **▶ Start BizHawk**. The first time, it asks where `EmuHawk.exe` is; after that it
+   remembers (Shift-click the button to pick a different one). BizHawk opens with the
+   Lua Console already running the script, so there's nothing to load by hand.
+3. Load your ROM (**File → Open ROM**). Within a second the dot at the top of the Game
+   Effects window goes green and reads *Hooked up to \<your game\>*.
 4. **Leave the Lua Console open.** Closing it — or unticking the script in its list —
    stops everything. Minimise it. Its output pane is also where the script talks; every
    line it prints starts with `[Game Hunter]`.
-5. Load your ROM. Within a second the dot at the top of the Game Effects window goes
-   green and reads *Hooked up to \<your game\>*.
-6. **To start it automatically**, launch the emulator with the script on the command line:
+
+That's it. Order doesn't matter either: start Game Hunter or BizHawk first — the script
+retries quietly and backs off to about one poll every three seconds while nothing
+answers, so waiting costs the emulator nothing.
+
+### Starting BizHawk yourself (a shortcut, a launcher, a frontend)
+
+BizHawk keeps its web connection **switched off** unless EmuHawk is started with a
+`--url_post` flag. Without it the script runs but every message it sends goes nowhere —
+the dot stays grey and the Lua Console says *BizHawk's web connection is switched off*.
+The **▶ Start BizHawk** button adds the flag for you; if you start BizHawk any other way,
+add it yourself:
+
+1. Click **Save script…** and put `gamehunter.lua` somewhere you'll find it again. The file
+   is written with your current overlay port baked in, and the flag is copied to your
+   clipboard at the same time.
+2. Make a shortcut to `EmuHawk.exe` and put this on the end of its **Target**, after the
+   closing quote (3620 is the default overlay port; use yours):
 
    ```
-   EmuHawk.exe --lua=C:\path\to\gamehunter.lua
+   --url_post=http://127.0.0.1:3620/game/poll --lua="C:\path\to\gamehunter.lua"
    ```
 
-   Make a desktop shortcut with that on the end and use it instead of the normal one. You
-   can put the ROM on the same line to load both at once.
-7. Order doesn't matter. Start either program first — the script retries quietly and backs
-   off to about one poll every three seconds while nothing answers, so waiting costs the
-   emulator nothing.
-8. **Changed the overlay port?** Save the script again (or edit the `HOST` line at the top
-   of the `.lua` by hand). The port in the script has to match the app, or every poll pays
-   for a failed connection first and the game stutters.
+   You can add the ROM's path at the end of the same line to load the game too. Leave out
+   the `--lua` part if you'd rather open the script by hand: **Tools → Lua Console →
+   Script → Open Script…**.
+3. **Changed the overlay port?** Save the script again and fix the number in the shortcut.
+   The port has to match the app, or every poll pays for a failed connection first and
+   the game stutters. (The ▶ Start BizHawk button always uses the right one.)
 
 Test before you go live: the **▶** button beside any effect fires it for real, cooldowns
 ignored. Watch what it does to your game, then decide whether chat gets it.
@@ -120,9 +133,13 @@ overlay. They're in your recording too.
 | Effect | Default | What it does |
 |---|---|---|
 | Hide the sprites | 10s | The console stops drawing sprites: the player and every enemy go invisible at once, the level stays. **NES.** |
-| Hide the background | 10s | The level vanishes and everyone floats in the void. **NES.** |
+| Hide the background | 10s | The level vanishes and everyone floats in the void. **NES, NesHawk core only.** |
 
 These two use BizHawk's NES layer switches; on other consoles they tell chat they can't.
+BizHawk runs many NES games (SMB3 included) on its quick core, **QuickNES**, which can hide
+sprites but not the background — there, *Hide the background* reports that it couldn't
+instead of doing nothing. To have both, pick **Config → Cores → NES → NesHawk** and reload
+the game.
 
 ### Sound & window
 
@@ -231,8 +248,10 @@ without touching OBS.
 
 Load SMB3 and a **+ Super Mario Bros. 3 pokes** button appears under the poke list. One
 click adds the lot as your own rows — rename them, retune them, point redeems at them.
-Pressing it again only adds what's missing. Taken from the **USA Rev 1 (PRG1)** dump; a
-different revision can move an address, so try each one with ▶ before chat gets it.
+Pressing it again only adds what's missing. Taken from the **USA Rev 1 (PRG1)** dump and
+**tried in the real game** (BizHawk 2.11): every row below was fired through Game Hunter
+and checked in the game's memory and on screen. A different revision can move an
+address, so still try each one with ▶ before chat gets it.
 
 | Poke | Address | How | Notes |
 |---|---|---|---|
@@ -244,13 +263,13 @@ different revision can move an address, so try each one with ▶ before chat get
 | Give five lives | `$0736` | add 5 | Off by default |
 | Give / take ten coins | `$7DA2` | add 10 (max 99) / sub 10 | Cart RAM, via the **System Bus** domain |
 | Kill them outright | `$00F1` | set 1 | The "player is dying" byte |
-| Kill them (the other way) — *test me* | `$00B4` | set `$C0` | Documented trick; off until you've tried it |
+| Kill them (down a pit) | `$00B4` | set `$C0` | Drops them off the bottom of the screen |
 | Time's up! | `$05EE`–`$05F0` | zero all three | Instant time-out |
 | Stop the clock | `$05F3` | set 1, 20s, hold | Clock runs again after |
 | Star power | `$0553` | `$FF`, 10s, hold | |
 | Full P-meter | `$03DD` | set `$7F` | Ready to fly |
 | No running | `$03DD` | set 0, 15s, hold | Can't build a run |
-| Spawn an enemy — *test me* | slot 4 | random enemy, copied in front of the player | Off until you've tried it |
+| Spawn an enemy | slot 4 | random enemy, copied in front of the player | Only inside a level |
 
 **Making Mario invisible** — use the universal **Hide the sprites** effect. SMB3 has no
 documented "hide just Mario" switch, so the player and the enemies vanish together;
@@ -258,10 +277,10 @@ documented "hide just Mario" switch, so the player and the enemies vanish togeth
 possible without one.
 
 **About the spawn.** Slot 4's id (`$0675`), position (`$007A`/`$0095`/`$008C`/`$00A7`) and
-a "live" byte (`$0665`) are written together, with the position copied from the player's
-plus 56 pixels. The position tables agree across both sources; which byte wakes a slot up
-is less certain, which is why it ships switched off. If an enemy appears, tick it on. If
-nothing happens, nothing has broken — the slot is simply ignored.
+its state (`$0665`) are written together, with the position copied from the player's plus
+56 pixels. The state is set to 1, "starting up": the game then sets the enemy up itself,
+marks it alive (2) and it walks. One of a goomba, green or red koopa, spiny, bob-omb or
+boomerang bro, picked at random. On the world map it does nothing.
 
 A poke writes a value straight into the game's RAM: 999 rupees, one life left, full
 health, no health. Every game's memory map is its own, so **pokes belong to one ROM and
@@ -330,6 +349,8 @@ revision, so check one in RAM Watch before trusting it.
 | What you see | What it means |
 |---|---|
 | Grey dot, *BizHawk isn't connected* | Lua Console not open, script not loaded, or it's still backed off — give it three seconds. Check the console's output pane for `[Game Hunter]` lines. |
+| Lua Console says *BizHawk's web connection is switched off* | BizHawk was started without the `--url_post` flag. Close it and use **▶ Start BizHawk**, or add the flag to your shortcut (section 2). |
+| *⚠ didn't work: …* next to the status | The emulator tried and couldn't — a bad address or domain in a poke, or a switch the core doesn't have. Hover it for the whole reason. |
 | *Script running, no game loaded* | The script is talking to the app; BizHawk is on its menu. Open a ROM. |
 | A redeem does nothing | Master switch → the effect's own tick → its cooldown → *how many at once* → (for Reset) *allow destructive*. The viewer's reply says which it was. |
 | `comm is nil` in the Lua Console | BizHawk is too old for the HTTP calls the script needs. Update it. |
@@ -347,7 +368,9 @@ revision, so check one in RAM Watch before trusting it.
   every call blocks emulation until it returns, so the app answers immediately with
   whatever is waiting and never holds the line open (250 ms timeout, IPv4 only).
 - Plain text both ways, one record per line, because BizHawk's Lua has no JSON and a
-  dependency the streamer has to install is a dependency that will go missing.
+  dependency the streamer has to install is a dependency that will go missing. (BizHawk
+  itself wraps what the script sends as a form field, `payload=`, URL-encoded; the app
+  unwraps it.) The web client only exists when EmuHawk was started with `--url_post`.
 
   ```
   → v=1  script=1  sys=SNES  rom=DEAD01  game=Super Metroid  frame=12345  active=17,18
@@ -361,7 +384,10 @@ revision, so check one in RAM Watch before trusting it.
 
 - `C` starts an effect, `X` ends one, `clear=1` is the panic button. The app owns the
   clock and sends the `X`; the script's own frame count is only the backstop for when the
-  app isn't there.
+  app isn't there (or for an effect four times overdue) — frames run fast whenever the
+  game is sped up, and a ten-second star shouldn't be over in five.
+- `failed=17:reason` in the status says something couldn't be done; the app shows it
+  beside the status, by name.
 - The script is embedded in the app and served at `/game/script`, so
   `http://localhost:3620/game/script` always hands back the version that matches your
   build.

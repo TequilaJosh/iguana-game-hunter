@@ -91,6 +91,21 @@ namespace GameTracker.Services
         /// <summary>The script's own version, so the UI can say when it's out of date.</summary>
         public static int ScriptVersion { get; private set; }
 
+        /// <summary>
+        /// The last thing the emulator couldn't do and why ("Hide the background: this NES
+        /// core can't ..."), empty when nothing has gone wrong. A bad address or a switch the
+        /// core doesn't have would otherwise fail where nobody can see it.
+        /// </summary>
+        public static string LastFailure { get { lock (Gate) return _lastFailure; } }
+        public static DateTime LastFailureUtc { get { lock (Gate) return _lastFailureUtc; } }
+        private static string _lastFailure = string.Empty;
+        private static DateTime _lastFailureUtc;
+
+        // What each command we sent was called, so a failure the script reports by id can be
+        // shown by name. Only the recent ones matter.
+        private static readonly Dictionary<int, string> SentLabels = new();
+        private const int SentLabelsKeep = 64;
+
         private static string[] _domains = Array.Empty<string>();
 
         /// <summary>
@@ -518,6 +533,20 @@ namespace GameTracker.Services
                 if (fields.TryGetValue("doms", out var doms))
                     _domains = doms.Split(',', StringSplitOptions.RemoveEmptyEntries)
                                    .Select(d => d.Trim()).Where(d => d.Length > 0).ToArray();
+                if (fields.TryGetValue("failed", out var fails))
+                {
+                    foreach (var f in fails.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var colon = f.IndexOf(':');
+                        var idText = colon > 0 ? f[..colon] : f;
+                        var why = colon > 0 ? f[(colon + 1)..].Trim() : "it didn't work";
+                        int.TryParse(idText.Trim(), out var fid);
+                        var name = SentLabels.TryGetValue(fid, out var l) ? l : "An effect";
+                        _lastFailure = name + ": " + CleanReason(why);
+                        _lastFailureUtc = DateTime.UtcNow;
+                        Active.RemoveAll(a => a.Id == fid);
+                    }
+                }
                 if (fields.TryGetValue("frame", out var fr) &&
                     long.TryParse(fr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var fl)) Frame = fl;
 
@@ -563,6 +592,10 @@ namespace GameTracker.Services
                 send = new List<GameEffectCommand>();
                 // One pollful at a time: a backlog shouldn't arrive as one wall of effects.
                 while (Pending.Count > 0 && send.Count < 8) send.Add(Pending.Dequeue());
+                foreach (var c in send) SentLabels[c.Id] = c.Label.Length > 0 ? c.Label : c.Effect;
+                if (SentLabels.Count > SentLabelsKeep)
+                    foreach (var old in SentLabels.Keys.OrderBy(k => k).Take(SentLabels.Count - SentLabelsKeep).ToList())
+                        SentLabels.Remove(old);
 
                 foreach (var c in send.Where(c => c.Seconds > 0))
                     Active.Add(new GameEffectActive
@@ -625,6 +658,16 @@ namespace GameTracker.Services
                 map[line[..eq].Trim()] = line[(eq + 1)..].Trim();
             }
             return map;
+        }
+
+        // Lua errors arrive as "[string \"main\"]:42: bad address" or with a file path in front;
+        // the streamer only needs the last part.
+        private static string CleanReason(string why)
+        {
+            var w = why.Trim();
+            var m = global::System.Text.RegularExpressions.Regex.Match(w, @":\d+:\s*(.+)$");
+            if (m.Success) w = m.Groups[1].Value.Trim();
+            return w.Length > 160 ? w[..160] + "..." : w;
         }
 
         /// <summary>

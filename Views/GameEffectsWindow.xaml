@@ -119,6 +119,8 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button Content="Save script..." Click="SaveScript_Click" Style="{StaticResource SmallBtn}"
                                 ToolTip="Write gamehunter.lua somewhere you can find it, then open it in BizHawk's Lua Console"/>
+                        <Button Content="&#127922; Chaos now" Click="ChaosNow_Click" Style="{StaticResource SmallBtn}"
+                                ToolTip="Don't wait for the timer — set one off now (a vote, if chat votes is ticked)"/>
                         <Button Content="Stop everything" Click="PanicEffects_Click" Style="{StaticResource SmallBtn}" Margin="0"
                                 ToolTip="End every running effect and empty the queue"/>
                     </StackPanel>
@@ -153,7 +155,13 @@
                 <TextBlock Text="Chaos every" Foreground="{DynamicResource ThemeTextDim}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,8"/>
                 <TextBox x:Name="ChaosBox" Width="40" Style="{StaticResource InputBox}" Margin="0,0,4,8"
                          ToolTip="Fire a random enabled effect on a timer, free. 0 = off."/>
-                <TextBlock Text="min" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" VerticalAlignment="Center" Margin="0,0,0,8"/>
+                <TextBlock Text="min" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" VerticalAlignment="Center" Margin="0,0,18,8"/>
+
+                <CheckBox x:Name="VoteChk" Content="chat votes" Style="{StaticResource Chk}" Margin="0,0,6,8"
+                          ToolTip="When the timer comes round, offer three effects and let chat pick with !vote 1-3"/>
+                <TextBox x:Name="VoteBox" Width="40" Style="{StaticResource InputBox}" Margin="0,0,4,8"
+                         ToolTip="How long a vote stays open"/>
+                <TextBlock Text="s" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" VerticalAlignment="Center" Margin="0,0,0,8"/>
             </WrapPanel>
 
             <!-- Effects + per-game pokes -->

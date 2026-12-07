@@ -47,6 +47,8 @@ namespace GameTracker.Views
             ConcurrentBox.Text = _working.MaxConcurrent.ToString();
             RewindBox.Text = _working.RewindSeconds.ToString();
             ChaosBox.Text = _working.ChaosMinutes.ToString();
+            VoteChk.IsChecked = _working.ChaosVote;
+            VoteBox.Text = _working.VoteSeconds.ToString();
 
             foreach (var def in GameEffectCatalog.All)
                 _rows.Add(new EffectRow(def, _working.OptionFor(def.Id)));
@@ -58,6 +60,7 @@ namespace GameTracker.Views
             DestructiveChk.Click += (_, _) => _working.AllowDestructive = DestructiveChk.IsChecked == true;
             AnnounceChk.Click += (_, _) => _working.AnnounceInChat = AnnounceChk.IsChecked == true;
             OverlayChk.Click += (_, _) => _working.ShowOnOverlay = OverlayChk.IsChecked == true;
+            VoteChk.Click += (_, _) => _working.ChaosVote = VoteChk.IsChecked == true;
 
             PokeGameBox.ItemsSource = _pokeGames;
             RefreshPokeGames(GameEffectService.RomHash);
@@ -94,10 +97,14 @@ namespace GameTracker.Views
                 var name = GameEffectService.GameName;
                 StatusText.Text = "Hooked up to " + (string.IsNullOrWhiteSpace(name) ? GameEffectService.System : name);
                 var running = GameEffectService.Running;
-                StatusDetail.Text = running.Count == 0
-                    ? $"{GameEffectService.System} · ready"
-                    : $"{GameEffectService.System} · now: " +
-                      string.Join(", ", running.Select(r => $"{r.Label} ({r.Remaining:0}s)"));
+                var left = GameChaosService.VoteOpen ? "chat is voting"
+                         : GameChaosService.SecondsLeft >= 0 ? $"chaos in {GameChaosService.SecondsLeft}s"
+                         : null;
+                StatusDetail.Text = (running.Count == 0
+                        ? $"{GameEffectService.System} · ready"
+                        : $"{GameEffectService.System} · now: " +
+                          string.Join(", ", running.Select(r => $"{r.Label} ({r.Remaining:0}s)")))
+                    + (left != null ? " · " + left : "");
             }
 
             // A ROM change in BizHawk pulls the editor over to that game, which is what you
@@ -262,6 +269,28 @@ namespace GameTracker.Views
                 : GameEffectService.Explain(result, label, GameEffectService.CooldownLeft(id));
         }
 
+        private void ChaosNow_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyNumbers();
+            foreach (var row in _rows) row.Apply();   // so it picks from what's on screen
+
+            if (!GameEffectService.HasGame)
+            {
+                FooterHint.Text = "Nothing to be chaotic with — BizHawk needs a game open.";
+                return;
+            }
+            if (GameChaosService.Eligible().Count == 0)
+            {
+                FooterHint.Text = "Every effect the timer could pick is switched off.";
+                return;
+            }
+
+            GameChaosService.Now();
+            FooterHint.Text = GameChaosService.VoteOpen
+                ? "Chat is voting on it now."
+                : "Set one off.";
+        }
+
         private void PanicEffects_Click(object sender, RoutedEventArgs e)
         {
             GameEffectService.Clear();
@@ -310,7 +339,9 @@ namespace GameTracker.Views
             _working.CooldownSeconds = ReadInt(CooldownBox.Text, _working.CooldownSeconds, 0, 3600);
             _working.MaxConcurrent = ReadInt(ConcurrentBox.Text, _working.MaxConcurrent, 1, 12);
             _working.RewindSeconds = ReadInt(RewindBox.Text, _working.RewindSeconds, 0, 60);
-            _working.ChaosMinutes = ReadInt(ChaosBox.Text, _working.ChaosMinutes, 0, 240);
+            var chaos = ReadInt(ChaosBox.Text, _working.ChaosMinutes, 0, 240);
+            if (chaos != _working.ChaosMinutes) { _working.ChaosMinutes = chaos; GameChaosService.Reschedule(); }
+            _working.VoteSeconds = ReadInt(VoteBox.Text, _working.VoteSeconds, 5, 300);
         }
 
         private static int ReadInt(string? text, int fallback, int min, int max) =>
@@ -327,6 +358,7 @@ namespace GameTracker.Views
 
             SettingsService.SaveGameEffects(_working);
             GameEffectService.ReloadSettings();
+            GameChaosService.Reschedule();      // the clock follows whatever was just saved
             _tick.Stop();
             DialogResult = true;
             Close();

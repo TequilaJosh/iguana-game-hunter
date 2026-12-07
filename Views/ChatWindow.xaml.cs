@@ -125,6 +125,10 @@ namespace GameTracker.Views
             AlertQueue.SpeechBusy = () => _tts.IsBusy;
             AlertQueue.HoldSpeech = _tts.HoldFor;
 
+            // The chaos timer has no chat of its own: it hands its lines to whichever chat
+            // window is open.
+            GameChaosService.Say += OnChaosSaid;
+
             // Chat features: counts, chatters list, points, style, redeems.
             _features = SettingsService.LoadChatFeatures();
             RebuildRedeemMatchers();
@@ -1219,6 +1223,10 @@ namespace GameTracker.Views
         /// connected. When <paramref name="platform"/> is a real platform name, the reply
         /// goes only to that chat so the others aren't spammed. Fire-and-forget.
         /// </summary>
+        /// <summary>A line from the chaos timer, said in chat on the timer's thread.</summary>
+        private void OnChaosSaid(string line) =>
+            Dispatcher.BeginInvoke(() => { try { SendChatReply(line); } catch { } });
+
         public void SendChatReply(string text, string? platform = null)
         {
             if (!_features.ReplyInChat || !_ssn.IsConnected || string.IsNullOrWhiteSpace(text)) return;
@@ -1432,6 +1440,7 @@ namespace GameTracker.Views
             OverlayService.ClearChatHtml();
             AlertQueue.SpeechBusy = null;      // this window owned the voice the queue asks about
             AlertQueue.HoldSpeech = null;
+            GameChaosService.Say -= OnChaosSaid;
             AlertQueue.Clear();
             _tts.Dispose();
             _twitch.Dispose();

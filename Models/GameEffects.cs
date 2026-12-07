@@ -24,6 +24,19 @@ namespace GameTracker.Models
         public string ArgsHint = string.Empty;    // free-text args, e.g. "btn=A"
 
         public bool Timed => Seconds > 0;
+
+        /// <summary>
+        /// Whether the chaos timer may pick this one on its own. It picks things that need no
+        /// setting up and no aim: messing with the controller, the speed, the sound, the
+        /// window, or the view. Memory pokes need an address, a banner needs words, and the
+        /// savestate effects undo the streamer's own run -- those stay for chat to buy on
+        /// purpose.
+        /// </summary>
+        public bool GoodForChaos =>
+            !Destructive &&
+            (Kind is GameEffectKind.Input or GameEffectKind.Speed or GameEffectKind.Audio
+                     or GameEffectKind.Window
+             || (Kind == GameEffectKind.Screen && Id is "blackout" or "fog" or "censor"));
     }
 
     /// <summary>The streamer's settings for one catalog effect.</summary>
@@ -93,6 +106,15 @@ namespace GameTracker.Models
 
         /// <summary>Fire a random enabled effect every so often, free (0 = off).</summary>
         public int ChaosMinutes { get; set; }
+
+        /// <summary>
+        /// When the chaos timer comes round, put three effects up for a vote instead of
+        /// firing one at random. Chat votes with "!vote 1-3" and the winner happens.
+        /// </summary>
+        public bool ChaosVote { get; set; }
+
+        /// <summary>How long a chaos vote stays open.</summary>
+        public int VoteSeconds { get; set; } = 25;
 
         /// <summary>
         /// How far back "Rewind" can go, in seconds (0 = off). The emulator has to snapshot

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Windows;
 
@@ -95,6 +95,10 @@ namespace GameTracker
 
             // Start the live mic morph chain if the streamer has it enabled.
             try { Services.VoiceMorphService.Start(); } catch { /* engine is optional */ }
+
+            // The chaos clock for chat-controlled game effects (does nothing until the
+            // streamer sets a number of minutes and BizHawk has a game open).
+            try { Services.GameChaosService.Start(); } catch { }
 
             var win = new MainWindow();
             MainWindow = win;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -80,6 +80,9 @@ namespace GameTracker.Services
             }
             Push();
         }
+
+        /// <summary>The votes per option, in the order they were offered.</summary>
+        public static int[] Counts() { lock (Gate) return CountVotes(); }
 
         private static int[] CountVotes()
         {

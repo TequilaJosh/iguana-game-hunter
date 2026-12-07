@@ -1,0 +1,489 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using GameTracker.Models;
+
+namespace GameTracker.Services
+{
+    /// <summary>One queued instruction for the emulator: "invert the controls for 15 seconds".</summary>
+    public sealed class GameEffectCommand
+    {
+        public int Id;                                  // ours, so the script can report back about it
+        public string Effect = string.Empty;            // catalog id, e.g. "invert_controls"
+        public double Seconds;                          // 0 = instant
+        public string Args = string.Empty;              // "k=v,k=v" — effect-specific, never contains a newline
+        public string User = string.Empty;              // who set it off (for the overlay)
+        public string Label = string.Empty;             // what to call it on screen
+        public DateTime QueuedUtc = DateTime.UtcNow;
+    }
+
+    /// <summary>An effect the emulator says is running right now.</summary>
+    public sealed class GameEffectActive
+    {
+        public int Id;
+        public string Effect = string.Empty;
+        public string Label = string.Empty;
+        public string User = string.Empty;
+        public DateTime EndsUtc;
+        public double Remaining => Math.Max(0, (EndsUtc - DateTime.UtcNow).TotalSeconds);
+    }
+
+    /// <summary>
+    /// The bridge between chat and the game itself: Game Hunter queues effects here, and a Lua
+    /// script running inside BizHawk collects them by polling <c>POST /game/poll</c> on the
+    /// overlay server.
+    ///
+    /// The emulator is the one that calls us, never the other way round. BizHawk's Lua can only
+    /// reach out (comm.httpPost), and every call it makes blocks emulation until it returns —
+    /// so the poll answers immediately with whatever is waiting, and never holds the line open.
+    /// </summary>
+    public static class GameEffectService
+    {
+        /// <summary>Bumped when the wire format changes; the script refuses a server it doesn't know.</summary>
+        public const int ProtocolVersion = 1;
+
+        // No poll for this long and we call the emulator gone. The script polls several times a
+        // second, so this is many missed polls, not one slow frame.
+        private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(4);
+
+        // How often the script should poll us, in frames (~6 times a second at 60fps). Sent in
+        // every reply so it can be tuned here rather than in the script.
+        private const int PollFrames = 10;
+
+        private static readonly object Gate = new();
+        private static readonly Queue<GameEffectCommand> Pending = new();
+        private static readonly List<GameEffectActive> Active = new();
+        private static int _nextId = 1;
+        private static DateTime _lastPollUtc = DateTime.MinValue;
+        private static bool _clearRequested;
+
+        /// <summary>Raised when the connection, the queue or the running effects change.</summary>
+        public static event Action? Changed;
+
+        // ---- what the emulator last told us ----
+
+        /// <summary>The core's system id ("NES", "SNES", "N64"…), or empty when nothing is loaded.</summary>
+        public static string System { get; private set; } = string.Empty;
+
+        /// <summary>Hash of the loaded ROM — how a per-game profile is recognised.</summary>
+        public static string RomHash { get; private set; } = string.Empty;
+
+        /// <summary>The game's name as the core reports it.</summary>
+        public static string GameName { get; private set; } = string.Empty;
+
+        /// <summary>The emulator's frame counter at the last poll.</summary>
+        public static long Frame { get; private set; }
+
+        /// <summary>The script's own version, so the UI can say when it's out of date.</summary>
+        public static int ScriptVersion { get; private set; }
+
+        /// <summary>True while the script is polling us.</summary>
+        public static bool IsConnected
+        {
+            get { lock (Gate) return DateTime.UtcNow - _lastPollUtc < ConnectionTimeout; }
+        }
+
+        /// <summary>True when a ROM is actually loaded in the emulator (not just the script running).</summary>
+        public static bool HasGame => IsConnected && System.Length > 0 && System != "NULL";
+
+        /// <summary>Effects running in the emulator right now, soonest to end first.</summary>
+        public static List<GameEffectActive> Running
+        {
+            get { lock (Gate) return Active.OrderBy(a => a.EndsUtc).ToList(); }
+        }
+
+        /// <summary>Effects queued but not yet collected by the emulator.</summary>
+        public static int QueuedCount { get { lock (Gate) return Pending.Count; } }
+
+        private static readonly List<int> Cancels = new();
+        private static readonly Dictionary<string, DateTime> LastFired =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        // Settings are read from disk on demand but cached for a second: a redeem storm
+        // shouldn't mean a storm of file reads.
+        private static GameEffectSettings? _settings;
+        private static DateTime _settingsAt = DateTime.MinValue;
+
+        /// <summary>The current settings, re-read shortly after they're edited.</summary>
+        public static GameEffectSettings Settings
+        {
+            get
+            {
+                lock (Gate)
+                {
+                    if (_override != null) return _override;
+                    if (_settings == null || DateTime.UtcNow - _settingsAt > TimeSpan.FromSeconds(1))
+                    {
+                        _settings = SettingsService.LoadGameEffects();
+                        _settingsAt = DateTime.UtcNow;
+                    }
+                    return _settings;
+                }
+            }
+        }
+
+        /// <summary>Forget the cached settings — call after the editor saves.</summary>
+        public static void ReloadSettings()
+        {
+            lock (Gate) { _settings = null; _override = null; _settingsAt = DateTime.MinValue; }
+            Changed?.Invoke();
+        }
+
+        // Settings held in memory instead of on disk: the editor applies a change the moment
+        // it's made (so a tick takes effect before Save is pressed), and tests run against
+        // their own settings rather than the streamer's real ones.
+        private static GameEffectSettings? _override;
+
+        /// <summary>Run on these settings until <see cref="ReloadSettings"/> puts the saved ones back.</summary>
+        public static void UseSettings(GameEffectSettings settings)
+        {
+            lock (Gate) { _override = settings; _settings = settings; _settingsAt = DateTime.MaxValue; }
+            Changed?.Invoke();
+        }
+
+        /// <summary>Why an effect didn't happen, so chat can be told something useful.</summary>
+        public enum FireResult
+        {
+            Fired,
+            Disabled,          // master switch off
+            NotConnected,      // the script isn't running (or BizHawk is closed)
+            NoGame,            // script running, no ROM loaded
+            UnknownEffect,     // nothing in the catalog or the game's profile by that id
+            EffectOff,         // switched off in the editor
+            NeedsDestructive,  // marked rough and rough stuff isn't allowed
+            Cooldown,          // bought too recently
+            TooBusy,           // already at the concurrent-effects cap
+        }
+
+        /// <summary>Human wording for a result, for a chat reply or the status line.</summary>
+        public static string Explain(FireResult r, string effectLabel, int cooldownLeft = 0) => r switch
+        {
+            FireResult.Fired => $"{effectLabel} is on its way",
+            FireResult.Disabled => "game effects are switched off",
+            FireResult.NotConnected => "the game isn't hooked up right now",
+            FireResult.NoGame => "no game is loaded in the emulator",
+            FireResult.UnknownEffect => "that effect isn't set up",
+            FireResult.EffectOff => $"{effectLabel} is switched off",
+            FireResult.NeedsDestructive => $"{effectLabel} is too rough to be allowed right now",
+            FireResult.Cooldown => $"{effectLabel} is cooling down ({cooldownLeft}s)",
+            FireResult.TooBusy => "too much is already going on in the game",
+            _ => "that didn't work",
+        };
+
+        /// <summary>How long until <paramref name="effectId"/> can be bought again, in seconds.</summary>
+        public static int CooldownLeft(string effectId)
+        {
+            var set = Settings;
+            var opt = set.Options.FirstOrDefault(o =>
+                string.Equals(o.Id, effectId, StringComparison.OrdinalIgnoreCase));
+            var window = opt is { CooldownSeconds: >= 0 } ? opt.CooldownSeconds : set.CooldownSeconds;
+            if (window <= 0) return 0;
+            lock (Gate)
+            {
+                if (!LastFired.TryGetValue(effectId, out var last)) return 0;
+                var left = window - (DateTime.UtcNow - last).TotalSeconds;
+                return left <= 0 ? 0 : (int)Math.Ceiling(left);
+            }
+        }
+
+        /// <summary>
+        /// Chat bought an effect. Runs every rule the streamer set — master switch, this
+        /// effect's own switch, cooldown, how much is already running, whether the rough ones
+        /// are allowed — and only then queues it. The caller gets back why, so a redeem can
+        /// refund or explain rather than failing silently.
+        /// </summary>
+        public static FireResult Fire(string effectId, string? user, double? secondsOverride = null,
+                                      string? extraArgs = null)
+        {
+            var set = Settings;
+            if (!set.Enabled) return FireResult.Disabled;
+            if (!IsConnected) return FireResult.NotConnected;
+
+            var def = GameEffectCatalog.Find(effectId);
+            GameMemoryEffect? poke = null;
+            if (def == null)
+            {
+                // Not a built-in: it may be a memory poke from this game's own profile.
+                poke = FindPoke(effectId);
+                if (poke == null) return FireResult.UnknownEffect;
+                if (!poke.Enabled) return FireResult.EffectOff;
+            }
+            if (!HasGame) return FireResult.NoGame;
+
+            var opt = set.Options.FirstOrDefault(o =>
+                string.Equals(o.Id, effectId, StringComparison.OrdinalIgnoreCase));
+            if (def != null && opt is { Enabled: false }) return FireResult.EffectOff;
+            if (def is { Destructive: true } && !set.AllowDestructive) return FireResult.NeedsDestructive;
+
+            var left = CooldownLeft(effectId);
+            if (left > 0) return FireResult.Cooldown;
+
+            var seconds = secondsOverride
+                          ?? (poke != null ? poke.Seconds
+                              : opt is { Seconds: > 0 } ? opt.Seconds : def!.Seconds);
+
+            // A timed effect counts against the cap; instant ones never queue up.
+            if (seconds > 0)
+            {
+                lock (Gate)
+                {
+                    var cap = Math.Max(1, set.MaxConcurrent);
+                    if (Active.Count + Pending.Count(p => p.Seconds > 0) >= cap) return FireResult.TooBusy;
+                }
+            }
+
+            // Two effects in the same group would fight over the same thing (two speeds, two
+            // d-pad rewrites). The new one wins and the old one is told to stop.
+            var group = def?.Group ?? string.Empty;
+            if (group.Length > 0)
+            {
+                foreach (var running in Running.Where(a =>
+                             string.Equals(GameEffectCatalog.Find(a.Effect)?.Group, group,
+                                           StringComparison.OrdinalIgnoreCase)))
+                    Cancel(running.Id);
+            }
+
+            var args = poke != null ? PokeArgs(poke) : JoinArgs(def!.ArgsHint, opt?.Args, extraArgs);
+            var label = poke?.Label ?? def!.Label;
+            var effect = poke != null ? "write_mem" : def!.Id;
+
+            var cmd = Send(effect, seconds, args, user, label);
+            if (cmd == null) return FireResult.NotConnected;
+
+            lock (Gate) LastFired[effectId] = DateTime.UtcNow;
+            return FireResult.Fired;
+        }
+
+        /// <summary>Tell the emulator to end one running effect early.</summary>
+        public static void Cancel(int id)
+        {
+            lock (Gate)
+            {
+                Cancels.Add(id);
+                Active.RemoveAll(a => a.Id == id);
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>A memory poke defined for the game that's loaded right now.</summary>
+        public static GameMemoryEffect? FindPoke(string id)
+        {
+            var rom = RomHash;
+            if (string.IsNullOrEmpty(rom) || string.IsNullOrWhiteSpace(id)) return null;
+            var profile = Settings.Profiles.FirstOrDefault(p =>
+                string.Equals(p.RomHash, rom, StringComparison.OrdinalIgnoreCase));
+            return profile?.Effects.FirstOrDefault(e =>
+                string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Every effect id a redeem could name right now: the catalog plus this game's pokes.</summary>
+        public static List<(string Id, string Label)> Choices()
+        {
+            var list = GameEffectCatalog.All.Select(e => (e.Id, e.Label)).ToList();
+            foreach (var p in Settings.Profiles)
+                foreach (var e in p.Effects)
+                    list.Add((e.Id, e.Label + "  (" + (p.GameName.Length > 0 ? p.GameName : p.RomHash) + ")"));
+            return list;
+        }
+
+        private static string PokeArgs(GameMemoryEffect p)
+        {
+            var parts = new List<string>
+            {
+                "addr=" + p.Address,
+                "value=" + p.Value.ToString(CultureInfo.InvariantCulture),
+                "size=" + Math.Clamp(p.Size, 1, 4),
+            };
+            if (!string.IsNullOrWhiteSpace(p.Domain)) parts.Add("domain=" + p.Domain);
+            if (p.BigEndian) parts.Add("be=1");
+            if (p.Seconds > 0) parts.Add("restore=1");
+            return string.Join(",", parts);
+        }
+
+        // Later args win, so a redeem can override the editor and the editor the catalog.
+        private static string JoinArgs(params string?[] parts)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<string>();
+            foreach (var part in parts)
+            {
+                if (string.IsNullOrWhiteSpace(part)) continue;
+                foreach (var pair in part.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var eq = pair.IndexOf('=');
+                    if (eq <= 0) continue;
+                    var k = pair[..eq].Trim();
+                    if (k.Length == 0) continue;
+                    if (!map.ContainsKey(k)) order.Add(k);
+                    map[k] = pair[(eq + 1)..].Trim();
+                }
+            }
+            return string.Join(",", order.Select(k => k + "=" + map[k]));
+        }
+
+        // -----------------------------------------------------------------
+        //  Queueing
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// Queue one effect for the emulator. Returns the command (with its id) so the caller can
+        /// follow it, or null when nothing is listening — chat shouldn't be charged for an effect
+        /// that is going nowhere.
+        /// </summary>
+        public static GameEffectCommand? Send(string effect, double seconds, string? args,
+                                              string? user, string? label)
+        {
+            if (string.IsNullOrWhiteSpace(effect)) return null;
+            if (!IsConnected) return null;
+
+            var cmd = new GameEffectCommand
+            {
+                Effect = effect.Trim(),
+                Seconds = Math.Max(0, seconds),
+                Args = Sanitize(args),
+                User = Sanitize(user),
+                Label = Sanitize(label),
+            };
+            lock (Gate)
+            {
+                cmd.Id = _nextId++;
+                Pending.Enqueue(cmd);
+            }
+            Changed?.Invoke();
+            return cmd;
+        }
+
+        /// <summary>Panic: drop everything queued and tell the emulator to end what's running.</summary>
+        public static void Clear()
+        {
+            lock (Gate)
+            {
+                Pending.Clear();
+                Active.Clear();
+                Cancels.Clear();          // "stop everything" covers them
+                LastFired.Clear();        // after a panic, nothing is "too recent"
+                _clearRequested = true;
+            }
+            Changed?.Invoke();
+        }
+
+        // -----------------------------------------------------------------
+        //  The poll itself
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// Answer one <c>POST /game/poll</c>. The body is the script's status; the reply is the
+        /// commands it should carry out. Plain text both ways, one record per line, because
+        /// BizHawk's Lua has no JSON of its own and a dependency the streamer has to install is
+        /// a dependency that will go missing.
+        ///
+        /// Status in:  v=1  script=3  sys=NES  rom=ABC123  game=Super Mario Bros.
+        ///             frame=12345  active=17,18  done=16  failed=14:bad domain
+        /// Reply out:  GH 1
+        ///             poll=10
+        ///             clear=1                       (only when a panic is pending)
+        ///             C 17 invert_controls 15.0 -
+        ///             C 18 write_mem 0 addr=0x7E0019,value=2
+        /// </summary>
+        public static string Poll(string? body)
+        {
+            var fields = ParseFields(body);
+            var finished = new List<int>();
+
+            lock (Gate)
+            {
+                _lastPollUtc = DateTime.UtcNow;
+
+                if (fields.TryGetValue("script", out var sv) && int.TryParse(sv, out var svi)) ScriptVersion = svi;
+                if (fields.TryGetValue("sys", out var sys)) System = sys;
+                if (fields.TryGetValue("rom", out var rom)) RomHash = rom;
+                if (fields.TryGetValue("game", out var game)) GameName = game;
+                if (fields.TryGetValue("frame", out var fr) &&
+                    long.TryParse(fr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var fl)) Frame = fl;
+
+                // "active" is the script's own list of what it is still running: it is the truth,
+                // ours is a mirror. Anything we think is running that it doesn't mention has ended.
+                if (fields.TryGetValue("active", out var act))
+                {
+                    var ids = act.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                                 .Select(x => int.TryParse(x.Trim(), out var i) ? i : -1)
+                                 .Where(i => i > 0).ToHashSet();
+                    foreach (var gone in Active.Where(a => !ids.Contains(a.Id)).ToList())
+                    {
+                        Active.Remove(gone);
+                        finished.Add(gone.Id);
+                    }
+                }
+            }
+
+            var reply = new StringBuilder();
+            reply.Append("GH ").Append(ProtocolVersion).Append('\n');
+            reply.Append("poll=").Append(PollFrames).Append('\n');
+
+            List<GameEffectCommand> send;
+            bool clear;
+            lock (Gate)
+            {
+                clear = _clearRequested;
+                _clearRequested = false;
+                send = new List<GameEffectCommand>();
+                // One pollful at a time: a backlog shouldn't arrive as one wall of effects.
+                while (Pending.Count > 0 && send.Count < 8) send.Add(Pending.Dequeue());
+
+                foreach (var c in send.Where(c => c.Seconds > 0))
+                    Active.Add(new GameEffectActive
+                    {
+                        Id = c.Id,
+                        Effect = c.Effect,
+                        Label = c.Label.Length > 0 ? c.Label : c.Effect,
+                        User = c.User,
+                        EndsUtc = DateTime.UtcNow.AddSeconds(c.Seconds),
+                    });
+            }
+
+            if (clear) reply.Append("clear=1\n");
+
+            int[] cancels;
+            lock (Gate) { cancels = Cancels.ToArray(); Cancels.Clear(); }
+            foreach (var id in cancels) reply.Append("X ").Append(id).Append('\n');
+
+            foreach (var c in send)
+            {
+                reply.Append("C ").Append(c.Id).Append(' ')
+                     .Append(c.Effect).Append(' ')
+                     .Append(c.Seconds.ToString("0.###", CultureInfo.InvariantCulture)).Append(' ')
+                     .Append(c.Args.Length > 0 ? c.Args : "-").Append('\n');
+            }
+
+            if (send.Count > 0 || clear || cancels.Length > 0 || finished.Count > 0) Changed?.Invoke();
+            return reply.ToString();
+        }
+
+        // -----------------------------------------------------------------
+        //  Wire helpers
+        // -----------------------------------------------------------------
+
+        private static Dictionary<string, string> ParseFields(string? body)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(body)) return map;
+            foreach (var raw in body.Split('\n'))
+            {
+                var line = raw.Trim('\r', ' ', '\t');
+                if (line.Length == 0) continue;
+                var eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                map[line[..eq].Trim()] = line[(eq + 1)..].Trim();
+            }
+            return map;
+        }
+
+        // Nothing we send may break the line-per-record format, and nothing from chat may either:
+        // a viewer name with a newline in it would otherwise forge a command.
+        private static string Sanitize(string? s) =>
+            string.IsNullOrEmpty(s) ? string.Empty
+                : s.Replace('\n', ' ').Replace('\r', ' ').Trim();
+    }
+}

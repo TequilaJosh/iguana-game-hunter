@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -184,7 +184,7 @@ namespace GameTracker.Services
                 tcp.NoDelay = true;
                 using var stream = tcp.GetStream();
 
-                var (method, path, headers) = await ReadRequest(stream, ct);
+                var (method, path, headers, body) = await ReadRequest(stream, ct);
                 if (method == null)
                 {
                     tcp.Close();
@@ -257,6 +257,20 @@ namespace GameTracker.Services
                 {
                     await ServeEmbeddedHtml(stream, "FrameOverlay.html", ct);
                 }
+                // BizHawk's Lua script lives here: it posts its status and collects whatever
+                // chat has set off. Answered at once -- every millisecond spent here is a
+                // millisecond the emulator isn't emulating.
+                else if (method == "POST" && route == "/game/poll")
+                {
+                    await WriteSimple(stream, "200 OK", "text/plain",
+                        GameEffectService.Poll(body), ct);
+                }
+                // The script itself, so it can be saved straight out of the app (or fetched
+                // by hand at http://localhost:<port>/game/script).
+                else if (method == "GET" && (route == "/game/script" || route == "/game/gamehunter.lua"))
+                {
+                    await ServeEmbeddedText(stream, "gamehunter.lua", "text/plain", ct);
+                }
                 else if (method == "GET" && (route == "/tracker" || route == "/tracker/"))
                 {
                     await ServeEmbeddedHtml(stream, "TrackerOverlay.html", ct);
@@ -273,13 +287,19 @@ namespace GameTracker.Services
             }
         }
 
-        private static async Task<(string? method, string path, Dictionary<string, string> headers)>
+        // The body is read too, for the handful of POSTs we answer (the BizHawk poll). It is
+        // treated as ASCII text and capped: this server feeds overlays on the same machine,
+        // it doesn't accept uploads.
+        private const int MaxBodyBytes = 64 * 1024;
+
+        private static async Task<(string? method, string path, Dictionary<string, string> headers, string body)>
             ReadRequest(NetworkStream stream, CancellationToken ct)
         {
             var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var buf = new byte[8192];
             var sb = new StringBuilder();
             int total = 0;
+            int headerEnd = -1;
 
             // Read until the end of the header block (\r\n\r\n) or a sane cap.
             while (total < buf.Length)
@@ -289,16 +309,18 @@ namespace GameTracker.Services
                 total += n;
                 sb.Clear();
                 sb.Append(Encoding.ASCII.GetString(buf, 0, total));
-                if (sb.ToString().Contains("\r\n\r\n")) break;
+                headerEnd = sb.ToString().IndexOf("\r\n\r\n", StringComparison.Ordinal);
+                if (headerEnd >= 0) break;
             }
 
             var text = sb.ToString();
-            var lines = text.Split("\r\n");
+            var head = headerEnd >= 0 ? text[..headerEnd] : text;
+            var lines = head.Split("\r\n");
             if (lines.Length == 0 || string.IsNullOrWhiteSpace(lines[0]))
-                return (null, "", headers);
+                return (null, "", headers, string.Empty);
 
             var parts = lines[0].Split(' ');
-            if (parts.Length < 2) return (null, "", headers);
+            if (parts.Length < 2) return (null, "", headers, string.Empty);
             string method = parts[0];
             string path = parts[1];
 
@@ -310,7 +332,24 @@ namespace GameTracker.Services
                 if (c <= 0) continue;
                 headers[line[..c].Trim()] = line[(c + 1)..].Trim();
             }
-            return (method, path, headers);
+
+            // Whatever of the body arrived with the headers, plus the rest if it promised more.
+            var body = headerEnd >= 0 ? text[(headerEnd + 4)..] : string.Empty;
+            if (headers.TryGetValue("Content-Length", out var clRaw) &&
+                int.TryParse(clRaw, out var want) && want > 0)
+            {
+                want = Math.Min(want, MaxBodyBytes);
+                var rest = new byte[Math.Max(0, want - body.Length)];
+                int got = 0;
+                while (got < rest.Length)
+                {
+                    int n = await stream.ReadAsync(rest.AsMemory(got, rest.Length - got), ct);
+                    if (n <= 0) break;
+                    got += n;
+                }
+                if (got > 0) body += Encoding.ASCII.GetString(rest, 0, got);
+            }
+            return (method, path, headers, body);
         }
 
         private static async Task ServeHtml(NetworkStream stream, CancellationToken ct)
@@ -588,6 +627,40 @@ namespace GameTracker.Services
 
         // Small cache of embedded HTML pages served as-is (e.g. the effects overlay).
         private static readonly Dictionary<string, string> _embeddedHtml = new();
+
+        /// <summary>Serve any embedded text file (the BizHawk Lua script, say) as-is.</summary>
+        private static async Task ServeEmbeddedText(NetworkStream stream, string resourceName,
+            string contentType, CancellationToken ct)
+        {
+            var text = ReadEmbeddedText(resourceName);
+            if (text == null)
+            {
+                await WriteSimple(stream, "404 Not Found", "text/plain", resourceName + " missing", ct);
+                return;
+            }
+            await WriteSimple(stream, "200 OK", contentType, text, ct);
+        }
+
+        /// <summary>An embedded text resource by file name, cached after the first read.
+        /// Null when the build didn't include it.</summary>
+        public static string? ReadEmbeddedText(string resourceName)
+        {
+            lock (Gate) if (_embeddedHtml.TryGetValue(resourceName, out var hit)) return hit;
+            try
+            {
+                var asm = Assembly.GetExecutingAssembly();
+                var name = asm.GetManifestResourceNames()
+                    .FirstOrDefault(n => n.EndsWith(resourceName, StringComparison.OrdinalIgnoreCase));
+                if (name == null) return null;
+                using var st = asm.GetManifestResourceStream(name);
+                if (st == null) return null;
+                using var r = new StreamReader(st, Encoding.UTF8);
+                var text = r.ReadToEnd();
+                lock (Gate) _embeddedHtml[resourceName] = text;
+                return text;
+            }
+            catch { return null; }
+        }
 
         private static async Task ServeEmbeddedHtml(NetworkStream stream, string resourceName, CancellationToken ct)
         {

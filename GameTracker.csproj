@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -48,6 +48,7 @@
     <EmbeddedResource Include="overlay\fonts\SaturnBoingNew.ttf" />
     <!-- Chicken "bawk" used to censor bad words in TTS. -->
     <EmbeddedResource Include="Assets\chicken.wav" />
+    <EmbeddedResource Include="bizhawk\gamehunter.lua" />
   </ItemGroup>
   <ItemGroup>
     <!-- Bundled per-theme overlay artwork: any image dropped in overlay\ThemeArt ships with

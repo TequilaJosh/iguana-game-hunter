@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json;
@@ -56,6 +56,7 @@ namespace GameTracker.Services
             public List<TrackerSet> Trackers { get; set; } = new();    // randomizer item/quest boards
             public string TrackerActiveId { get; set; } = "";          // which board is on the dashboard
             public string? OverlayTracker { get; set; }                // JSON: tracker overlay config (null = default)
+            public GameEffectSettings GameEffects { get; set; } = new(); // chat-controlled BizHawk effects
         }
 
         // Replace initialized collections instead of appending to them — otherwise lists
@@ -311,6 +312,16 @@ namespace GameTracker.Services
             s.Features.VideoAudioThroughApp = true;
 
             s.MigrationRev = 3;
+            SaveAll(s);
+        }
+
+        /// <summary>Chat-controlled game effects (the BizHawk bridge).</summary>
+        public static GameEffectSettings LoadGameEffects() => LoadAll().GameEffects ?? new GameEffectSettings();
+
+        public static void SaveGameEffects(GameEffectSettings effects)
+        {
+            var s = LoadAll();
+            s.GameEffects = effects;
             SaveAll(s);
         }
 

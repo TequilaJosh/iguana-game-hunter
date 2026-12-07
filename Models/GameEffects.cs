@@ -1,0 +1,203 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace GameTracker.Models
+{
+    /// <summary>What part of the emulator an effect messes with. Drives the editor's grouping.</summary>
+    public enum GameEffectKind { Input, Speed, Screen, Audio, Window, State, Memory }
+
+    /// <summary>
+    /// One thing chat can do to the game. These are fixed in code — the Lua script has a
+    /// handler for each id — while what they cost, how long they last and whether they're
+    /// switched on at all is the streamer's business (<see cref="GameEffectOption"/>).
+    /// </summary>
+    public sealed class GameEffectDef
+    {
+        public string Id = string.Empty;          // must match the handler name in gamehunter.lua
+        public string Label = string.Empty;       // shown in the editor and on stream
+        public string Blurb = string.Empty;       // one line explaining it
+        public GameEffectKind Kind;
+        public string Group = string.Empty;       // two effects in one group can't run at once
+        public double Seconds;                    // 0 = instant, otherwise the default duration
+        public bool Destructive;                  // needs the "allow rough stuff" tick
+        public string ArgsHint = string.Empty;    // free-text args, e.g. "btn=A"
+
+        public bool Timed => Seconds > 0;
+    }
+
+    /// <summary>The streamer's settings for one catalog effect.</summary>
+    public sealed class GameEffectOption
+    {
+        public string Id { get; set; } = string.Empty;
+        public bool Enabled { get; set; } = true;
+        public double Seconds { get; set; }          // 0 = use the catalog default
+        public int CooldownSeconds { get; set; } = -1;  // -1 = use the global default
+        public string Args { get; set; } = string.Empty; // overrides/extends the catalog args
+    }
+
+    /// <summary>
+    /// A memory poke for one specific game, recognised by ROM hash: "set lives to 1",
+    /// "give 99 rupees". Written by the streamer, since every game's RAM map is its own.
+    /// </summary>
+    public sealed class GameMemoryEffect
+    {
+        public string Id { get; set; } = string.Empty;       // used as the effect id on a redeem
+        public string Label { get; set; } = string.Empty;
+        public string Domain { get; set; } = string.Empty;   // "" = the core's main memory
+        public string Address { get; set; } = string.Empty;  // hex ("0x7E0019") or decimal
+        public long Value { get; set; }
+        public int Size { get; set; } = 1;                   // 1, 2 or 4 bytes
+        public bool BigEndian { get; set; }
+        public double Seconds { get; set; }                  // >0: put the old value back after
+        public bool Enabled { get; set; } = true;
+    }
+
+    /// <summary>Everything that belongs to one game, matched on the ROM hash BizHawk reports.</summary>
+    public sealed class GameRomProfile
+    {
+        public string RomHash { get; set; } = string.Empty;
+        public string GameName { get; set; } = string.Empty;
+        public string System { get; set; } = string.Empty;
+        public List<GameMemoryEffect> Effects { get; set; } = new();
+    }
+
+    /// <summary>Game-effects settings as a whole.</summary>
+    public sealed class GameEffectSettings
+    {
+        /// <summary>Master switch. Off means chat can't touch the game, whatever the redeems say.</summary>
+        public bool Enabled { get; set; }
+
+        /// <summary>Allow the effects marked destructive (rebooting the core, mainly).</summary>
+        public bool AllowDestructive { get; set; }
+
+        /// <summary>Seconds before the same effect can be bought again (per effect, not per viewer).</summary>
+        public int CooldownSeconds { get; set; } = 20;
+
+        /// <summary>How many timed effects may run at once. Keeps a spike of redeems playable.</summary>
+        public int MaxConcurrent { get; set; } = 3;
+
+        /// <summary>Say in chat what fired and who paid for it.</summary>
+        public bool AnnounceInChat { get; set; } = true;
+
+        /// <summary>Show the running effects and their countdowns on the overlay.</summary>
+        public bool ShowOnOverlay { get; set; } = true;
+
+        /// <summary>Fire a random enabled effect every so often, free (0 = off).</summary>
+        public int ChaosMinutes { get; set; }
+
+        /// <summary>Per-effect overrides, keyed by catalog id.</summary>
+        public List<GameEffectOption> Options { get; set; } = new();
+
+        /// <summary>Per-game memory pokes.</summary>
+        public List<GameRomProfile> Profiles { get; set; } = new();
+
+        public GameEffectOption OptionFor(string id)
+        {
+            var hit = Options.FirstOrDefault(o =>
+                string.Equals(o.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (hit != null) return hit;
+            var fresh = new GameEffectOption { Id = id };
+            Options.Add(fresh);
+            return fresh;
+        }
+    }
+
+    /// <summary>
+    /// The effects the Lua script knows how to carry out. Adding one here means adding a
+    /// handler of the same id in bizhawk/gamehunter.lua — the id is the contract between
+    /// the two halves.
+    /// </summary>
+    public static class GameEffectCatalog
+    {
+        public static readonly List<GameEffectDef> All = new()
+        {
+            // ---- controller ----
+            new() { Id = "invert_controls", Label = "Invert controls", Kind = GameEffectKind.Input,
+                    Group = "dpad", Seconds = 15,
+                    Blurb = "Left is right and up is down, for everything on the d-pad." },
+            new() { Id = "mirror_dpad", Label = "Mirror left/right", Kind = GameEffectKind.Input,
+                    Group = "dpad", Seconds = 20,
+                    Blurb = "Only left and right swap — subtler, and somehow worse." },
+            new() { Id = "block_button", Label = "Take a button away", Kind = GameEffectKind.Input,
+                    Group = "block", Seconds = 15, ArgsHint = "btn=A",
+                    Blurb = "That button stops working. Jumping is optional now." },
+            new() { Id = "hold_button", Label = "Hold a button down", Kind = GameEffectKind.Input,
+                    Group = "hold", Seconds = 10, ArgsHint = "btn=B",
+                    Blurb = "The button is held for them whether they like it or not." },
+            new() { Id = "drunk", Label = "Drunk mode", Kind = GameEffectKind.Input,
+                    Group = "input", Seconds = 15,
+                    Blurb = "Random extra inputs land on top of whatever they're pressing." },
+            new() { Id = "input_lag", Label = "Input lag", Kind = GameEffectKind.Input,
+                    Group = "input", Seconds = 20, ArgsHint = "frames=6",
+                    Blurb = "Every press arrives a few frames late, like a bad connection." },
+            new() { Id = "no_inputs", Label = "Drop the controller", Kind = GameEffectKind.Input,
+                    Group = "input", Seconds = 5,
+                    Blurb = "Nothing they press reaches the game. Short, on purpose." },
+
+            // ---- speed ----
+            new() { Id = "slow_mo", Label = "Slow motion", Kind = GameEffectKind.Speed,
+                    Group = "speed", Seconds = 15, ArgsHint = "percent=50",
+                    Blurb = "The whole game runs at half pace." },
+            new() { Id = "hyper", Label = "Hyper speed", Kind = GameEffectKind.Speed,
+                    Group = "speed", Seconds = 10, ArgsHint = "percent=200",
+                    Blurb = "Double speed. Good luck." },
+            new() { Id = "freeze", Label = "Freeze the game", Kind = GameEffectKind.Speed,
+                    Group = "speed", Seconds = 3,
+                    Blurb = "Pauses the emulator for a few seconds mid-action." },
+
+            // ---- screen ----
+            new() { Id = "blackout", Label = "Blackout", Kind = GameEffectKind.Screen,
+                    Group = "screen", Seconds = 5,
+                    Blurb = "The screen goes dark. The game does not stop." },
+            new() { Id = "fog", Label = "Fog the screen", Kind = GameEffectKind.Screen,
+                    Group = "screen", Seconds = 20,
+                    Blurb = "Patches of the screen are covered up, like a dirty window." },
+            new() { Id = "censor", Label = "Censor bars", Kind = GameEffectKind.Screen,
+                    Group = "screen", Seconds = 15,
+                    Blurb = "Black bars across the middle of the picture." },
+            new() { Id = "big_image", Label = "Slap an image on screen", Kind = GameEffectKind.Screen,
+                    Group = "screen", Seconds = 8, ArgsHint = @"path=C:\pics\lizard.png",
+                    Blurb = "Drops a picture over the game for a few seconds." },
+            new() { Id = "message", Label = "Banner message", Kind = GameEffectKind.Screen,
+                    Group = "", Seconds = 0, ArgsHint = "text=hello",
+                    Blurb = "A line of text across the top of the emulator." },
+
+            // ---- audio / window ----
+            new() { Id = "mute_game", Label = "Mute the game", Kind = GameEffectKind.Audio,
+                    Group = "audio", Seconds = 15,
+                    Blurb = "Game audio off. Your mic and alerts are untouched." },
+            new() { Id = "tiny_window", Label = "Shrink the window", Kind = GameEffectKind.Window,
+                    Group = "window", Seconds = 15,
+                    Blurb = "Emulator window drops to its smallest size." },
+            new() { Id = "huge_window", Label = "Blow up the window", Kind = GameEffectKind.Window,
+                    Group = "window", Seconds = 15,
+                    Blurb = "Emulator window jumps to a silly size." },
+
+            // ---- savestates ----
+            new() { Id = "checkpoint", Label = "Set a checkpoint", Kind = GameEffectKind.State,
+                    Group = "", Seconds = 0,
+                    Blurb = "Quietly snapshots the game so chat can send them back to it." },
+            new() { Id = "rewind", Label = "Rewind", Kind = GameEffectKind.State,
+                    Group = "", Seconds = 0, ArgsHint = "seconds=10",
+                    Blurb = "Jumps back to how things were a few seconds ago." },
+            new() { Id = "load_checkpoint", Label = "Back to the checkpoint", Kind = GameEffectKind.State,
+                    Group = "", Seconds = 0,
+                    Blurb = "Sends them back to the last checkpoint." },
+            new() { Id = "reboot", Label = "Reset the game", Kind = GameEffectKind.State,
+                    Group = "", Seconds = 0, Destructive = true,
+                    Blurb = "Reboots the core. Everything since the last save is gone." },
+
+            // ---- per-game ----
+            new() { Id = "write_mem", Label = "Poke memory", Kind = GameEffectKind.Memory,
+                    Group = "", Seconds = 0, ArgsHint = "addr=0x7E0019,value=2,size=1",
+                    Blurb = "Writes a value straight into the game's RAM (per-game setup)." },
+        };
+
+        public static GameEffectDef? Find(string? id) =>
+            string.IsNullOrWhiteSpace(id) ? null
+                : All.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
+
+        public static IEnumerable<GameEffectDef> OfKind(GameEffectKind kind) => All.Where(e => e.Kind == kind);
+    }
+}

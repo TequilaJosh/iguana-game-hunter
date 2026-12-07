@@ -269,6 +269,18 @@ namespace GameTracker.Views
                 : GameEffectService.Explain(result, label, GameEffectService.CooldownLeft(id));
         }
 
+        /// <summary>
+        /// Set when the streamer asks for the guide: Settings opens the How-To page at the
+        /// game-effects walkthrough once this window closes (a dialog can't be read behind).
+        /// </summary>
+        public bool OpenHelpRequested { get; private set; }
+
+        private void Help_Click(object sender, RoutedEventArgs e)
+        {
+            OpenHelpRequested = true;
+            FooterHint.Text = "Opening the guide — close this window to read it.";
+        }
+
         private void ChaosNow_Click(object sender, RoutedEventArgs e)
         {
             ApplyNumbers();

@@ -1,0 +1,321 @@
+# Chat plays the game — BizHawk + Game Hunter
+
+Let chat reach into whatever you're emulating: invert the controls, slow the game to a
+crawl, black the screen out, hand someone 999 rupees. This is the Crowd-Control-shaped
+half of Game Hunter, and it runs entirely on your own PC.
+
+**How it fits together**
+
+```
+   Twitch / YouTube / Kick chat
+             │  a redeem, a chaos timer, or a chat vote
+             ▼
+   Game Hunter  ──  overlay server on 127.0.0.1:3620
+             ▲
+             │  gamehunter.lua polls a few times a second (it calls out; nothing calls in)
+   BizHawk (Lua Console)  ──  does the deed: controller, speed, screen, sound, savestates, RAM
+```
+
+Nothing is exposed to the internet. The script's only address is `http://127.0.0.1:3620`
+— your own machine — and it is always the emulator that calls out. With Game Hunter
+closed the script idles quietly; with BizHawk closed Game Hunter simply says so.
+
+---
+
+## 1. What you need
+
+| | |
+|---|---|
+| BizHawk | On the same PC. Built and tested against 2.9 / 2.10. |
+| A ROM | Anything BizHawk emulates: NES, SNES, N64, GB/GBC/GBA, Genesis, PS1, the rest. |
+| Game Hunter | Running at the same time, overlay server on (it is, by default). |
+| The script | `gamehunter.lua`, saved out of the app so it carries your overlay port. |
+
+Everything is configured in one window: **Settings → Chat → 🎮 Game Effects**. The
+window also has a **? Guide** button that opens the same walkthrough inside the app.
+
+---
+
+## 2. Hooking it up (one-time)
+
+1. **Settings → Chat → 🎮 Game Effects** and tick **let chat touch the game** at the top.
+   Nothing can fire while that is off.
+2. Click **Save script…** and put `gamehunter.lua` somewhere you'll find it again.
+   Documents is fine; next to `EmuHawk.exe` is tidier. The file is written with your
+   current overlay port baked in.
+3. In BizHawk: **Tools → Lua Console**. In the Lua Console: **Script → Open Script…** and
+   pick `gamehunter.lua`. It starts the moment it loads.
+4. **Leave the Lua Console open.** Closing it — or unticking the script in its list —
+   stops everything. Minimise it. Its output pane is also where the script talks; every
+   line it prints starts with `[Game Hunter]`.
+5. Load your ROM. Within a second the dot at the top of the Game Effects window goes
+   green and reads *Hooked up to \<your game\>*.
+6. **To start it automatically**, launch the emulator with the script on the command line:
+
+   ```
+   EmuHawk.exe --lua=C:\path\to\gamehunter.lua
+   ```
+
+   Make a desktop shortcut with that on the end and use it instead of the normal one. You
+   can put the ROM on the same line to load both at once.
+7. Order doesn't matter. Start either program first — the script retries quietly and backs
+   off to about one poll every three seconds while nothing answers, so waiting costs the
+   emulator nothing.
+8. **Changed the overlay port?** Save the script again (or edit the `HOST` line at the top
+   of the `.lua` by hand). The port in the script has to match the app, or every poll pays
+   for a failed connection first and the game stutters.
+
+Test before you go live: the **▶** button beside any effect fires it for real, cooldowns
+ignored. Watch what it does to your game, then decide whether chat gets it.
+
+---
+
+## 3. The effects
+
+Each row in the editor has its own **tick** (on/off), **duration**, **cooldown** (blank =
+use the global one) and **options**. Options are `k=v` pairs separated by commas; the grey
+text in the box is the default, and leaving it alone means the effect keeps following the
+app if that default ever moves.
+
+### Controller
+
+| Effect | Default | Options | What it does |
+|---|---|---|---|
+| Invert controls | 15s | | Left is right and up is down, for the whole d-pad. |
+| Mirror left/right | 20s | | Only left and right swap. Subtler, somehow worse. |
+| Take a button away | 15s | `btn=A` | That button stops working. Jumping is optional now. |
+| Hold a button down | 10s | `btn=B` | The button is held for them whether they like it or not. |
+| Drunk mode | 15s | | Random extra presses land on top of whatever they're doing. |
+| Input lag | 20s | `frames=6` | Every press arrives a few frames late. |
+| Drop the controller | 5s | | Nothing gets through. Short on purpose. |
+
+Button names are BizHawk's own, spelled the way BizHawk spells them in its controller
+config: `A B X Y L R Start Select Up Down Left Right`, and the likes of `Z`, `C-Up` on an
+N64 pad.
+
+### Speed
+
+| Effect | Default | Options | What it does |
+|---|---|---|---|
+| Slow motion | 15s | `percent=50` | The whole game runs at half pace. |
+| Hyper speed | 10s | `percent=200` | Double speed. Good luck. |
+| Freeze the game | 3s | | A hard crawl, mid-action. |
+
+*Freeze is deliberately a crawl rather than a real pause: BizHawk's pause stops Lua too,
+which would stop the script along with the game.*
+
+### Screen
+
+| Effect | Default | Options | What it does |
+|---|---|---|---|
+| Blackout | 5s | | Screen goes dark. The game does not stop. |
+| Fog the screen | 20s | | Patches covered up, like a dirty window. |
+| Censor bars | 15s | | Black bars across the picture. |
+| Slap an image on screen | 8s | `path=C:\pics\lizard.png` | Drops a picture over the game. |
+| Banner message | instant | `text=hello` | A line of text across the top of the emulator. |
+
+The emulator draws these itself, so they land inside your **game capture** — not on the
+overlay. They're in your recording too.
+
+### Sound & window
+
+| Effect | Default | What it does |
+|---|---|---|
+| Mute the game | 15s | Game audio off. Your mic, TTS and alerts are untouched. |
+| Shrink the window | 15s | Emulator window drops to its smallest size. |
+| Blow up the window | 15s | Emulator window jumps to a silly size. |
+
+### Savestates
+
+| Effect | Options | What it does |
+|---|---|---|
+| Set a checkpoint | | Quietly snapshots the game so chat can send you back to it. |
+| Back to the checkpoint | | Sends you back to the last one. |
+| Rewind | `seconds=10` | Jumps back to how things were a few seconds ago. |
+| Reset the game | | Reboots the core. Marked **destructive**. |
+
+Rewind and *back to the checkpoint* need the **Rewind** box above 0 — the emulator only
+starts snapshotting itself when it is, so it costs nothing while it's off. *Reset the
+game* does nothing unless **allow destructive effects** is ticked as well; everything
+since the last in-game save is gone.
+
+### House rules
+
+- Two effects that would fight over the same thing can't run together (two speeds, two
+  d-pad rewrites). The new one takes over and the old one ends early.
+- **Game Hunter keeps the clock, not the emulator.** Fifteen seconds of slow motion is
+  fifteen real seconds, not fifteen seconds' worth of slowed-down frames. If Game Hunter
+  disappears mid-effect, the script ends it by itself as a backstop.
+- **How many at once** caps the timed effects running together. A buy over the cap is
+  turned down ("too much happening") rather than queued forever.
+
+---
+
+## 4. Letting chat set them off
+
+1. **Settings → Chat → ⚙ Features → Point redeems.** Every redeem row has a game-effect
+   box: pick an effect, and optionally give *this* redeem its own duration and options.
+2. A redeem can do both — play its video *and* invert the controls. The game effect
+   happens immediately, while the viewer still remembers typing it, even if a video is
+   queued ahead of it.
+3. Cost works as usual (0 = free), and **mid-sentence** makes it fire on a word in any
+   message instead of a typed command.
+4. Cooldowns are **per effect, not per viewer**: one global number plus an override on any
+   row. Your own hotkey redeems ignore cooldowns.
+5. With **say in chat what fired** ticked, each one gets a line in the chat the viewer
+   used: `🎮 @someone set off Invert controls for 15s`.
+6. If BizHawk isn't connected, no game is loaded, or the effect is off, the viewer is told
+   why — and a redeem that was *only* about the game refunds their points. One that also
+   plays a video or sound keeps the cost, since it still has something to show.
+7. The **🔇** button in the chat window's title bar ends every running effect and empties
+   the queue, as does **Stop everything** in the editor.
+
+---
+
+## 5. The chaos timer & chat votes
+
+- **Chaos every N min** sets something off on its own, free, with nobody buying anything.
+  0 turns it off.
+- It only picks effects that need no setting up and no aim: controller, speed, sound,
+  window, view. Pokes, banners, images, savestates and resets are never random — they stay
+  for chat to buy on purpose.
+- Nothing happens while BizHawk has no game open, and the wait **restarts** rather than
+  banking up, so a ROM loading doesn't bring four effects at once.
+- Tick **chat votes** and the timer offers three instead. Chat votes `!vote 1`, `!vote 2`,
+  `!vote 3`; the winner happens when the seconds box runs out. A tie is a coin toss, and
+  if nobody votes the timer picks for itself.
+- The vote *is* an ordinary poll, so `!vote` behaves as always and it draws in the
+  overlay's Poll block. The result sits there about twelve seconds, then clears. A poll you
+  started yourself is never pushed aside — chaos just fires something instead.
+- **🎲 Chaos now** does one immediately (or opens the vote).
+
+---
+
+## 6. The countdown overlay
+
+**Settings → Overlay → Copy game effects URL** (the `/gamefx` page) → add to OBS as its
+own Browser source, over your game capture.
+
+A card per running effect — what it is, who bought it, a bar counting down — plus a short
+feed of who set off what. While the game is left alone it draws **nothing**, so it can sit
+on top of everything.
+
+Options on the URL:
+
+| Option | Default | |
+|---|---|---|
+| `corner=` | `tl` | `tl` `tr` `bl` `br` |
+| `scale=` | `1` | 0.4 – 3 |
+| `width=` | `360` | pixels |
+| `feed=` | `4` | lines of feed; 0 hides it |
+| `feedsecs=` | `25` | how long a line lingers |
+| `header=` | `1` | `0` hides the "Chat vs the game" strip |
+
+e.g. `http://localhost:3620/gamefx?corner=br&scale=0.8&feed=2`
+
+Untick **show running effects on the overlay** in the editor to keep the page blank
+without touching OBS.
+
+---
+
+## 7. Memory pokes — your own game
+
+A poke writes a value straight into the game's RAM: 999 rupees, one life left, full
+health, no health. Every game's memory map is its own, so **pokes belong to one ROM and
+you write them yourself**. It's the one part with homework, and the part that gets the
+biggest reaction.
+
+### Setting one up
+
+1. The right-hand column of the Game Effects window is per-game. The picker at the top
+   lists the game BizHawk has open (marked ▶) and every game you've set pokes up for
+   before — so you can prepare one with the ROM nowhere near the emulator.
+2. **+ Add poke** gives you a row:
+
+   | Field | |
+   |---|---|
+   | Label | What chat sees. |
+   | Address | Hex with `0x` (`0x7EF360`) or plain decimal. |
+   | Value | What to write. |
+   | Size | Bytes: 1 for most counters, 2 for anything over 255, 4 rarely. |
+   | Domain | Blank = the core's main memory (right most of the time). Otherwise exactly as BizHawk's RAM Watch lists it: `WRAM`, `RDRAM`, `CARTRAM`, `System Bus`… |
+   | Seconds | 0 writes it and leaves it. Above 0 and the old value goes back when time's up. |
+   | On | Off means chat can't fire it, whatever a redeem says. |
+   | Hold | Keep writing it every frame while it runs. |
+   | Big-endian | For 2- and 4-byte values on N64, GameCube, Genesis. |
+
+3. The grey `poke1` / `poke2` at the bottom of the row is its **id** — what a redeem points
+   at. It never changes under you.
+4. **Hold matters.** Most health bars, timers and HUD counters are rewritten by the game
+   every frame; without Hold your poke is gone the frame after it lands.
+5. Nothing is written to disk until you press **Save**. Clearing a game's last poke forgets
+   the game.
+
+### Finding an address
+
+**The honest way — BizHawk → Tools → RAM Search:**
+
+1. Pick the domain, then **New Search**.
+2. Make the number change in-game — spend a rupee, take a hit.
+3. Filter: *Less Than Previous* for a counter that went down, *Changed* if you're not sure.
+4. Do that three or four times and you're down to a handful of addresses.
+5. Double-click a candidate to send it to **RAM Watch**, then right-click it there →
+   **Poke address** and type a value. If the game changes on screen, that's your address.
+6. Copy it into Game Hunter, set a value, press **▶**.
+
+**The quick way:** published RAM maps exist for most well-known games
+(`datacrystal.tcrf.net` is the usual place). Addresses there are often for one region or
+revision, so check one in RAM Watch before trusting it.
+
+### Rules
+
+- Pokes never cross games: Game Hunter matches on the **ROM hash** BizHawk reports, so a
+  redeem pointing at another game's poke does nothing while this one is loaded, and ▶ says
+  so rather than writing into the wrong game.
+- A different region or revision can move everything, so a dump that isn't the one you set
+  up against needs its own pokes.
+- Test on something you don't mind breaking. A poke is a poke; the game may well save over
+  whatever you did.
+
+---
+
+## 8. When it doesn't work
+
+| What you see | What it means |
+|---|---|
+| Grey dot, *BizHawk isn't connected* | Lua Console not open, script not loaded, or it's still backed off — give it three seconds. Check the console's output pane for `[Game Hunter]` lines. |
+| *Script running, no game loaded* | The script is talking to the app; BizHawk is on its menu. Open a ROM. |
+| A redeem does nothing | Master switch → the effect's own tick → its cooldown → *how many at once* → (for Reset) *allow destructive*. The viewer's reply says which it was. |
+| `comm is nil` in the Lua Console | BizHawk is too old for the HTTP calls the script needs. Update it. |
+| The game stutters | Almost always the port: save the script again so it picks up the app's current one. |
+| An effect seemed to stick | The script ends anything it's running if the app goes quiet, and tidies up fully when BizHawk closes. **Stop everything** / **🔇** clears the lot by hand. |
+| A poke does nothing | Wrong domain, wrong address for your revision, or the game writes its own value back — try **Hold**. |
+| Chat can't tell what's going on | Add the `/gamefx` Browser source and tick *say in chat what fired*. |
+
+---
+
+## 9. For the curious — how the two halves talk
+
+- The emulator polls `POST /game/poll` on Game Hunter's overlay server, roughly every 10
+  frames while connected and every 180 while nothing answers. Lua can only call out, and
+  every call blocks emulation until it returns, so the app answers immediately with
+  whatever is waiting and never holds the line open (250 ms timeout, IPv4 only).
+- Plain text both ways, one record per line, because BizHawk's Lua has no JSON and a
+  dependency the streamer has to install is a dependency that will go missing.
+
+  ```
+  → v=1  script=1  sys=SNES  rom=DEAD01  game=Super Metroid  frame=12345  active=17,18
+  ← GH 1
+    poll=10
+    rewind=0
+    C 17 invert_controls 15 -
+    C 18 write_mem 0 addr=0x7EF360,value=999,size=2,restore=1,hold=1
+    X 16
+  ```
+
+- `C` starts an effect, `X` ends one, `clear=1` is the panic button. The app owns the
+  clock and sends the `X`; the script's own frame count is only the backstop for when the
+  app isn't there.
+- The script is embedded in the app and served at `/game/script`, so
+  `http://localhost:3620/game/script` always hands back the version that matches your
+  build.

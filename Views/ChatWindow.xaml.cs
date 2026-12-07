@@ -499,7 +499,22 @@ namespace GameTracker.Views
                     r.GameEffectSeconds > 0 ? r.GameEffectSeconds : null,
                     string.IsNullOrWhiteSpace(r.GameEffectArgs) ? null : r.GameEffectArgs);
 
-                if (outcome != GameEffectService.FireResult.Fired)
+                if (outcome == GameEffectService.FireResult.Fired)
+                {
+                    // "Say in chat what fired and who paid for it" (Game Effects editor).
+                    if (GameEffectService.Settings.AnnounceInChat)
+                    {
+                        var def = GameEffectCatalog.Find(r.GameEffect);
+                        var poke = def == null ? GameEffectService.FindPoke(r.GameEffect) : null;
+                        var what = def?.Label ?? poke?.Label ?? name;
+                        var secs = r.GameEffectSeconds > 0 ? r.GameEffectSeconds
+                                 : poke?.Seconds ?? def?.Seconds ?? 0;
+                        SendChatReply(secs > 0
+                            ? $"🎮 @{user} set off {what} for {secs:0}s"
+                            : $"🎮 @{user} set off {what}", platform);
+                    }
+                }
+                else
                 {
                     var label = GameEffectCatalog.Find(r.GameEffect)?.Label
                                 ?? GameEffectService.FindPoke(r.GameEffect)?.Label ?? name;

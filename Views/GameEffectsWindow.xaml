@@ -117,6 +117,8 @@
                                    Foreground="{DynamicResource ThemeTextFaint}" VerticalAlignment="Center"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button Content="? Guide" Click="Help_Click" Style="{StaticResource SmallBtn}"
+                                ToolTip="The full walkthrough: hooking BizHawk up, the effects, chaos votes, pokes, and what to do when it misbehaves"/>
                         <Button Content="Save script..." Click="SaveScript_Click" Style="{StaticResource SmallBtn}"
                                 ToolTip="Write gamehunter.lua somewhere you can find it, then open it in BizHawk's Lua Console"/>
                         <Button Content="&#127922; Chaos now" Click="ChaosNow_Click" Style="{StaticResource SmallBtn}"

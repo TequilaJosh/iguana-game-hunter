@@ -13,6 +13,10 @@ A reptilian-themed WPF desktop app for tracking your game backlog as a kanban bo
 - **Randomizer tracker** — key-item/quest boards you click off as you find them, with 60
   built-in sets for NES, SNES, PS1 and PS2 RPGs. Docks under the chat or pops out into its
   own window, and mirrors live to an OBS browser source at `/tracker`.
+- **Chat plays the game** — a Lua script in BizHawk lets chat invert your controls, slow
+  the game down, black the screen out or poke straight into its RAM, with countdowns on an
+  OBS source, a chaos timer and chat votes. Full walkthrough:
+  [bizhawk/README.md](bizhawk/README.md)
 - **Custom reptilian theme** with an iguana-eye icon and custom title bar
 - **Auto-update** — checks GitHub Releases on launch and offers to install newer versions
 

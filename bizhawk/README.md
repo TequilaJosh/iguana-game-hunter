@@ -72,7 +72,7 @@ ignored. Watch what it does to your game, then decide whether chat gets it.
 
 ## 3. The effects
 
-Each row in the editor has its own **tick** (on/off), **duration**, **cooldown** (blank =
+Twenty-four of them. Each row in the editor has its own **tick** (on/off), **duration**, **cooldown** (blank =
 use the global one) and **options**. Options are `k=v` pairs separated by commas; the grey
 text in the box is the default, and leaving it alone means the effect keeps following the
 app if that default ever moves.
@@ -116,6 +116,13 @@ which would stop the script along with the game.*
 
 The emulator draws these itself, so they land inside your **game capture** — not on the
 overlay. They're in your recording too.
+
+| Effect | Default | What it does |
+|---|---|---|
+| Hide the sprites | 10s | The console stops drawing sprites: the player and every enemy go invisible at once, the level stays. **NES.** |
+| Hide the background | 10s | The level vanishes and everyone floats in the void. **NES.** |
+
+These two use BizHawk's NES layer switches; on other consoles they tell chat they can't.
 
 ### Sound & window
 
@@ -220,6 +227,42 @@ without touching OBS.
 
 ## 7. Memory pokes — your own game
 
+### Ready-made: Super Mario Bros. 3
+
+Load SMB3 and a **+ Super Mario Bros. 3 pokes** button appears under the poke list. One
+click adds the lot as your own rows — rename them, retune them, point redeems at them.
+Pressing it again only adds what's missing. Taken from the **USA Rev 1 (PRG1)** dump; a
+different revision can move an address, so try each one with ▶ before chat gets it.
+
+| Poke | Address | How | Notes |
+|---|---|---|---|
+| Take their power-up | `$0578` | set 1 | Back to little Mario |
+| Fire flower / Raccoon leaf / Tanooki / Hammer suit | `$0578` | set 3 / 4 / 6 / 7 | `$0578` is the game's own "change form" byte |
+| Random power-up | `$0578` | random 2–7 | |
+| Frog suit | `$0578` | set 5 | Off by default — useless on land, which may be the point |
+| Give a life / Take a life | `$0736` | add 1 (max 99) / sub 1 | Never wraps to 255 |
+| Give five lives | `$0736` | add 5 | Off by default |
+| Give / take ten coins | `$7DA2` | add 10 (max 99) / sub 10 | Cart RAM, via the **System Bus** domain |
+| Kill them outright | `$00F1` | set 1 | The "player is dying" byte |
+| Kill them (the other way) — *test me* | `$00B4` | set `$C0` | Documented trick; off until you've tried it |
+| Time's up! | `$05EE`–`$05F0` | zero all three | Instant time-out |
+| Stop the clock | `$05F3` | set 1, 20s, hold | Clock runs again after |
+| Star power | `$0553` | `$FF`, 10s, hold | |
+| Full P-meter | `$03DD` | set `$7F` | Ready to fly |
+| No running | `$03DD` | set 0, 15s, hold | Can't build a run |
+| Spawn an enemy — *test me* | slot 4 | random enemy, copied in front of the player | Off until you've tried it |
+
+**Making Mario invisible** — use the universal **Hide the sprites** effect. SMB3 has no
+documented "hide just Mario" switch, so the player and the enemies vanish together;
+**Hide the background** is its mirror image. "Enemies invisible but Mario visible" isn't
+possible without one.
+
+**About the spawn.** Slot 4's id (`$0675`), position (`$007A`/`$0095`/`$008C`/`$00A7`) and
+a "live" byte (`$0665`) are written together, with the position copied from the player's
+plus 56 pixels. The position tables agree across both sources; which byte wakes a slot up
+is less certain, which is why it ships switched off. If an enemy appears, tick it on. If
+nothing happens, nothing has broken — the slot is simply ignored.
+
 A poke writes a value straight into the game's RAM: 999 rupees, one life left, full
 health, no health. Every game's memory map is its own, so **pokes belong to one ROM and
 you write them yourself**. It's the one part with homework, and the part that gets the
@@ -236,9 +279,12 @@ biggest reaction.
    |---|---|
    | Label | What chat sees. |
    | Address | Hex with `0x` (`0x7EF360`) or plain decimal. |
-   | Value | What to write. |
+   | set / add / sub | *set* writes the value; *add* and *sub* move what's there by it (give a life, take ten coins), never below 0 or past what the size holds. |
+   | Value | What to write, or how much to add / take. |
+   | random | Optional: several values, commas between — one is picked each time. |
+   | also | Optional: more writes at the same moment, `address:value;address:value`. `@address` copies a value from elsewhere, `+N`/`-N` shifts it: `0x0095:@0x0090+56`. |
    | Size | Bytes: 1 for most counters, 2 for anything over 255, 4 rarely. |
-   | Domain | Blank = the core's main memory (right most of the time). Otherwise exactly as BizHawk's RAM Watch lists it: `WRAM`, `RDRAM`, `CARTRAM`, `System Bus`… |
+   | Domain | Blank = the core's main memory (right most of the time). Once a game is loaded the box lists the domains BizHawk says it has — pick from that. |
    | Seconds | 0 writes it and leaves it. Above 0 and the old value goes back when time's up. |
    | On | Off means chat can't fire it, whatever a redeem says. |
    | Hold | Keep writing it every frame while it runs. |

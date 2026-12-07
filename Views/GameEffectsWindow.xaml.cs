@@ -32,6 +32,9 @@ namespace GameTracker.Views
         private bool _fillingGames;         // guards the picker while it is being rebuilt
         private string _liveRom = string.Empty;
 
+        /// <summary>The memory domains BizHawk says the loaded game has, for the pokes' domain box.</summary>
+        public ObservableCollection<string> DomainChoices { get; } = new();
+
         public GameEffectsWindow()
         {
             InitializeComponent();
@@ -105,6 +108,13 @@ namespace GameTracker.Views
                         : $"{GameEffectService.System} · now: " +
                           string.Join(", ", running.Select(r => $"{r.Label} ({r.Remaining:0}s)")))
                     + (left != null ? " · " + left : "");
+            }
+
+            var doms = GameEffectService.Domains;
+            if (!doms.SequenceEqual(DomainChoices))
+            {
+                DomainChoices.Clear();
+                foreach (var d in doms) DomainChoices.Add(d);
             }
 
             // A ROM change in BizHawk pulls the editor over to that game, which is what you
@@ -185,6 +195,11 @@ namespace GameTracker.Views
 
             var known = _pokeRom.Length > 0;
             AddPokeBtn.IsEnabled = known;
+
+            var pack = known ? GamePackCatalog.For(_pokeGameName, _pokeSystem) : null;
+            PackBtn.Visibility = pack != null ? Visibility.Visible : Visibility.Collapsed;
+            if (pack != null) PackBtn.Content = "+ " + pack.Name + " pokes";
+
             PokeHint.Text = !known
                 ? "Pokes write straight into a game's memory, so they belong to one game. " +
                   "Load a ROM in BizHawk and they'll attach to it."
@@ -224,6 +239,60 @@ namespace GameTracker.Views
             };
             CurrentProfile().Effects.Add(poke);
             _pokes.Add(poke);
+        }
+
+        /// <summary>
+        /// Copy a ready-made pack into this game's profile. Copies, not references: once
+        /// they're in, they're the streamer's to rename and retune, and the pack itself stays
+        /// as shipped. Anything already there under the same name is left alone, so pressing
+        /// it twice doesn't double up.
+        /// </summary>
+        private void AddPack_Click(object sender, RoutedEventArgs e)
+        {
+            if (_pokeRom.Length == 0) return;
+            var pack = GamePackCatalog.For(_pokeGameName, _pokeSystem);
+            if (pack == null) return;
+
+            var added = AddPack(CurrentProfile(), pack, _working.Profiles);
+            foreach (var p in added) _pokes.Add(p);
+
+            var off = added.Count(p => !p.Enabled);
+            FooterHint.Text = added.Count == 0
+                ? $"The {pack.Name} pokes are all here already."
+                : $"Added {added.Count} {pack.Name} pokes" +
+                  (off > 0 ? $" ({off} switched off until you've tried them)" : "") +
+                  ". " + pack.Note;
+        }
+
+        /// <summary>The pack logic on its own, so it can be tested without a window.</summary>
+        public static List<GameMemoryEffect> AddPack(GameRomProfile profile, GamePack pack,
+                                                     IEnumerable<GameRomProfile> all)
+        {
+            var have = profile.Effects.Select(x => x.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var used = all.SelectMany(p => p.Effects).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var added = new List<GameMemoryEffect>();
+
+            foreach (var src in pack.Pokes)
+            {
+                if (have.Contains(src.Label)) continue;
+                var copy = Newtonsoft.Json.JsonConvert.DeserializeObject<GameMemoryEffect>(
+                               Newtonsoft.Json.JsonConvert.SerializeObject(src))!;
+
+                // The pack's own id if it's free — so the same redeem works on another PC
+                // with the same pack — otherwise the next free one.
+                if (used.Contains(copy.Id) || GameEffectCatalog.Find(copy.Id) != null)
+                {
+                    for (var i = 1; ; i++)
+                    {
+                        var id = copy.Id + "_" + i;
+                        if (!used.Contains(id)) { copy.Id = id; break; }
+                    }
+                }
+                used.Add(copy.Id);
+                profile.Effects.Add(copy);
+                added.Add(copy);
+            }
+            return added;
         }
 
         // Ids are what a redeem points at, so they have to be unique and they mustn't change

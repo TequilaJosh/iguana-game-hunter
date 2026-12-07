@@ -611,40 +611,183 @@ local function mem_read(addr, size, domain, be)
   return memory.read_u8(addr, domain)
 end
 
+-- Extra writes that ride along with the main one: "0x0076:0;0x0091:80". Same size,
+-- domain and endianness as the poke itself -- enough to drop an object into a slot
+-- (id, x, y) without needing a redeem per byte.
+--
+-- A value can also be read from somewhere else instead of typed: "0x0095:@0x0090+56"
+-- means "whatever is at 0x0090, plus 56". That is how you put something in front of
+-- the player without knowing where the player is.
+local function parse_more(text)
+  local list = {}
+  if not text then return list end
+  for pair in string.gmatch(text, "[^;]+") do
+    local a, v = string.match(pair, "^%s*([^:]+):(.+)%s*$")
+    local addr = a and parse_address(a)
+    if addr and v then
+      local src, sign, offset = string.match(v, "^%s*@([%w%x]+)%s*([%+%-]?)%s*(%d*)%s*$")
+      if src then
+        local from = parse_address(src)
+        if from then
+          local off = tonumber(offset) or 0
+          if sign == "-" then off = -off end
+          table.insert(list, { addr = addr, from = from, offset = off })
+        end
+      else
+        local value = tonumber(v)
+        if value then table.insert(list, { addr = addr, value = math.floor(value) }) end
+      end
+    end
+  end
+  return list
+end
+
+-- What an extra write puts down: a number, or whatever is somewhere else right now.
+local function more_value(m, st)
+  if m.from == nil then return m.value end
+  local ok, cur = pcall(mem_read, m.from, st.size, st.domain, st.be)
+  if not ok then return nil end
+  local v = cur + m.offset
+  local ceiling = (st.size == 1 and 255) or (st.size == 2 and 65535) or 4294967295
+  if v < 0 then v = 0 elseif v > ceiling then v = ceiling end
+  return math.floor(v)
+end
+
 effects.write_mem = {
   start = function(st)
     st.addr = parse_address(st.args.addr)
     if not st.addr then error("bad address: " .. tostring(st.args.addr)) end
     st.size = math.floor(arg_num(st.args, "size", 1))
     if st.size ~= 1 and st.size ~= 2 and st.size ~= 4 then st.size = 1 end
-    st.value = math.floor(arg_num(st.args, "value", 0))
     st.domain = st.args.domain
     st.be = st.args.be == "1"
     st.restore = st.args.restore == "1"
     st.hold = st.args.hold == "1"
+    st.more = parse_more(st.args.more)
 
-    if st.restore then
-      local ok, old = pcall(mem_read, st.addr, st.size, st.domain, st.be)
-      st.old = ok and old or nil
+    local amount = math.floor(arg_num(st.args, "value", 0))
+    local op = st.args.op or "set"
+
+    -- The old value is read before anything is written, so "put it back" means the
+    -- value the game had, not one of our own.
+    local ok_old, old = pcall(mem_read, st.addr, st.size, st.domain, st.be)
+    if st.restore then st.old = ok_old and old or nil end
+    for _, m in ipairs(st.more) do
+      if st.restore then
+        local ok_m, prev = pcall(mem_read, m.addr, st.size, st.domain, st.be)
+        m.old = ok_m and prev or nil
+      end
+    end
+
+    -- "add" and "sub" need what is there now: give a life, take a coin. The result is
+    -- clamped so a counter can't wrap round to 255 lives or below zero.
+    if op == "add" or op == "sub" then
+      local cur = ok_old and old or 0
+      local ceiling = (st.size == 1 and 255) or (st.size == 2 and 65535) or 4294967295
+      local target = (op == "add") and (cur + amount) or (cur - amount)
+      local lo = math.floor(arg_num(st.args, "min", 0))
+      local hi = math.floor(arg_num(st.args, "max", ceiling))
+      if hi > ceiling then hi = ceiling end
+      if target < lo then target = lo end
+      if target > hi then target = hi end
+      st.value = math.floor(target)
+    else
+      st.value = amount
     end
 
     local ok, err = pcall(mem_write, st.addr, st.value, st.size, st.domain, st.be)
     if not ok then error(tostring(err)) end
+    for _, m in ipairs(st.more) do
+      local v = more_value(m, st)
+      -- A copied value is worked out once, here, so holding it doesn't drag the thing
+      -- along behind the player for the whole effect.
+      m.wrote = v
+      if v ~= nil then pcall(mem_write, m.addr, v, st.size, st.domain, st.be) end
+    end
   end,
-  -- "hold" keeps writing, for the values a game rewrites every frame itself.
+  -- "hold" keeps writing, for the values a game rewrites every frame itself. It holds
+  -- the value it worked out at the start, so "add 1" adds one life, not one a frame.
   frame = function(st)
-    if st.hold then pcall(mem_write, st.addr, st.value, st.size, st.domain, st.be) end
+    if st.hold then
+      pcall(mem_write, st.addr, st.value, st.size, st.domain, st.be)
+      for _, m in ipairs(st.more) do
+        if m.wrote ~= nil then pcall(mem_write, m.addr, m.wrote, st.size, st.domain, st.be) end
+      end
+    end
   end,
   stop = function(st)
-    if st.restore and st.old ~= nil then
-      pcall(mem_write, st.addr, st.old, st.size, st.domain, st.be)
+    if not st.restore then return end
+    if st.old ~= nil then pcall(mem_write, st.addr, st.old, st.size, st.domain, st.be) end
+    for _, m in ipairs(st.more) do
+      if m.old ~= nil then pcall(mem_write, m.addr, m.old, st.size, st.domain, st.be) end
     end
+  end,
+}
+
+-- ---------------------------------------------------------------------------
+--  Hiding what the console draws (NES for now: BizHawk's layer switches are
+--  per-core, and these are the two the NES core offers).
+-- ---------------------------------------------------------------------------
+
+local function layer_supported()
+  return nes ~= nil and nes.setdispsprites ~= nil and nes.setdispbackground ~= nil
+end
+
+effects.no_sprites = {
+  start = function(st)
+    if not layer_supported() then error("this console has no sprite switch in BizHawk") end
+    local ok, was = pcall(nes.getdispsprites)
+    st.was = (not ok) and true or was
+    nes.setdispsprites(false)
+  end,
+  stop = function(st)
+    pcall(nes.setdispsprites, st.was == nil and true or st.was)
+  end,
+}
+
+effects.no_background = {
+  start = function(st)
+    if not layer_supported() then error("this console has no background switch in BizHawk") end
+    local ok, was = pcall(nes.getdispbackground)
+    st.was = (not ok) and true or was
+    nes.setdispbackground(false)
+  end,
+  stop = function(st)
+    pcall(nes.setdispbackground, st.was == nil and true or st.was)
   end,
 }
 
 -- ---------------------------------------------------------------------------
 --  Talking to Game Hunter
 -- ---------------------------------------------------------------------------
+
+-- The names of the memory domains this core offers, sent once per game so the poke
+-- editor can offer them instead of asking the streamer to guess. BizHawk returns
+-- either a table or a newline-separated string, depending on the build.
+local domains_for = nil
+
+local function domain_list()
+  local ok, list = pcall(memory.getmemorydomainlist)
+  if not ok or list == nil then return nil end
+  local names = {}
+  if type(list) == "table" then
+    for _, name in pairs(list) do
+      if type(name) == "string" and #name > 0 then table.insert(names, name) end
+    end
+  else
+    for name in string.gmatch(tostring(list), "[^\r\n]+") do
+      if #name > 0 then table.insert(names, name) end
+    end
+  end
+  if #names == 0 then return nil end
+  -- Commas separate the list on the wire, so a domain with one in its name is skipped
+  -- rather than split in half.
+  local clean = {}
+  for _, name in ipairs(names) do
+    if not string.find(name, ",", 1, true) then table.insert(clean, name) end
+  end
+  return table.concat(clean, ",")
+end
 
 local function status_body()
   local sys, rom, game = "NULL", "", ""
@@ -670,6 +813,17 @@ local function status_body()
   if #failed > 0 then
     body = body .. "\nfailed=" .. table.concat(failed, ";")
   end
+
+  -- Once per game: which memory domains this core has.
+  local key = tostring(sys) .. "/" .. tostring(rom)
+  if domains_for ~= key then
+    local doms = domain_list()
+    if doms then
+      body = body .. "\ndoms=" .. doms
+      domains_for = key
+    end
+  end
+
   return body .. "\n"
 end
 

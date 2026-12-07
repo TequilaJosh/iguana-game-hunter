@@ -71,6 +71,36 @@ namespace GameTracker.Models
         /// </summary>
         public bool Hold { get; set; }
 
+        /// <summary>
+        /// What to do with <see cref="Value"/>: "set" writes it, "add" and "sub" read what
+        /// is there and move it by that much (clamped between <see cref="Min"/> and
+        /// <see cref="Max"/>). Add and sub are how "give a life" and "take ten coins" work
+        /// without knowing what the counter was on.
+        /// </summary>
+        public string Op { get; set; } = "set";
+
+        /// <summary>
+        /// Several values, comma separated — one is picked at random each time it fires.
+        /// Empty means always <see cref="Value"/>. "random power-up", "random enemy".
+        /// </summary>
+        public string Values { get; set; } = string.Empty;
+
+        /// <summary>Floor for add/sub (and nothing else). Default 0.</summary>
+        public int Min { get; set; }
+
+        /// <summary>Ceiling for add/sub. 0 = as high as the size allows.</summary>
+        public int Max { get; set; }
+
+        /// <summary>
+        /// Further addresses written at the same time, "0x0076:0;0x0091:80" (address:value,
+        /// semicolons between). Same size, domain and endianness as the poke itself —
+        /// enough to drop an object into a slot (its id, its x, its y) in one go.
+        /// </summary>
+        public string Extra { get; set; } = string.Empty;
+
+        /// <summary>A line about what it does or what to watch for. Ready-made packs fill it in.</summary>
+        public string Note { get; set; } = string.Empty;
+
         public bool Enabled { get; set; } = true;
     }
 
@@ -223,6 +253,14 @@ namespace GameTracker.Models
             new() { Id = "reboot", Label = "Reset the game", Kind = GameEffectKind.State,
                     Group = "", Seconds = 0, Destructive = true,
                     Blurb = "Reboots the core. Everything since the last save is gone." },
+
+            // ---- what the console draws ----
+            new() { Id = "no_sprites", Label = "Hide the sprites", Kind = GameEffectKind.Screen,
+                    Group = "layers", Seconds = 10,
+                    Blurb = "Everything the console draws as a sprite vanishes — the player, the enemies, the lot. Background stays. (NES)" },
+            new() { Id = "no_background", Label = "Hide the background", Kind = GameEffectKind.Screen,
+                    Group = "layers", Seconds = 10,
+                    Blurb = "The level disappears and everyone floats in the void. Sprites stay. (NES)" },
 
             // ---- per-game ----
             new() { Id = "write_mem", Label = "Poke memory", Kind = GameEffectKind.Memory,

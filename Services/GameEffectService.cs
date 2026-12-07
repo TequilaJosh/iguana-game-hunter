@@ -91,6 +91,15 @@ namespace GameTracker.Services
         /// <summary>The script's own version, so the UI can say when it's out of date.</summary>
         public static int ScriptVersion { get; private set; }
 
+        private static string[] _domains = Array.Empty<string>();
+
+        /// <summary>
+        /// The memory domains this core offers, as the script read them out of BizHawk.
+        /// Empty until a game is loaded; the poke editor offers them rather than asking
+        /// the streamer to guess at "WRAM" or "System Bus".
+        /// </summary>
+        public static IReadOnlyList<string> Domains { get { lock (Gate) return _domains; } }
+
         /// <summary>True while the script is polling us.</summary>
         public static bool IsConnected
         {
@@ -305,18 +314,60 @@ namespace GameTracker.Services
             return list;
         }
 
+        private static readonly Random PokeRng = new();
+
+        /// <summary>
+        /// One of the poke's listed values, picked at random — "random power-up", "random
+        /// enemy". Falls back to its single value when the list is empty or nonsense.
+        /// </summary>
+        private static long PokeValue(GameMemoryEffect p)
+        {
+            if (string.IsNullOrWhiteSpace(p.Values)) return p.Value;
+            var choices = p.Values.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim())
+                .Select(x => (ok: TryNumber(x, out var n), n))
+                .Where(x => x.ok)
+                .Select(x => x.n)
+                .ToList();
+            if (choices.Count == 0) return p.Value;
+            lock (PokeRng) return choices[PokeRng.Next(choices.Count)];
+        }
+
+        /// <summary>Hex with 0x, or plain decimal — the way the editor's boxes accept them.</summary>
+        private static bool TryNumber(string text, out long value)
+        {
+            text = (text ?? string.Empty).Trim();
+            if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                return long.TryParse(text[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
+            return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+
         private static string PokeArgs(GameMemoryEffect p)
         {
+            var op = (p.Op ?? "set").Trim().ToLowerInvariant();
+            if (op != "add" && op != "sub") op = "set";
+
             var parts = new List<string>
             {
                 "addr=" + p.Address,
-                "value=" + p.Value.ToString(CultureInfo.InvariantCulture),
+                "value=" + PokeValue(p).ToString(CultureInfo.InvariantCulture),
                 "size=" + Math.Clamp(p.Size, 1, 4),
             };
-            if (!string.IsNullOrWhiteSpace(p.Domain)) parts.Add("domain=" + p.Domain);
+            if (op != "set")
+            {
+                parts.Add("op=" + op);
+                if (p.Min > 0) parts.Add("min=" + p.Min.ToString(CultureInfo.InvariantCulture));
+                if (p.Max > 0) parts.Add("max=" + p.Max.ToString(CultureInfo.InvariantCulture));
+            }
+            if (!string.IsNullOrWhiteSpace(p.Domain)) parts.Add("domain=" + p.Domain.Trim());
             if (p.BigEndian) parts.Add("be=1");
             if (p.Seconds > 0) parts.Add("restore=1");
             if (p.Hold && p.Seconds > 0) parts.Add("hold=1");
+
+            // Extra writes travel as one value, semicolons inside: commas belong to the
+            // argument list itself.
+            var more = (p.Extra ?? string.Empty).Replace(",", ";").Trim(' ', ';');
+            if (more.Length > 0) parts.Add("more=" + more);
             return string.Join(",", parts);
         }
 
@@ -464,6 +515,9 @@ namespace GameTracker.Services
                 if (fields.TryGetValue("sys", out var sys)) System = sys;
                 if (fields.TryGetValue("rom", out var rom)) RomHash = rom;
                 if (fields.TryGetValue("game", out var game)) GameName = game;
+                if (fields.TryGetValue("doms", out var doms))
+                    _domains = doms.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                                   .Select(d => d.Trim()).Where(d => d.Length > 0).ToArray();
                 if (fields.TryGetValue("frame", out var fr) &&
                     long.TryParse(fr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var fl)) Frame = fl;
 

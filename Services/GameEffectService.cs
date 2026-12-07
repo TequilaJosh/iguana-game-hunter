@@ -418,9 +418,23 @@ namespace GameTracker.Services
                 }
             }
 
+            // The app owns the clock. The script counts frames, which drift the moment an
+            // effect changes the emulation speed -- fifteen seconds of slow motion is thirty
+            // seconds of frames. So anything whose time is up is ended from here, and the
+            // script's own count is left as the backstop for when the app isn't there.
+            lock (Gate)
+            {
+                foreach (var done in Active.Where(a2 => DateTime.UtcNow >= a2.EndsUtc).ToList())
+                {
+                    Active.Remove(done);
+                    Cancels.Add(done.Id);
+                }
+            }
+
             var reply = new StringBuilder();
             reply.Append("GH ").Append(ProtocolVersion).Append('\n');
             reply.Append("poll=").Append(PollFrames).Append('\n');
+            reply.Append("rewind=").Append(Math.Clamp(Settings.RewindSeconds, 0, 60)).Append('\n');
 
             List<GameEffectCommand> send;
             bool clear;

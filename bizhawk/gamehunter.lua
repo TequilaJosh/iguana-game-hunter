@@ -13,7 +13,10 @@
 --  If Game Hunter isn't running, this script does nothing but idle quietly.
 -- ============================================================================
 
-local HOST = "http://localhost:3620"     -- change if you moved the overlay port
+-- 127.0.0.1, not "localhost": that name resolves to the IPv6 ::1 first on
+-- Windows, and Game Hunter's server listens on IPv4 only -- so every single
+-- poll would pay for a failed connection first, and the game would stutter.
+local HOST = "http://127.0.0.1:3620"     -- change if you moved the overlay port
 local SCRIPT_VERSION = 1
 local PROTOCOL = 1
 
@@ -43,6 +46,8 @@ local finished = {}        -- ids finished since the last poll
 local failed = {}          -- "id:reason" since the last poll
 local connected = false
 local next_poll = 0
+local last_poll_clock = 0
+local rewind_seconds = 0     -- 0 = the app hasn't asked us to keep rewind snapshots
 local banner = nil         -- { text = , until_frame = }
 
 local function log(msg)
@@ -56,6 +61,15 @@ local function fps()
 end
 
 local function now() return emu.framecount() end
+
+-- Wall-clock seconds, used only to make sure we still call home while the game
+-- is crawling along at 2% speed -- at which point "every 10 frames" would be
+-- once every quarter of a minute.
+local function clock()
+  local ok, t = pcall(os.time)
+  if ok and type(t) == "number" then return t end
+  return 0
+end
 
 -- Effect arguments arrive as "k=v,k=v" (or "-" for none).
 local function parse_args(s)
@@ -95,6 +109,174 @@ effects.message = {
 
 -- A no-op the app uses to check the script is alive and listening.
 effects.ping = { start = function(_) end }
+
+-- ---------------------------------------------------------------------------
+--  Controller effects
+--
+--  joypad.set() only touches the buttons named in the table it is given, and
+--  only for the current frame -- so every one of these runs every frame while
+--  it lasts, and they stack: a blocked button still blocks while the d-pad is
+--  inverted. Analog sticks are left alone (BizHawk's Lua can set an axis but
+--  not read one, so there is nothing to invert them against).
+-- ---------------------------------------------------------------------------
+
+-- Which pad an effect applies to. "p=2" in the args for player two.
+local function pad_of(st) return math.floor(arg_num(st.args, "p", 1)) end
+
+-- Up/down and left/right under the names the different cores use.
+local DPAD_PAIRS = {
+  { "Up", "Down" }, { "Left", "Right" },
+  { "DPad U", "DPad D" }, { "DPad L", "DPad R" },
+  { "D-Pad Up", "D-Pad Down" }, { "D-Pad Left", "D-Pad Right" },
+}
+
+local function read_pad(st)
+  local ok, pad = pcall(joypad.get, pad_of(st))
+  if not ok or type(pad) ~= "table" then return {} end
+  return pad
+end
+
+local function write_pad(st, changes)
+  pcall(joypad.set, changes, pad_of(st))
+end
+
+-- Buttons the core actually has, as a list -- for the effects that need to
+-- pick one at random or clear the lot.
+local function button_names(pad)
+  local names = {}
+  for k, v in pairs(pad) do
+    if type(v) == "boolean" then table.insert(names, k) end
+  end
+  table.sort(names)   -- a stable order, so "random" is seeded fairly across cores
+  return names
+end
+
+-- Match a button name the streamer typed ("a", "start") to what the core calls
+-- it ("A", "Start"), so the args don't have to know the core's spelling.
+local function resolve_button(pad, wanted)
+  if not wanted or wanted == "" then return nil end
+  local want = string.lower(wanted)
+  for _, name in ipairs(button_names(pad)) do
+    if string.lower(name) == want then return name end
+  end
+  -- Loose match: "a" shouldn't catch "Analog", but "dpad u" should find "DPad U".
+  for _, name in ipairs(button_names(pad)) do
+    if string.lower(name) == want:gsub("%s+", "") then return name end
+  end
+  return nil
+end
+
+effects.invert_controls = {
+  frame = function(st)
+    local pad = read_pad(st)
+    local out = {}
+    for _, pair in ipairs(DPAD_PAIRS) do
+      local a, b = pair[1], pair[2]
+      if pad[a] ~= nil or pad[b] ~= nil then
+        out[a] = pad[b] == true
+        out[b] = pad[a] == true
+      end
+    end
+    write_pad(st, out)
+  end,
+}
+
+effects.mirror_dpad = {
+  frame = function(st)
+    local pad = read_pad(st)
+    local out = {}
+    for _, pair in ipairs({ { "Left", "Right" }, { "DPad L", "DPad R" }, { "D-Pad Left", "D-Pad Right" } }) do
+      local a, b = pair[1], pair[2]
+      if pad[a] ~= nil or pad[b] ~= nil then
+        out[a] = pad[b] == true
+        out[b] = pad[a] == true
+      end
+    end
+    write_pad(st, out)
+  end,
+}
+
+effects.block_button = {
+  start = function(st)
+    st.button = resolve_button(read_pad(st), st.args.btn or "A")
+    if not st.button then error("no button called " .. tostring(st.args.btn)) end
+    banner = { text = "No " .. st.button .. " for you", until_frame = now() + math.floor(fps() * 2) }
+  end,
+  frame = function(st) write_pad(st, { [st.button] = false }) end,
+}
+
+effects.hold_button = {
+  start = function(st)
+    st.button = resolve_button(read_pad(st), st.args.btn or "B")
+    if not st.button then error("no button called " .. tostring(st.args.btn)) end
+  end,
+  frame = function(st) write_pad(st, { [st.button] = true }) end,
+}
+
+effects.no_inputs = {
+  frame = function(st)
+    local pad = read_pad(st)
+    local out = {}
+    for _, name in ipairs(button_names(pad)) do
+      -- Leave the console's own switches alone; this is about the controller.
+      if name ~= "Reset" and name ~= "Power" then out[name] = false end
+    end
+    write_pad(st, out)
+  end,
+}
+
+-- Random presses on top of whatever they're doing. Changes its mind a few
+-- times a second rather than every frame, so it reads as "drunk" and not as
+-- "every button at once".
+effects.drunk = {
+  start = function(st)
+    st.hold_until = 0
+    st.picked = {}
+    st.every = math.max(2, math.floor(fps() / 6))
+  end,
+  frame = function(st)
+    local pad = read_pad(st)
+    local names = button_names(pad)
+    if #names == 0 then return end
+    if now() >= st.hold_until then
+      st.picked = {}
+      local how_many = math.random(1, 2)
+      for _ = 1, how_many do
+        local name = names[math.random(#names)]
+        if name ~= "Reset" and name ~= "Power" then st.picked[name] = true end
+      end
+      st.hold_until = now() + st.every
+    end
+    write_pad(st, st.picked)
+  end,
+}
+
+-- Everything they press arrives a few frames late. The pad is recorded each
+-- frame and played back from the back of the queue.
+effects.input_lag = {
+  start = function(st)
+    st.delay = math.max(1, math.floor(arg_num(st.args, "frames", 6)))
+    st.history = {}
+  end,
+  frame = function(st)
+    local pad = read_pad(st)
+    local snapshot = {}
+    for _, name in ipairs(button_names(pad)) do snapshot[name] = pad[name] == true end
+    table.insert(st.history, snapshot)
+
+    if #st.history > st.delay then
+      local old = table.remove(st.history, 1)
+      write_pad(st, old)
+    else
+      -- Still filling the buffer: nothing has arrived yet.
+      local blank = {}
+      for _, name in ipairs(button_names(pad)) do
+        if name ~= "Reset" and name ~= "Power" then blank[name] = false end
+      end
+      write_pad(st, blank)
+    end
+  end,
+}
 
 local function draw_banner()
   if not banner then return end
@@ -202,6 +384,265 @@ local function run_frame()
 end
 
 -- ---------------------------------------------------------------------------
+--  Speed, sound and window
+--
+--  BizHawk's pause is no good to us: while the emulator is paused this script
+--  stops running too, so nothing would ever un-pause it. "Freeze" is therefore
+--  a crawl rather than a stop.
+-- ---------------------------------------------------------------------------
+
+local function set_speed(percent)
+  pcall(client.speedmode, math.floor(percent))
+end
+
+local function speed_effect(default_percent)
+  return {
+    start = function(st) set_speed(arg_num(st.args, "percent", default_percent)) end,
+    stop  = function(_) set_speed(100) end,
+  }
+end
+
+effects.slow_mo = speed_effect(50)
+effects.hyper = speed_effect(200)
+effects.freeze = speed_effect(2)
+
+effects.mute_game = {
+  start = function(st)
+    st.was_on = true
+    pcall(function() st.was_on = client.GetSoundOn() end)
+    pcall(client.SetSoundOn, false)
+  end,
+  stop = function(st) pcall(client.SetSoundOn, st.was_on ~= false) end,
+}
+
+local function window_effect(size)
+  return {
+    start = function(st)
+      st.was = 2
+      pcall(function() st.was = client.getwindowsize() end)
+      pcall(client.setwindowsize, size)
+    end,
+    stop = function(st) pcall(client.setwindowsize, st.was or 2) end,
+  }
+end
+
+effects.tiny_window = window_effect(1)
+effects.huge_window = window_effect(5)
+
+-- ---------------------------------------------------------------------------
+--  Screen
+--
+--  Drawn on the emucore surface so it covers the game picture itself, and
+--  redrawn every frame because Lua drawings don't outlive the frame they were
+--  made on. Sizes are deliberately over-generous: there is no reliable way to
+--  ask every core how big its picture is, and an oversized box simply clips.
+-- ---------------------------------------------------------------------------
+
+local SCREEN_W, SCREEN_H = 1024, 768
+
+local function on_game_surface(draw)
+  pcall(function()
+    gui.use_surface("emucore")
+    draw()
+  end)
+end
+
+effects.blackout = {
+  frame = function(_)
+    on_game_surface(function()
+      gui.drawBox(-10, -10, SCREEN_W, SCREEN_H, 0xFF000000, 0xFF000000)
+    end)
+  end,
+}
+
+effects.censor = {
+  frame = function(_)
+    on_game_surface(function()
+      gui.drawBox(-10, 70, SCREEN_W, 130, 0xFF000000, 0xFF000000)
+      gui.drawBox(-10, 190, SCREEN_W, 240, 0xFF000000, 0xFF000000)
+    end)
+  end,
+}
+
+-- Smears that sit still rather than flickering: the pattern is chosen once,
+-- when the effect starts.
+effects.fog = {
+  start = function(st)
+    st.blobs = {}
+    for _ = 1, 14 do
+      local x = math.random(0, 360)
+      local y = math.random(0, 260)
+      local w = math.random(40, 120)
+      local h = math.random(30, 90)
+      table.insert(st.blobs, { x, y, x + w, y + h })
+    end
+  end,
+  frame = function(st)
+    on_game_surface(function()
+      for _, b in ipairs(st.blobs) do
+        gui.drawBox(b[1], b[2], b[3], b[4], 0x90303030, 0x90303030)
+      end
+    end)
+  end,
+}
+
+effects.big_image = {
+  start = function(st)
+    st.path = st.args.path or ""
+    if st.path == "" then error("no image path given") end
+  end,
+  frame = function(st)
+    on_game_surface(function()
+      gui.drawImage(st.path, arg_num(st.args, "x", 0), arg_num(st.args, "y", 0),
+                    arg_num(st.args, "w", 256), arg_num(st.args, "h", 224))
+    end)
+  end,
+}
+
+-- ---------------------------------------------------------------------------
+--  Savestates
+--
+--  These are in-memory core states, not the streamer's save slots -- chat can
+--  never overwrite a save the streamer made by hand.
+-- ---------------------------------------------------------------------------
+
+local checkpoint = nil        -- the one chat set deliberately
+local rewind_ring = {}        -- { frame = , id = }, oldest first
+local last_rewind_snap = 0
+
+local function drop_state(id)
+  if id then pcall(memorysavestate.removestate, id) end
+end
+
+-- Keep a short history so "rewind" has somewhere to go. Only runs when the
+-- streamer has turned rewind on, because every snapshot costs memory and a
+-- moment of the frame.
+local function keep_rewind_history()
+  if rewind_seconds <= 0 then
+    for _, snap in ipairs(rewind_ring) do drop_state(snap.id) end
+    rewind_ring = {}
+    return
+  end
+
+  local every = math.max(30, math.floor(fps() * 2))
+  if now() - last_rewind_snap < every then return end
+  last_rewind_snap = now()
+
+  local ok, id = pcall(memorysavestate.savecorestate)
+  if not ok or not id then return end
+  table.insert(rewind_ring, { frame = now(), id = id })
+
+  local keep = math.max(2, math.ceil(rewind_seconds / 2) + 1)
+  while #rewind_ring > keep do
+    local old = table.remove(rewind_ring, 1)
+    drop_state(old.id)
+  end
+end
+
+effects.checkpoint = {
+  start = function(_)
+    local ok, id = pcall(memorysavestate.savecorestate)
+    if not ok or not id then error("couldn't snapshot the game") end
+    drop_state(checkpoint)
+    checkpoint = id
+    banner = { text = "Checkpoint set", until_frame = now() + math.floor(fps() * 2) }
+  end,
+}
+
+effects.load_checkpoint = {
+  start = function(_)
+    if not checkpoint then error("no checkpoint has been set") end
+    pcall(memorysavestate.loadcorestate, checkpoint)
+    banner = { text = "Back to the checkpoint", until_frame = now() + math.floor(fps() * 2) }
+  end,
+}
+
+effects.rewind = {
+  start = function(st)
+    if rewind_seconds <= 0 then error("rewind is switched off") end
+    if #rewind_ring == 0 then error("nothing to rewind to yet") end
+
+    local want = now() - math.floor(arg_num(st.args, "seconds", rewind_seconds) * fps())
+    local pick = rewind_ring[1]
+    for _, snap in ipairs(rewind_ring) do
+      if snap.frame <= want then pick = snap end
+    end
+    pcall(memorysavestate.loadcorestate, pick.id)
+    banner = { text = "Rewind!", until_frame = now() + math.floor(fps() * 2) }
+  end,
+}
+
+effects.reboot = {
+  start = function(_)
+    banner = nil
+    pcall(client.reboot_core)
+  end,
+}
+
+-- ---------------------------------------------------------------------------
+--  Memory pokes (per-game, set up in Game Hunter against a ROM)
+-- ---------------------------------------------------------------------------
+
+local function parse_address(text)
+  if not text then return nil end
+  local hex = string.match(text, "^%s*0[xX](%x+)%s*$")
+  if hex then return tonumber(hex, 16) end
+  local plain = string.match(text, "^%s*(%x+)[hH]%s*$")
+  if plain then return tonumber(plain, 16) end
+  return tonumber(text)
+end
+
+local function mem_write(addr, value, size, domain, be)
+  if size == 2 then
+    if be then memory.write_u16_be(addr, value, domain) else memory.write_u16_le(addr, value, domain) end
+  elseif size == 4 then
+    if be then memory.write_u32_be(addr, value, domain) else memory.write_u32_le(addr, value, domain) end
+  else
+    memory.write_u8(addr, value, domain)
+  end
+end
+
+local function mem_read(addr, size, domain, be)
+  if size == 2 then
+    if be then return memory.read_u16_be(addr, domain) else return memory.read_u16_le(addr, domain) end
+  elseif size == 4 then
+    if be then return memory.read_u32_be(addr, domain) else return memory.read_u32_le(addr, domain) end
+  end
+  return memory.read_u8(addr, domain)
+end
+
+effects.write_mem = {
+  start = function(st)
+    st.addr = parse_address(st.args.addr)
+    if not st.addr then error("bad address: " .. tostring(st.args.addr)) end
+    st.size = math.floor(arg_num(st.args, "size", 1))
+    if st.size ~= 1 and st.size ~= 2 and st.size ~= 4 then st.size = 1 end
+    st.value = math.floor(arg_num(st.args, "value", 0))
+    st.domain = st.args.domain
+    st.be = st.args.be == "1"
+    st.restore = st.args.restore == "1"
+    st.hold = st.args.hold == "1"
+
+    if st.restore then
+      local ok, old = pcall(mem_read, st.addr, st.size, st.domain, st.be)
+      st.old = ok and old or nil
+    end
+
+    local ok, err = pcall(mem_write, st.addr, st.value, st.size, st.domain, st.be)
+    if not ok then error(tostring(err)) end
+  end,
+  -- "hold" keeps writing, for the values a game rewrites every frame itself.
+  frame = function(st)
+    if st.hold then pcall(mem_write, st.addr, st.value, st.size, st.domain, st.be) end
+  end,
+  stop = function(st)
+    if st.restore and st.old ~= nil then
+      pcall(mem_write, st.addr, st.old, st.size, st.domain, st.be)
+    end
+  end,
+}
+
+-- ---------------------------------------------------------------------------
 --  Talking to Game Hunter
 -- ---------------------------------------------------------------------------
 
@@ -256,6 +697,8 @@ local function handle_reply(reply)
       stop_all()
     elseif string.sub(line, 1, 5) == "poll=" then
       POLL_FRAMES = math.max(2, tonumber(string.sub(line, 6)) or POLL_FRAMES)
+    elseif string.sub(line, 1, 7) == "rewind=" then
+      rewind_seconds = math.max(0, tonumber(string.sub(line, 8)) or 0)
     elseif string.sub(line, 1, 2) == "C " then
       local id, name, secs, args = string.match(line, "^C%s+(%d+)%s+(%S+)%s+([%d%.]+)%s*(.*)$")
       if id then
@@ -269,29 +712,35 @@ local function handle_reply(reply)
   return true
 end
 
+-- One place decides whether we are talking to Game Hunter, so every way of
+-- failing -- an error, an empty answer, something else sitting on the port --
+-- is reported the same way and only once.
+local function set_connected(flag)
+  if flag == connected then return end
+  connected = flag
+  if flag then
+    log("connected to Game Hunter.")
+  else
+    log("lost Game Hunter -- effects already running will still time out on their own.")
+  end
+end
+
 local function poll()
   local body = status_body()
   local ok, reply = pcall(comm.httpPost, URL, body)
 
-  if ok and reply then
-    -- Only clear the reports once they've actually been delivered.
-    finished = {}
-    failed = {}
-    local good = handle_reply(reply)
-    if good and not connected then
-      connected = true
-      log("connected to Game Hunter.")
-    elseif not good then
-      connected = false
-    end
-    return good
+  if not ok or reply == nil or reply == "" then
+    set_connected(false)
+    return false
   end
 
-  if connected then
-    log("lost Game Hunter -- effects will keep running until they time out.")
-    connected = false
-  end
-  return false
+  -- Only forget what we reported once it has actually been delivered.
+  finished = {}
+  failed = {}
+
+  local good = handle_reply(reply)
+  set_connected(good)
+  return good
 end
 
 -- ---------------------------------------------------------------------------
@@ -308,13 +757,19 @@ event.onexit(function()
   pcall(function() client.speedmode(100) end)
   pcall(function() client.SetSoundOn(true) end)
   pcall(function() gui.clearGraphics() end)
+  for _, snap in ipairs(rewind_ring) do drop_state(snap.id) end
+  drop_state(checkpoint)
 end)
 
 while true do
   run_frame()
+  keep_rewind_history()
 
-  if now() >= next_poll then
+  local due = now() >= next_poll
+  if not due and connected and clock() ~= last_poll_clock then due = true end
+  if due then
     local ok = poll()
+    last_poll_clock = clock()
     next_poll = now() + (ok and POLL_FRAMES or IDLE_POLL_FRAMES)
   end
 

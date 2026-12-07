@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -85,6 +85,12 @@ namespace GameTracker.Models
 
         /// <summary>Fire a random enabled effect every so often, free (0 = off).</summary>
         public int ChaosMinutes { get; set; }
+
+        /// <summary>
+        /// How far back "Rewind" can go, in seconds (0 = off). The emulator has to snapshot
+        /// itself every couple of seconds to make this possible, so it is off unless asked for.
+        /// </summary>
+        public int RewindSeconds { get; set; }
 
         /// <summary>Per-effect overrides, keyed by catalog id.</summary>
         public List<GameEffectOption> Options { get; set; } = new();

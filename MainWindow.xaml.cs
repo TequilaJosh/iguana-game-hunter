@@ -269,6 +269,18 @@ namespace GameTracker
             }
             var r = redeems[index];
 
+            // If this redeem reaches into the game, it does so now and without a cooldown --
+            // the hotkey is the streamer's own hand, not a viewer spending points.
+            if (!string.IsNullOrWhiteSpace(r.GameEffect))
+            {
+                var outcome = Services.GameEffectService.Fire(r.GameEffect, "you",
+                    r.GameEffectSeconds > 0 ? r.GameEffectSeconds : null,
+                    string.IsNullOrWhiteSpace(r.GameEffectArgs) ? null : r.GameEffectArgs,
+                    ignoreCooldown: true);
+                if (outcome != Services.GameEffectService.FireResult.Fired)
+                    StatusText.Text = "Hotkey: " + Services.GameEffectService.Explain(outcome, r.Command);
+            }
+
             // Same stage as chat redeems: it waits its turn behind anything already playing
             // and behind the chat voice, rather than landing on top of them.
             Services.AlertQueue.Enqueue(Services.AlertQueue.LengthOf(r), () =>

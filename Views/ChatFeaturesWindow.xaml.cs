@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
@@ -90,6 +90,8 @@ namespace GameTracker.Views
                     SoundPath = r.SoundPath, ImagePath = r.ImagePath, VideoPath = r.VideoPath,
                     MorphPreset = r.MorphPreset, Volume = r.Volume, Hotkey = r.Hotkey,
                     MatchAnywhere = r.MatchAnywhere,
+                    GameEffect = r.GameEffect, GameEffectSeconds = r.GameEffectSeconds,
+                    GameEffectArgs = r.GameEffectArgs,
                 });
             RedeemList.ItemsSource = _redeems;
 
@@ -461,6 +463,9 @@ namespace GameTracker.Views
                         Volume = Math.Clamp(r.Volume, 0, 1),
                         Hotkey = r.Hotkey,
                         MatchAnywhere = r.MatchAnywhere,
+                        GameEffect = (r.GameEffect ?? string.Empty).Trim(),
+                        GameEffectSeconds = Math.Max(0, r.GameEffectSeconds),
+                        GameEffectArgs = (r.GameEffectArgs ?? string.Empty).Trim(),
                     }).ToList();
 
         private void Save_Click(object sender, RoutedEventArgs e)
@@ -582,6 +587,28 @@ namespace GameTracker.Views
 
             /// <summary>Carried through the editor so Settings → Hotkeys assignments survive a save.</summary>
             public HotkeyBinding? Hotkey { get; set; }
+
+            private string _gameEffect = string.Empty, _gameArgs = string.Empty;
+            private double _gameSeconds;
+
+            /// <summary>Catalog effect (or per-ROM poke) this redeem fires in the game. "" = none.</summary>
+            public string GameEffect
+            {
+                get => _gameEffect;
+                set { _gameEffect = value ?? string.Empty; Raise(nameof(GameEffect)); }
+            }
+
+            public double GameEffectSeconds
+            {
+                get => _gameSeconds;
+                set { _gameSeconds = value; Raise(nameof(GameEffectSeconds)); }
+            }
+
+            public string GameEffectArgs
+            {
+                get => _gameArgs;
+                set { _gameArgs = value ?? string.Empty; Raise(nameof(GameEffectArgs)); }
+            }
 
             public string Command { get => _command; set { _command = value; Raise(nameof(Command)); } }
             public string Effect { get => _effect; set { _effect = value; Raise(nameof(Effect)); } }

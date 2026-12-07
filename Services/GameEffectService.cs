@@ -195,7 +195,7 @@ namespace GameTracker.Services
         /// refund or explain rather than failing silently.
         /// </summary>
         public static FireResult Fire(string effectId, string? user, double? secondsOverride = null,
-                                      string? extraArgs = null)
+                                      string? extraArgs = null, bool ignoreCooldown = false)
         {
             var set = Settings;
             if (!set.Enabled) return FireResult.Disabled;
@@ -217,8 +217,9 @@ namespace GameTracker.Services
             if (def != null && opt is { Enabled: false }) return FireResult.EffectOff;
             if (def is { Destructive: true } && !set.AllowDestructive) return FireResult.NeedsDestructive;
 
-            var left = CooldownLeft(effectId);
-            if (left > 0) return FireResult.Cooldown;
+            // The streamer's own hotkey isn't chat: it doesn't queue behind a cooldown that
+            // exists to stop viewers spamming.
+            if (!ignoreCooldown && CooldownLeft(effectId) > 0) return FireResult.Cooldown;
 
             var seconds = secondsOverride
                           ?? (poke != null ? poke.Seconds

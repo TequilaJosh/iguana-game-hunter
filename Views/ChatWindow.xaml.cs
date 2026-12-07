@@ -486,6 +486,43 @@ namespace GameTracker.Views
             var platform = m.Platform;
             var name = r.Command.TrimStart('!');
 
+            // Reaching into the game happens now, not when the alert queue gets round to it:
+            // chat should see the controls go haywire while they can still remember typing
+            // the command, even if a video is queued ahead of it.
+            if (!string.IsNullOrWhiteSpace(r.GameEffect))
+            {
+                var outcome = GameEffectService.Fire(r.GameEffect, user,
+                    r.GameEffectSeconds > 0 ? r.GameEffectSeconds : null,
+                    string.IsNullOrWhiteSpace(r.GameEffectArgs) ? null : r.GameEffectArgs);
+
+                if (outcome != GameEffectService.FireResult.Fired)
+                {
+                    var label = GameEffectCatalog.Find(r.GameEffect)?.Label
+                                ?? GameEffectService.FindPoke(r.GameEffect)?.Label ?? name;
+                    var why = GameEffectService.Explain(outcome, label,
+                                                        GameEffectService.CooldownLeft(r.GameEffect));
+
+                    // A redeem that was only ever about the game has nothing left to give, so
+                    // the points go back. One that also has a video or a sound still has
+                    // something to show for itself and keeps the cost.
+                    var gameOnly = string.IsNullOrWhiteSpace(r.SoundPath) &&
+                                   string.IsNullOrWhiteSpace(r.VideoPath) &&
+                                   string.IsNullOrWhiteSpace(r.MorphPreset);
+                    if (gameOnly)
+                    {
+                        if (_features.PointsEnabled && r.Cost > 0)
+                        {
+                            PointsService.Add(m.Platform, m.User, r.Cost);
+                            PointsService.Save();
+                            why += " — points refunded";
+                        }
+                        if (!midSentence) SendChatReply($"@{user} {why}", platform);
+                        return;
+                    }
+                    if (!midSentence) SendChatReply($"@{user} {why}", platform);
+                }
+            }
+
             AlertQueue.Enqueue(AlertQueue.LengthOf(r), () =>
             {
                 if (!_sound.Muted && !string.IsNullOrWhiteSpace(r.SoundPath))
@@ -661,7 +698,12 @@ namespace GameTracker.Views
             _sound.Muted = !_sound.Muted;
             RedeemAudioService.Muted = _sound.Muted;
             // panic: kill alerts, TTS + redeem video sound, and drop whatever was still queued
-            if (_sound.Muted) { _sound.StopAll(); _tts.StopAll(); RedeemAudioService.StopAll(); AlertQueue.Clear(); }
+            if (_sound.Muted)
+            {
+                _sound.StopAll(); _tts.StopAll(); RedeemAudioService.StopAll();
+                AlertQueue.Clear();
+                GameEffectService.Clear();   // and put the game back to normal
+            }
             UpdateMuteButton();
         }
 

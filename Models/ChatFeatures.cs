@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace GameTracker.Models
 {
@@ -20,6 +20,16 @@ namespace GameTracker.Models
         // redeem on "boom" fires on "that was boom" but not on "boombox". A mid-sentence
         // hit that the chatter can't afford stays silent instead of nagging them.
         public bool MatchAnywhere { get; set; } = false;
+
+        // Reach into the game itself (BizHawk): the id of a catalog effect, or of a memory
+        // poke set up against a ROM. Empty = this redeem doesn't touch the game.
+        public string GameEffect { get; set; } = string.Empty;
+
+        // How long it should last, overriding the effect's own default. 0 = use the default.
+        public double GameEffectSeconds { get; set; }
+
+        // Extra arguments for the effect, "k=v,k=v" — e.g. which button to take away.
+        public string GameEffectArgs { get; set; } = string.Empty;
     }
 
     /// <summary>

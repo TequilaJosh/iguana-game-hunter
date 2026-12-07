@@ -728,6 +728,11 @@ namespace GameTracker.Views
             if (win.ShowDialog() == true) ChatWindow.Current?.ReloadSoundAlerts();
         }
 
+        private void GameEffects_Click(object sender, RoutedEventArgs e)
+        {
+            new GameEffectsWindow { Owner = this }.ShowDialog();
+        }
+
         private void GiftAlerts_Click(object sender, RoutedEventArgs e)
         {
             // The window persists and calls ChatWindow.ReloadFeatures() itself on Save.

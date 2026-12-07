@@ -28,6 +28,24 @@ namespace GameTracker.Views
         // lab shows up here in real time without reopening the window.
         public ObservableCollection<string> MorphChoicesShared { get; } = new();
 
+        /// <summary>What a redeem can do to the game: nothing, a catalog effect, or one of the
+        /// memory pokes set up against a ROM in Settings → Chat → Game Effects.</summary>
+        public ObservableCollection<GameEffectChoice> GameEffectChoicesShared { get; } = new();
+
+        public sealed class GameEffectChoice
+        {
+            public string Id { get; init; } = string.Empty;
+            public string Label { get; init; } = string.Empty;
+        }
+
+        private void RefreshGameEffectChoices()
+        {
+            GameEffectChoicesShared.Clear();
+            GameEffectChoicesShared.Add(new GameEffectChoice { Id = "", Label = "(nothing)" });
+            foreach (var (id, label) in GameEffectService.Choices())
+                GameEffectChoicesShared.Add(new GameEffectChoice { Id = id, Label = label });
+        }
+
         private void RefreshMorphChoices()
         {
             var desired = new System.Collections.Generic.List<string> { "" };
@@ -96,7 +114,8 @@ namespace GameTracker.Views
             RedeemList.ItemsSource = _redeems;
 
             RefreshMorphChoices();
-            Activated += (_, _) => RefreshMorphChoices();   // pick up lab voices live
+            RefreshGameEffectChoices();
+            Activated += (_, _) => { RefreshMorphChoices(); RefreshGameEffectChoices(); };   // pick up lab voices + pokes live
         }
 
         // Select the saved chat style in the dropdown (defaults to "log" if unknown).

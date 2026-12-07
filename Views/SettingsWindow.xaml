@@ -1,4 +1,4 @@
-<Window x:Class="GameTracker.Views.SettingsWindow"
+﻿<Window x:Class="GameTracker.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
@@ -385,12 +385,14 @@
                         <StackPanel>
                             <TextBlock Text="ALERTS" Style="{StaticResource SecHdr}"/>
                             <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"
-                                       Text="On-stream reactions: sounds for chat commands, and tiered alerts for gifts."/>
+                                       Text="On-stream reactions: sounds for chat commands, tiered alerts for gifts, and letting chat loose on the game itself."/>
                             <StackPanel Orientation="Horizontal">
                                 <Button Content="&#128266; Sound Alerts" Click="SoundAlerts_Click" Style="{StaticResource Btn}" Margin="0,0,8,0"
                                         ToolTip="Chat commands that play your own sound files"/>
-                                <Button Content="&#127873; Gift Alerts" Click="GiftAlerts_Click" Style="{StaticResource Btn}"
+                                <Button Content="&#127873; Gift Alerts" Click="GiftAlerts_Click" Style="{StaticResource Btn}" Margin="0,0,8,0"
                                         ToolTip="Tiered sound + effect alerts for TikTok gifts (by coin value)"/>
+                                <Button Content="&#127918; Game Effects" Click="GameEffects_Click" Style="{StaticResource Btn}"
+                                        ToolTip="Let chat mess with the game you're playing (BizHawk)"/>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>

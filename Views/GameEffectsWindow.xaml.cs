@@ -1,0 +1,342 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+using GameTracker.Models;
+using GameTracker.Services;
+
+namespace GameTracker.Views
+{
+    /// <summary>
+    /// The control room for chat-controlled game effects: whether chat may touch the game at
+    /// all, how hard, how often, and which effects are in play. Changes apply live while the
+    /// window is open (so the ▶ buttons test what you're actually looking at) and are only
+    /// written to disk on Save.
+    /// </summary>
+    public partial class GameEffectsWindow : Window
+    {
+        private readonly GameEffectSettings _working;
+        private readonly ObservableCollection<EffectRow> _rows = new();
+        private readonly ObservableCollection<GameMemoryEffect> _pokes = new();
+        private readonly DispatcherTimer _tick;
+        private string _pokeRom = string.Empty;
+
+        public GameEffectsWindow()
+        {
+            InitializeComponent();
+
+            _working = SettingsService.LoadGameEffects();
+            GameEffectService.UseSettings(_working);   // live while we're open
+
+            EnabledChk.IsChecked = _working.Enabled;
+            DestructiveChk.IsChecked = _working.AllowDestructive;
+            AnnounceChk.IsChecked = _working.AnnounceInChat;
+            OverlayChk.IsChecked = _working.ShowOnOverlay;
+            CooldownBox.Text = _working.CooldownSeconds.ToString();
+            ConcurrentBox.Text = _working.MaxConcurrent.ToString();
+            RewindBox.Text = _working.RewindSeconds.ToString();
+            ChaosBox.Text = _working.ChaosMinutes.ToString();
+
+            foreach (var def in GameEffectCatalog.All)
+                _rows.Add(new EffectRow(def, _working.OptionFor(def.Id)));
+            EffectList.ItemsSource = _rows;
+            PokeList.ItemsSource = _pokes;
+
+            // Switches take effect as they're clicked, so a test fires under the rules on screen.
+            EnabledChk.Click += (_, _) => _working.Enabled = EnabledChk.IsChecked == true;
+            DestructiveChk.Click += (_, _) => _working.AllowDestructive = DestructiveChk.IsChecked == true;
+            AnnounceChk.Click += (_, _) => _working.AnnounceInChat = AnnounceChk.IsChecked == true;
+            OverlayChk.Click += (_, _) => _working.ShowOnOverlay = OverlayChk.IsChecked == true;
+
+            LoadPokesForCurrentGame();
+            RefreshStatus();
+
+            _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _tick.Tick += (_, _) => { ApplyNumbers(); RefreshStatus(); };
+            _tick.Start();
+        }
+
+        // ---- status strip ----
+
+        private void RefreshStatus()
+        {
+            var connected = GameEffectService.IsConnected;
+            var hasGame = GameEffectService.HasGame;
+
+            StatusDot.Fill = connected
+                ? new SolidColorBrush(hasGame ? Color.FromRgb(0x5c, 0xb8, 0x5c) : Color.FromRgb(0xd4, 0xa5, 0x3a))
+                : new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80));
+
+            if (!connected)
+            {
+                StatusText.Text = "BizHawk isn't connected";
+                StatusDetail.Text = "Save the script below and open it in BizHawk's Lua Console.";
+            }
+            else if (!hasGame)
+            {
+                StatusText.Text = "Script running, no game loaded";
+                StatusDetail.Text = "Open a ROM in BizHawk.";
+            }
+            else
+            {
+                var name = GameEffectService.GameName;
+                StatusText.Text = "Hooked up to " + (string.IsNullOrWhiteSpace(name) ? GameEffectService.System : name);
+                var running = GameEffectService.Running;
+                StatusDetail.Text = running.Count == 0
+                    ? $"{GameEffectService.System} · ready"
+                    : $"{GameEffectService.System} · now: " +
+                      string.Join(", ", running.Select(r => $"{r.Label} ({r.Remaining:0}s)"));
+            }
+
+            if (hasGame && !string.Equals(_pokeRom, GameEffectService.RomHash, StringComparison.OrdinalIgnoreCase))
+                LoadPokesForCurrentGame();
+        }
+
+        // ---- per-game pokes ----
+
+        private void LoadPokesForCurrentGame()
+        {
+            _pokeRom = GameEffectService.RomHash ?? string.Empty;
+            _pokes.Clear();
+
+            var profile = _working.Profiles.FirstOrDefault(p =>
+                string.Equals(p.RomHash, _pokeRom, StringComparison.OrdinalIgnoreCase));
+            if (profile != null) foreach (var e in profile.Effects) _pokes.Add(e);
+
+            var known = _pokeRom.Length > 0;
+            AddPokeBtn.IsEnabled = known;
+            PokeHint.Text = known
+                ? $"Pokes for {(GameEffectService.GameName.Length > 0 ? GameEffectService.GameName : _pokeRom)}. " +
+                  "Point a redeem at a poke's id to let chat fire it."
+                : "Pokes write straight into a game's memory, so they belong to one game. " +
+                  "Load a ROM in BizHawk and they'll attach to it.";
+        }
+
+        private GameRomProfile CurrentProfile()
+        {
+            var profile = _working.Profiles.FirstOrDefault(p =>
+                string.Equals(p.RomHash, _pokeRom, StringComparison.OrdinalIgnoreCase));
+            if (profile == null)
+            {
+                profile = new GameRomProfile
+                {
+                    RomHash = _pokeRom,
+                    GameName = GameEffectService.GameName,
+                    System = GameEffectService.System,
+                };
+                _working.Profiles.Add(profile);
+            }
+            return profile;
+        }
+
+        private void AddPoke_Click(object sender, RoutedEventArgs e)
+        {
+            if (_pokeRom.Length == 0) return;
+            var poke = new GameMemoryEffect
+            {
+                Id = NextPokeId(),
+                Label = "New poke",
+                Address = "0x0000",
+                Value = 1,
+                Size = 1,
+            };
+            CurrentProfile().Effects.Add(poke);
+            _pokes.Add(poke);
+        }
+
+        // Ids are what a redeem points at, so they have to be unique and they mustn't change
+        // under a redeem that's already using one.
+        private string NextPokeId()
+        {
+            var used = _working.Profiles.SelectMany(p => p.Effects).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            for (var i = 1; ; i++)
+            {
+                var id = "poke" + i;
+                if (!used.Contains(id) && GameEffectCatalog.Find(id) == null) return id;
+            }
+        }
+
+        private void RemovePoke_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: GameMemoryEffect poke }) return;
+            CurrentProfile().Effects.Remove(poke);
+            _pokes.Remove(poke);
+        }
+
+        private void TestPoke_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: GameMemoryEffect poke }) return;
+            Fire(poke.Id, poke.Label);
+        }
+
+        // ---- the catalog list ----
+
+        private void TestEffect_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: EffectRow row }) return;
+            ApplyNumbers();
+            row.Apply();
+            Fire(row.Id, row.Label);
+        }
+
+        private void Fire(string id, string label)
+        {
+            var result = GameEffectService.Fire(id, "you", null, null, ignoreCooldown: true);
+            FooterHint.Text = result == GameEffectService.FireResult.Fired
+                ? $"Sent {label} to the game."
+                : GameEffectService.Explain(result, label, GameEffectService.CooldownLeft(id));
+        }
+
+        private void PanicEffects_Click(object sender, RoutedEventArgs e)
+        {
+            GameEffectService.Clear();
+            FooterHint.Text = "Told the game to stop everything.";
+        }
+
+        // ---- the script ----
+
+        private void SaveScript_Click(object sender, RoutedEventArgs e)
+        {
+            var text = OverlayServer.ReadEmbeddedText("gamehunter.lua");
+            if (text == null)
+            {
+                FooterHint.Text = "Couldn't find the script inside this build — reinstall Game Hunter.";
+                return;
+            }
+
+            // The script talks to whatever port the overlay is on, which the streamer may have moved.
+            text = text.Replace("http://127.0.0.1:3620", "http://127.0.0.1:" + OverlayServer.Port);
+
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the BizHawk script",
+                FileName = "gamehunter.lua",
+                Filter = "Lua script (*.lua)|*.lua|All files (*.*)|*.*",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            };
+            if (dlg.ShowDialog(this) != true) return;
+
+            try
+            {
+                File.WriteAllText(dlg.FileName, text);
+                FooterHint.Text = "Saved. In BizHawk: Tools → Lua Console → Open Script → " +
+                                  Path.GetFileName(dlg.FileName);
+            }
+            catch (Exception ex)
+            {
+                FooterHint.Text = "Couldn't save it: " + ex.Message;
+            }
+        }
+
+        // ---- saving ----
+
+        private void ApplyNumbers()
+        {
+            _working.CooldownSeconds = ReadInt(CooldownBox.Text, _working.CooldownSeconds, 0, 3600);
+            _working.MaxConcurrent = ReadInt(ConcurrentBox.Text, _working.MaxConcurrent, 1, 12);
+            _working.RewindSeconds = ReadInt(RewindBox.Text, _working.RewindSeconds, 0, 60);
+            _working.ChaosMinutes = ReadInt(ChaosBox.Text, _working.ChaosMinutes, 0, 240);
+        }
+
+        private static int ReadInt(string? text, int fallback, int min, int max) =>
+            int.TryParse((text ?? string.Empty).Trim(), out var v) ? Math.Clamp(v, min, max) : fallback;
+
+        private void Save_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyNumbers();
+            foreach (var row in _rows) row.Apply();
+
+            // Drop empty per-game profiles rather than letting them pile up for every ROM
+            // that was ever loaded while this window was open.
+            _working.Profiles.RemoveAll(p => p.Effects.Count == 0);
+
+            SettingsService.SaveGameEffects(_working);
+            GameEffectService.ReloadSettings();
+            _tick.Stop();
+            DialogResult = true;
+            Close();
+        }
+
+        private void Cancel_Click(object sender, RoutedEventArgs e)
+        {
+            GameEffectService.ReloadSettings();   // throw away the live copy
+            _tick.Stop();
+            DialogResult = false;
+            Close();
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _tick.Stop();
+            GameEffectService.ReloadSettings();
+            base.OnClosed(e);
+        }
+
+        /// <summary>One row of the effect list: the catalog's description plus the streamer's choices.</summary>
+        public sealed class EffectRow : INotifyPropertyChanged
+        {
+            private readonly GameEffectDef _def;
+            private readonly GameEffectOption _opt;
+
+            public EffectRow(GameEffectDef def, GameEffectOption opt)
+            {
+                _def = def;
+                _opt = opt;
+                _enabled = opt.Enabled;
+                _seconds = opt.Seconds > 0 ? opt.Seconds.ToString("0.#") : (def.Timed ? def.Seconds.ToString("0.#") : "");
+                _cooldown = opt.CooldownSeconds >= 0 ? opt.CooldownSeconds.ToString() : "";
+                _args = opt.Args.Length > 0 ? opt.Args : def.ArgsHint;
+            }
+
+            public string Id => _def.Id;
+            public string Label => _def.Label + (_def.Destructive ? "  (rough)" : "");
+            public string Blurb => _def.Blurb;
+            public string ArgsHint => _def.ArgsHint.Length > 0
+                ? "Options for this effect, e.g. " + _def.ArgsHint
+                : "This effect takes no options.";
+            public bool Timed => _def.Timed;
+
+            private bool _enabled;
+            public bool Enabled { get => _enabled; set { _enabled = value; Raise(); } }
+
+            private string _seconds;
+            public string Seconds { get => _seconds; set { _seconds = value; Raise(); } }
+
+            private string _cooldown;
+            public string Cooldown { get => _cooldown; set { _cooldown = value; Raise(); } }
+
+            private string _args;
+            public string Args { get => _args; set { _args = value; Raise(); } }
+
+            /// <summary>
+            /// Write what's on screen back into the settings object. Anything left at the
+            /// catalog's own suggestion is stored as "unset" rather than as that value, so a
+            /// later version can retune the defaults without every saved redeem pinning the
+            /// old numbers.
+            /// </summary>
+            public void Apply()
+            {
+                _opt.Id = _def.Id;
+                _opt.Enabled = Enabled;
+
+                var seconds = double.TryParse(Seconds, out var s) && s > 0 ? s : 0;
+                _opt.Seconds = Math.Abs(seconds - _def.Seconds) < 0.001 ? 0 : seconds;
+
+                _opt.CooldownSeconds = int.TryParse(Cooldown, out var c) && c >= 0 ? c : -1;
+
+                var args = (Args ?? string.Empty).Trim();
+                _opt.Args = args == _def.ArgsHint ? string.Empty : args;
+            }
+
+            public event PropertyChangedEventHandler? PropertyChanged;
+            private void Raise([CallerMemberName] string? name = null) =>
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    }
+}

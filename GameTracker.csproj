@@ -42,6 +42,8 @@
     <EmbeddedResource Include="overlay\TickerOverlay.html" />
     <!-- Randomizer item/quest tracker board, served at /tracker. -->
     <EmbeddedResource Include="overlay\TrackerOverlay.html" />
+    <!-- What chat is doing to the game: countdowns + a feed, served at /gamefx. -->
+    <EmbeddedResource Include="overlay\GameFxOverlay.html" />
     <!-- How-to guide screenshots (regenerate with the capture-docs startup flag). -->
     <Resource Include="Docs\Screens\*.png" />
     <!-- Bundled bonus font, served at /font/saturn.ttf as "MR. Saturn". -->

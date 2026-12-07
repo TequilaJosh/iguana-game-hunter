@@ -769,6 +769,18 @@ namespace GameTracker.Views
             catch { /* clipboard can be momentarily locked */ }
         }
 
+        private void CopyGameFxUrl_Click(object sender, RoutedEventArgs e)
+        {
+            var url = OverlayUrl + "gamefx";
+            try
+            {
+                Clipboard.SetText(url);
+                OverlayStatus.Text = "Copied: " + url +
+                    " — add as its own OBS Browser source over your game; it only draws while an effect is running.";
+            }
+            catch { /* clipboard can be momentarily locked */ }
+        }
+
         private void CopyFrameUrl_Click(object sender, RoutedEventArgs e)
         {
             var url = OverlayUrl + "frame";

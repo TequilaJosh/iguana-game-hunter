@@ -78,6 +78,7 @@ namespace GameTracker.Services
         private static JToken? _frame;    // game frame border config (edited live in /frame?edit)
         private static object? _tracker;     // active randomizer board (wire form; null = none)
         private static JToken? _trackerCfg;  // tracker overlay config (edited live in /tracker?edit)
+        private static object? _gameFx;      // running game effects + their feed (wire form)
         private static object? _theme;    // active app theme colors + slug (styles the overlay)
         private const int ActivityMax = 25;
         private static string? _panelHtml; // PanelOverlay.html template (index injected per request)
@@ -126,6 +127,8 @@ namespace GameTracker.Services
                 LastError = null;
                 _ = AcceptLoop(_cts.Token);
                 StartArtWatchers();                 // live-reload theme art dropped into either folder
+                WatchGameEffects();                 // push the /gamefx overlay whenever the game state moves
+                PushGameEffects();
                 return true;
             }
             catch (Exception ex)
@@ -270,6 +273,12 @@ namespace GameTracker.Services
                 else if (method == "GET" && (route == "/game/script" || route == "/game/gamehunter.lua"))
                 {
                     await ServeEmbeddedText(stream, "gamehunter.lua", "text/plain", ct);
+                }
+                // What chat is doing to the game: countdowns for what's running, and a feed
+                // of who set off what.
+                else if (method == "GET" && (route == "/gamefx" || route == "/gamefx/"))
+                {
+                    await ServeEmbeddedHtml(stream, "GameFxOverlay.html", ct);
                 }
                 else if (method == "GET" && (route == "/tracker" || route == "/tracker/"))
                 {
@@ -780,6 +789,7 @@ namespace GameTracker.Services
                 activityLatest = new Dictionary<string, object>(_latestByKind),
                 ticker = _ticker, frame = _frame,
                 tracker = _tracker, trackerCfg = _trackerCfg,
+                gameFx = _gameFx,
             };
             await SendText(client, JsonConvert.SerializeObject(snapshot), ct);
 
@@ -1332,6 +1342,28 @@ namespace GameTracker.Services
                     }).ToArray(),
                 }).ToArray(),
             };
+        }
+
+        private static bool _watchingGameFx;
+
+        /// <summary>
+        /// Follow the BizHawk bridge so the /gamefx overlay keeps up on its own: the service
+        /// raises Changed when a command goes out, finishes, or is cancelled.
+        /// </summary>
+        private static void WatchGameEffects()
+        {
+            if (_watchingGameFx) return;
+            _watchingGameFx = true;
+            GameEffectService.Changed += () => PushGameEffects();
+        }
+
+        /// <summary>Push the running game effects and their feed to all clients.</summary>
+        public static void PushGameEffects()
+        {
+            if (!_running) return;
+            var wire = GameEffectService.OverlayState();
+            lock (Gate) _gameFx = wire;
+            Broadcast(new { type = "gameFx", gameFx = wire });
         }
 
         /// <summary>Push the active randomizer tracker board to all clients (on every tick).</summary>

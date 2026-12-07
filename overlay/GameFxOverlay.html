@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Game Effects Overlay</title>
+<style>
+  /* Transparent Browser source: nothing is drawn unless chat is doing something. */
+  :root { --accent: #7cc44a; --border: #4a7c3a; --label: #a8c488; --panel: rgba(10,20,16,0.86); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; background: transparent; overflow: hidden;
+               font-family: 'Segoe UI', 'Bebas Neue', Arial, sans-serif; color: #fff; }
+
+  #wrap { position: fixed; display: flex; flex-direction: column; gap: 8px;
+          width: 360px; transform-origin: top left; }
+  /* Which corner it hugs (?corner=tl|tr|bl|br) -- set as a class so the stack also
+     grows the right way: downward at the top, upward at the bottom. */
+  #wrap.tl { left: 16px; top: 16px; transform-origin: top left; }
+  #wrap.tr { right: 16px; top: 16px; transform-origin: top right; }
+  #wrap.bl { left: 16px; bottom: 16px; flex-direction: column-reverse; transform-origin: bottom left; }
+  #wrap.br { right: 16px; bottom: 16px; flex-direction: column-reverse; transform-origin: bottom right; }
+
+  #head { display: none; align-items: center; gap: 8px; padding: 6px 12px;
+          background: var(--panel); border: 2px solid var(--border); border-radius: 10px;
+          box-shadow: 0 5px 18px rgba(0,0,0,0.55); }
+  #head.on { display: flex; }
+  #head .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
+               box-shadow: 0 0 8px var(--accent); flex: none; }
+  #head .t { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+             color: var(--label); }
+  #head .g { font-size: 13px; font-weight: 700; margin-left: auto; max-width: 190px;
+             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  #live { display: flex; flex-direction: column; gap: 6px; }
+  .card { background: var(--panel); border: 2px solid var(--border); border-radius: 10px;
+          padding: 7px 11px 9px; box-shadow: 0 5px 18px rgba(0,0,0,0.55);
+          animation: pop 0.28s cubic-bezier(.2,1.5,.5,1); }
+  @keyframes pop { from { transform: scale(0.9) translateY(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .card .top { display: flex; align-items: baseline; gap: 8px; }
+  .card .nm { font-size: 17px; font-weight: 700; line-height: 1.15;
+              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .ct { margin-left: auto; font-size: 15px; font-weight: 700; color: var(--accent);
+              font-variant-numeric: tabular-nums; flex: none; }
+  .card .by { font-size: 12px; color: var(--label); margin-top: 1px;
+              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .bar { height: 5px; margin-top: 6px; border-radius: 3px;
+               background: rgba(124,196,74,0.22); overflow: hidden; }
+  .card .bar i { display: block; height: 100%; width: 100%; background: var(--accent);
+                 border-radius: 3px; }
+  .card.ending .ct, .card.ending .bar i { animation: flash 0.5s steps(2, end) infinite; }
+  @keyframes flash { 50% { opacity: 0.35; } }
+
+  #feed { display: flex; flex-direction: column; gap: 3px; }
+  #wrap.bl #feed, #wrap.br #feed { flex-direction: column-reverse; }
+  .fl { display: flex; align-items: baseline; gap: 6px; font-size: 13px; line-height: 1.3;
+        padding: 3px 10px; border-radius: 7px; background: rgba(10,20,16,0.7);
+        border-left: 3px solid var(--accent);
+        text-shadow: 0 1px 3px rgba(0,0,0,0.8); animation: slide 0.25s ease; }
+  @keyframes slide { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+  .fl .u { font-weight: 700; color: var(--accent); max-width: 130px;
+           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fl .a { color: var(--label); }
+  .fl .w { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="head"><span class="dot"></span><span class="t">Chat vs the game</span><span class="g" id="game"></span></div>
+    <div id="live"></div>
+    <div id="feed"></div>
+  </div>
+
+<script>
+"use strict";
+(function () {
+  // ---- what the streamer can change from the URL -------------------------
+  var q = new URLSearchParams(location.search);
+  function num(name, dflt, lo, hi) {
+    var v = parseFloat(q.get(name));
+    if (!isFinite(v)) return dflt;
+    return Math.min(hi, Math.max(lo, v));
+  }
+  var CORNER   = (q.get("corner") || "tl").toLowerCase();
+  if (["tl","tr","bl","br"].indexOf(CORNER) < 0) CORNER = "tl";
+  var SCALE    = num("scale", 1, 0.4, 3);
+  var WIDTH    = num("width", 360, 180, 900);
+  var FEED_MAX = num("feed", 4, 0, 8);          // 0 turns the feed off
+  var FEED_AGE = num("feedsecs", 25, 3, 300);   // how long a line lingers
+  var HEADER   = q.get("header") !== "0";
+
+  var wrap = document.getElementById("wrap");
+  var head = document.getElementById("head");
+  var gameEl = document.getElementById("game");
+  var liveEl = document.getElementById("live");
+  var feedEl = document.getElementById("feed");
+
+  wrap.className = CORNER;
+  wrap.style.width = WIDTH + "px";
+  if (SCALE !== 1) wrap.style.transform = "scale(" + SCALE + ")";
+
+  // ---- state -------------------------------------------------------------
+  // Countdowns are run here, from the moment a push arrived, so the bars stay
+  // smooth between pushes instead of jumping once per poll.
+  var show = false, running = [], feed = [], gotAt = 0;
+
+  function apply(fx) {
+    if (!fx) { show = false; running = []; feed = []; render(); return; }
+    show = !!fx.show && !!fx.connected;
+    running = fx.running || [];
+    feed = fx.feed || [];
+    gotAt = performance.now();
+    render();
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function secs(n) { return (n >= 10 ? Math.round(n) : (Math.round(n * 10) / 10).toFixed(1)) + "s"; }
+
+  // Cards are kept between renders so their pop-in doesn't replay every push.
+  var cards = {};
+
+  function render() {
+    if (!show) {
+      head.classList.remove("on");
+      liveEl.textContent = ""; feedEl.textContent = ""; cards = {};
+      return;
+    }
+    head.classList.toggle("on", HEADER);
+    gameEl.textContent = "";
+
+    var keep = {};
+    running.forEach(function (r, i) {
+      keep[r.id] = true;
+      var c = cards[r.id];
+      if (!c) {
+        c = document.createElement("div");
+        c.className = "card";
+        c.innerHTML =
+          '<div class="top"><span class="nm"></span><span class="ct"></span></div>' +
+          '<div class="by"></div><div class="bar"><i></i></div>';
+        c.querySelector(".nm").textContent = r.label || r.effect || "effect";
+        c.querySelector(".by").textContent = r.user ? "by " + r.user : "";
+        if (!r.user) c.querySelector(".by").style.display = "none";
+        cards[r.id] = c;
+      }
+      c._left = r.left; c._total = r.total > 0 ? r.total : r.left;
+      if (c.parentNode !== liveEl) liveEl.appendChild(c);
+      // Keep the stack in the order the app sent (soonest to end first).
+      if (liveEl.children[i] !== c) liveEl.insertBefore(c, liveEl.children[i] || null);
+    });
+    Object.keys(cards).forEach(function (id) {
+      if (keep[id]) return;
+      var c = cards[id];
+      if (c.parentNode) c.parentNode.removeChild(c);
+      delete cards[id];
+    });
+
+    renderFeed();
+    tick();
+  }
+
+  function renderFeed() {
+    if (FEED_MAX === 0) { feedEl.textContent = ""; return; }
+    var age = (performance.now() - gotAt) / 1000;
+    var lines = feed.filter(function (f) { return (f.ago + age) < FEED_AGE; }).slice(0, FEED_MAX);
+    var html = lines.map(function (f) {
+      var what = esc(f.label || f.effect || "an effect");
+      return '<div class="fl"><span class="u">' + esc(f.user || "someone") + '</span>' +
+             '<span class="a">&rarr;</span><span class="w">' + what + '</span></div>';
+    }).join("");
+    if (feedEl._html !== html) { feedEl.innerHTML = html; feedEl._html = html; }
+  }
+
+  function tick() {
+    var age = (performance.now() - gotAt) / 1000;
+    for (var id in cards) {
+      var c = cards[id];
+      var left = Math.max(0, (c._left || 0) - age);
+      var total = c._total > 0 ? c._total : 1;
+      c.querySelector(".ct").textContent = secs(left);
+      c.querySelector(".bar i").style.width = Math.max(0, Math.min(100, (left / total) * 100)) + "%";
+      c.classList.toggle("ending", left > 0 && left <= 3);
+    }
+    renderFeed();
+  }
+  setInterval(function () { if (show) tick(); }, 100);
+
+  // ---- the app's push ----------------------------------------------------
+  var ws = null, retryMs = 1000;
+
+  function wsUrl() {
+    var p = location.protocol;
+    if (p === "http:" || p === "https:") {
+      return (p === "https:" ? "wss:" : "ws:") + "//" + location.host + "/ws";
+    }
+    return "ws://127.0.0.1:3620/ws";   // saved to disk and opened as a file
+  }
+
+  function connect() {
+    try { ws = new WebSocket(wsUrl()); } catch (e) { schedule(); return; }
+    ws.onopen = function () { retryMs = 1000; };
+    ws.onmessage = function (ev) {
+      var d;
+      try { d = JSON.parse(ev.data); } catch (e) { return; }
+      if (d.type === "snapshot" || d.type === "gameFx") apply(d.gameFx);
+    };
+    ws.onclose = function () { apply(null); schedule(); };
+    ws.onerror = function () { try { ws.close(); } catch (e) {} };
+  }
+  function schedule() {
+    setTimeout(connect, retryMs);
+    retryMs = Math.min(10000, retryMs * 2);
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

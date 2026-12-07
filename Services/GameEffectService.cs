@@ -27,7 +27,19 @@ namespace GameTracker.Services
         public string Label = string.Empty;
         public string User = string.Empty;
         public DateTime EndsUtc;
+        public double Seconds;                          // how long it was given, for the countdown bar
         public double Remaining => Math.Max(0, (EndsUtc - DateTime.UtcNow).TotalSeconds);
+    }
+
+    /// <summary>One line of "what chat just did to the game", for the overlay's feed.</summary>
+    public sealed class GameEffectFired
+    {
+        public int Id;
+        public string Effect = string.Empty;
+        public string Label = string.Empty;
+        public string User = string.Empty;
+        public double Seconds;                          // 0 = it was an instant one
+        public DateTime AtUtc = DateTime.UtcNow;
     }
 
     /// <summary>
@@ -98,6 +110,10 @@ namespace GameTracker.Services
         public static int QueuedCount { get { lock (Gate) return Pending.Count; } }
 
         private static readonly List<int> Cancels = new();
+
+        /// <summary>The last few effects that actually reached the emulator, newest last.</summary>
+        private static readonly List<GameEffectFired> Fired = new();
+        private const int FeedKeep = 8;
         private static readonly Dictionary<string, DateTime> LastFired =
             new(StringComparer.OrdinalIgnoreCase);
 
@@ -356,6 +372,51 @@ namespace GameTracker.Services
             return cmd;
         }
 
+        /// <summary>
+        /// What the overlay needs to draw: whether to draw at all, what the emulator is playing,
+        /// what is running (with its countdown) and the last few things chat did. Seconds are
+        /// sent as numbers and counted down in the page, so the overlay stays smooth between
+        /// pushes instead of ticking once a poll.
+        /// </summary>
+        public static object OverlayState()
+        {
+            var st = Settings;
+            List<GameEffectActive> running;
+            List<GameEffectFired> feed;
+            lock (Gate)
+            {
+                running = Active.OrderBy(a => a.EndsUtc).ToList();
+                feed = Fired.AsEnumerable().Reverse().ToList();   // newest first, the way it reads
+            }
+
+            var now = DateTime.UtcNow;
+            return new
+            {
+                show = st.Enabled && st.ShowOnOverlay,
+                connected = IsConnected,
+                game = GameName,
+                system = System,
+                running = running.Select(a => new
+                {
+                    id = a.Id,
+                    effect = a.Effect,
+                    label = a.Label,
+                    user = a.User,
+                    left = Math.Round(a.Remaining, 2),
+                    total = Math.Round(a.Seconds, 2),
+                }).ToArray(),
+                feed = feed.Select(f => new
+                {
+                    id = f.Id,
+                    effect = f.Effect,
+                    label = f.Label,
+                    user = f.User,
+                    seconds = Math.Round(f.Seconds, 2),
+                    ago = Math.Round((now - f.AtUtc).TotalSeconds, 1),
+                }).ToArray(),
+            };
+        }
+
         /// <summary>Panic: drop everything queued and tell the emulator to end what's running.</summary>
         public static void Clear()
         {
@@ -365,6 +426,7 @@ namespace GameTracker.Services
                 Active.Clear();
                 Cancels.Clear();          // "stop everything" covers them
                 LastFired.Clear();        // after a panic, nothing is "too recent"
+                Fired.Clear();
                 _clearRequested = true;
             }
             Changed?.Invoke();
@@ -454,8 +516,22 @@ namespace GameTracker.Services
                         Effect = c.Effect,
                         Label = c.Label.Length > 0 ? c.Label : c.Effect,
                         User = c.User,
+                        Seconds = c.Seconds,
                         EndsUtc = DateTime.UtcNow.AddSeconds(c.Seconds),
                     });
+
+                // The feed is "what reached the game", so it is written here rather than when
+                // the redeem was bought -- a command sitting in the queue hasn't happened yet.
+                foreach (var c in send)
+                    Fired.Add(new GameEffectFired
+                    {
+                        Id = c.Id,
+                        Effect = c.Effect,
+                        Label = c.Label.Length > 0 ? c.Label : c.Effect,
+                        User = c.User,
+                        Seconds = c.Seconds,
+                    });
+                if (Fired.Count > FeedKeep) Fired.RemoveRange(0, Fired.Count - FeedKeep);
             }
 
             if (clear) reply.Append("clear=1\n");

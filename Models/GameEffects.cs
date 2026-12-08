@@ -36,7 +36,8 @@ namespace GameTracker.Models
             !Destructive &&
             (Kind is GameEffectKind.Input or GameEffectKind.Speed or GameEffectKind.Audio
                      or GameEffectKind.Window
-             || (Kind == GameEffectKind.Screen && Id is "blackout" or "fog" or "censor"));
+             || (Kind == GameEffectKind.Screen && Id is "blackout" or "fog" or "censor" or "darkness" or "flip_screen"
+                                                or "mirror_screen" or "gameboy"));
     }
 
     /// <summary>The streamer's settings for one catalog effect.</summary>
@@ -203,6 +204,15 @@ namespace GameTracker.Models
             new() { Id = "no_inputs", Label = "Drop the controller", Kind = GameEffectKind.Input,
                     Group = "input", Seconds = 5,
                     Blurb = "Nothing they press reaches the game. Short, on purpose." },
+            new() { Id = "swap_buttons", Label = "Swap the buttons", Kind = GameEffectKind.Input,
+                    Group = "buttons", Seconds = 15,
+                    Blurb = "A does B's job and B does A's (X and Y swap too). Stacks with Invert controls." },
+            new() { Id = "mash_button", Label = "Button mash", Kind = GameEffectKind.Input,
+                    Group = "hold", Seconds = 10, ArgsHint = "btn=A",
+                    Blurb = "Chat presses the button over and over for them. Jump. Jump. Jump." },
+            new() { Id = "cant_stop", Label = "Can't stop running", Kind = GameEffectKind.Input,
+                    Group = "dpad", Seconds = 8, ArgsHint = "dir=Right",
+                    Blurb = "One direction is held down and the way back is gone. Add run=B to hold run too." },
 
             // ---- speed ----
             new() { Id = "slow_mo", Label = "Slow motion", Kind = GameEffectKind.Speed,
@@ -231,6 +241,18 @@ namespace GameTracker.Models
             new() { Id = "message", Label = "Banner message", Kind = GameEffectKind.Screen,
                     Group = "", Seconds = 0, ArgsHint = "text=hello",
                     Blurb = "A line of text across the top of the emulator." },
+            new() { Id = "darkness", Label = "Lights out", Kind = GameEffectKind.Screen,
+                    Group = "screen", Seconds = 15, ArgsHint = "size=30",
+                    Blurb = "Dark everywhere except a small circle in the middle of the screen." },
+            new() { Id = "flip_screen", Label = "Upside-down screen", Kind = GameEffectKind.Screen,
+                    Group = "flip", Seconds = 15,
+                    Blurb = "The picture turns upside down. The controls don't." },
+            new() { Id = "mirror_screen", Label = "Mirror the screen", Kind = GameEffectKind.Screen,
+                    Group = "flip", Seconds = 15,
+                    Blurb = "The picture flips left to right. The controls stay put, unless you add Mirror left/right." },
+            new() { Id = "gameboy", Label = "Game Boy mode", Kind = GameEffectKind.Screen,
+                    Group = "tint", Seconds = 20,
+                    Blurb = "A pea-green wash over everything, like it's 1989." },
 
             // ---- audio / window ----
             new() { Id = "mute_game", Label = "Mute the game", Kind = GameEffectKind.Audio,

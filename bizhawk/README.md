@@ -87,7 +87,7 @@ decide whether chat gets it. **Chat** needs the master switch ticked.
 
 ## 3. The effects
 
-Twenty-four of them. Each row in the editor has its own **tick** (on/off), **duration**, **cooldown** (blank =
+Thirty-one of them. Each row in the editor has its own **tick** (on/off), **duration**, **cooldown** (blank =
 use the global one) and **options**. Options are `k=v` pairs separated by commas; the grey
 text in the box is the default, and leaving it alone means the effect keeps following the
 app if that default ever moves.
@@ -103,6 +103,9 @@ app if that default ever moves.
 | Drunk mode | 15s | | Random extra presses land on top of whatever they're doing. |
 | Input lag | 20s | `frames=6` | Every press arrives a few frames late. |
 | Drop the controller | 5s | | Nothing gets through. Short on purpose. |
+| Swap the buttons | 15s | | A does B's job and B does A's (X and Y swap too). Stacks with Invert controls. |
+| Button mash | 10s | `btn=A` | Pressed over and over for them: jump, jump, jump. `every=20` frames, `hold=6` of them down. |
+| Can't stop running | 8s | `dir=Right` | That direction is held and the way back is gone. Add `run=B` to hold run too. |
 
 Button names are BizHawk's own, spelled the way BizHawk spells them in its controller
 config: `A B X Y L R Start Select Up Down Left Right`, and the likes of `Z`, `C-Up` on an
@@ -128,9 +131,23 @@ which would stop the script along with the game.*
 | Censor bars | 15s | | Black bars across the picture. |
 | Slap an image on screen | 8s | `path=C:\pics\lizard.png` | Drops a picture over the game. |
 | Banner message | instant | `text=hello` | A line of text across the top of the emulator. |
+| Lights out | 15s | `size=30` | Dark everywhere except a circle in the middle (size = % of the screen). |
+| Game Boy mode | 20s | | A pea-green wash over everything. |
+| Upside-down screen | 15s | | The picture turns upside down. The controls don't. |
+| Mirror the screen | 15s | | The picture flips left to right. Stack it with *Mirror left/right* to be kind. |
 
 The emulator draws these itself, so they land inside your **game capture** — not on the
 overlay. They're in your recording too.
+
+The two flips work by taking a screenshot every frame (about a millisecond) and drawing it
+back the other way round, underneath anything else chat has put on screen. BizHawk would
+say "screenshot saved" sixty times a second, so its on-screen messages are switched off
+while a flip runs and come back on a few seconds after. If BizHawk is closed mid-flip, the
+script puts them back the next time it starts. Upside-down and mirror can't run together.
+
+These, and the controller effects above, cover what Crowd Control offers across most games
+that doesn't depend on one game's memory. Inverting the colours is the one it has that
+BizHawk's Lua can't do.
 
 | Effect | Default | What it does |
 |---|---|---|

@@ -409,6 +409,85 @@ effects.input_lag = {
   end,
 }
 
+-- The face buttons trade places with their partner: A with B, X with Y.
+local BUTTON_PAIRS = { { "A", "B" }, { "X", "Y" } }
+
+effects.swap_buttons = {
+  start = function(st)
+    local pad = read_pad(st)
+    local any = false
+    for _, pair in ipairs(BUTTON_PAIRS) do
+      if pad[pair[1]] ~= nil and pad[pair[2]] ~= nil then any = true end
+    end
+    if not any then error("this controller has no A and B to swap") end
+  end,
+  frame = function(st)
+    local pad = read_pad(st)
+    local out = {}
+    for _, pair in ipairs(BUTTON_PAIRS) do
+      local a, b = pair[1], pair[2]
+      if pad[a] ~= nil and pad[b] ~= nil then
+        out[a] = pad[b] == true
+        out[b] = pad[a] == true
+      end
+    end
+    write_pad(st, out)
+  end,
+}
+
+-- Pressed, let go, pressed again: a held button only jumps once, so it has to be
+-- released between presses for the game to see each one.
+effects.mash_button = {
+  start = function(st)
+    st.button = resolve_button(read_pad(st), st.args.btn or "A")
+    if not st.button then error("no button called " .. tostring(st.args.btn)) end
+    st.every = math.max(4, math.floor(arg_num(st.args, "every", 20)))
+    st.hold = math.max(1, math.min(st.every - 2, math.floor(arg_num(st.args, "hold", 6))))
+  end,
+  frame = function(st)
+    local t = (now() - st.started) % st.every
+    write_pad(st, { [st.button] = t < st.hold })
+  end,
+}
+
+-- The d-pad directions under the names the different cores use.
+local DIRECTIONS = {
+  up = { "Up", "DPad U", "D-Pad Up" },
+  down = { "Down", "DPad D", "D-Pad Down" },
+  left = { "Left", "DPad L", "D-Pad Left" },
+  right = { "Right", "DPad R", "D-Pad Right" },
+}
+local OPPOSITE = { up = "down", down = "up", left = "right", right = "left" }
+
+local function find_direction(pad, which)
+  for _, name in ipairs(DIRECTIONS[which or ""] or {}) do
+    if pad[name] ~= nil then return name end
+  end
+  return nil
+end
+
+-- One direction held down the whole time, and the way back taken away so the
+-- game never sees both at once. "run=B" holds the run button as well.
+effects.cant_stop = {
+  start = function(st)
+    local pad = read_pad(st)
+    local which = string.lower(st.args.dir or "right")
+    st.go = find_direction(pad, which)
+    if not st.go then error("no direction called " .. tostring(st.args.dir)) end
+    st.back = find_direction(pad, OPPOSITE[which])
+    if st.args.run and st.args.run ~= "" then
+      st.run = resolve_button(pad, st.args.run)
+      if not st.run then error("no button called " .. tostring(st.args.run)) end
+    end
+  end,
+  frame = function(st)
+    local out = { [st.go] = true }
+    if st.back then out[st.back] = false end
+    if st.run then out[st.run] = true end
+    write_pad(st, out)
+  end,
+}
+
 local function draw_banner()
   if not banner then return end
   drew_last_frame = true
@@ -430,6 +509,18 @@ end
 local function copy_ids()
   local out = {}
   for _, id in ipairs(active_order) do table.insert(out, id) end
+  return out
+end
+
+-- The order to run them in this frame: oldest first, except that anything that
+-- repaints the whole picture (a flip) goes before everything else that draws.
+local function run_order()
+  local out, rest = {}, {}
+  for _, id in ipairs(active_order) do
+    local st = active[id]
+    if st and st.def.first then table.insert(out, id) else table.insert(rest, id) end
+  end
+  for _, id in ipairs(rest) do table.insert(out, id) end
   return out
 end
 
@@ -512,7 +603,7 @@ local function run_frame()
     pcall(gui.clearGraphics, "client")
     drew_last_frame = false
   end
-  for _, id in ipairs(copy_ids()) do
+  for _, id in ipairs(run_order()) do
     local st = active[id]
     if st then
       -- Game Hunter keeps the real clock and says when to stop. Counting frames only takes
@@ -650,6 +741,162 @@ effects.big_image = {
     end)
   end,
 }
+
+-- How big the game's own picture is, in the emucore surface's pixels.
+local function buffer_size()
+  local w, h = 256, 224
+  pcall(function()
+    local bw, bh = client.bufferwidth(), client.bufferheight()
+    if type(bw) == "number" and bw > 0 then w = bw end
+    if type(bh) == "number" and bh > 0 then h = bh end
+  end)
+  return w, h
+end
+
+-- A dark ring between two radii, drawn as slices so every piece is a simple
+-- four-cornered shape (a shape with a hole in it doesn't fill reliably).
+-- "overlap" stretches each slice a little into the next, so no hairline of the
+-- game shows through where two meet (only for nearly solid colours, where the
+-- doubled-up strip can't be seen: solid black).
+local function dark_ring(cx, cy, inner, outer, color, overlap)
+  local n = 32
+  local extra = overlap and 0.4 or 0
+  for i = 0, n - 1 do
+    local a1, a2 = i / n * 2 * math.pi, (i + 1 + extra) / n * 2 * math.pi
+    local c1, s1, c2, s2 = math.cos(a1), math.sin(a1), math.cos(a2), math.sin(a2)
+    gui.drawPolygon({
+      { math.floor(cx + inner * c1), math.floor(cy + inner * s1) },
+      { math.floor(cx + outer * c1), math.floor(cy + outer * s1) },
+      { math.floor(cx + outer * c2), math.floor(cy + outer * s2) },
+      { math.floor(cx + inner * c2), math.floor(cy + inner * s2) },
+    }, 0, 0, 0x00000000, color)    -- no outline: neighbours would darken each other's edges
+  end
+end
+
+-- Dark everywhere but a circle in the middle of the screen, fading in at the edge.
+local DARK_STEPS = { { 1.00, 1.08, 0x40000000 }, { 1.08, 1.16, 0x80000000 },
+                     { 1.16, 1.24, 0xC0000000 } }
+
+effects.darkness = {
+  frame = function(st)
+    local w, h = buffer_size()
+    local r = math.min(w, h) * math.max(5, math.min(80, arg_num(st.args, "size", 30))) / 100
+    on_game_surface(function()
+      for _, step in ipairs(DARK_STEPS) do
+        dark_ring(w / 2, h / 2, r * step[1], r * step[2], step[3])
+      end
+      dark_ring(w / 2, h / 2, r * 1.24, w + h, 0xFF000000, true)
+    end)
+  end,
+}
+
+-- A pea-green wash over the picture.
+effects.gameboy = {
+  frame = function(_)
+    on_game_surface(function()
+      gui.drawBox(-10, -10, SCREEN_W, SCREEN_H, 0x808BAC0F, 0x808BAC0F)
+    end)
+  end,
+}
+
+-- Flipping the picture. Lua can't touch the picture directly, but it can take a
+-- screenshot (about a millisecond) and draw it back over the game the other way
+-- round. These run before anything else that draws, so a blackout or the fog
+-- still lands on top of a flipped screen rather than under it.
+--
+-- BizHawk puts "screenshot saved" on screen for every one of those, so its
+-- on-screen messages are switched off while a flip runs. A note on disk says
+-- what they were, so they come back even if BizHawk closes mid-flip.
+local TEMP_DIR = os.getenv("TEMP") or os.getenv("TMP") or "."
+local GRAB_FILE = TEMP_DIR .. "/gamehunter-frame.png"
+local MESSAGES_NOTE = TEMP_DIR .. "/gamehunter-messages.txt"
+local grabbers = 0
+local messages_were = true
+local messages_back_at = nil
+
+local function messages_off()
+  grabbers = grabbers + 1
+  if grabbers > 1 then return end
+  if messages_back_at then
+    messages_back_at = nil         -- still off from the last flip: nothing to save
+    return
+  end
+  messages_were = true
+  pcall(function() messages_were = client.getconfig().DisplayMessages ~= false end)
+  pcall(function()
+    local f = io.open(MESSAGES_NOTE, "w")
+    f:write(messages_were and "on" or "off")
+    f:close()
+  end)
+  pcall(client.displaymessages, false)
+end
+
+-- Not straight away: the "saved" messages from the last couple of seconds are
+-- still queued, and would all pop up the moment messages came back on.
+local function messages_on_soon()
+  grabbers = math.max(0, grabbers - 1)
+  if grabbers == 0 then messages_back_at = now() + math.floor(fps() * 3) end
+end
+
+local function messages_on_now()
+  messages_back_at = nil
+  pcall(client.displaymessages, messages_were)
+  pcall(os.remove, MESSAGES_NOTE)
+end
+
+local function restore_messages_if_due()
+  if messages_back_at and (now() >= messages_back_at or now() < messages_back_at - fps() * 10) then
+    messages_on_now()
+  end
+end
+
+-- Left over from a BizHawk that closed mid-flip.
+pcall(function()
+  local f = io.open(MESSAGES_NOTE, "r")
+  if not f then return end
+  local was = f:read("*a")
+  f:close()
+  messages_were = not string.find(was or "", "off", 1, true)
+  messages_on_now()
+end)
+
+local function flip_effect(mirror, upside_down)
+  return {
+    first = true,
+    start = function(st)
+      st.cfg = nil
+      pcall(function() st.cfg = client.getconfig() end)
+      messages_off()
+      st.grabbing = true
+    end,
+    frame = function(st)
+      local w, h = buffer_size()
+      -- With "capture OSD" ticked the screenshot would include our own flipped
+      -- picture, and flip it straight back.
+      local osd = false
+      pcall(function() osd = st.cfg.ScreenshotCaptureOsd == true end)
+      if osd then pcall(client.setscreenshotosd, false) end
+      local ok = pcall(client.screenshot, GRAB_FILE)
+      if osd then pcall(client.setscreenshotosd, true) end
+      if not ok then error("BizHawk wouldn't take a screenshot") end
+      pcall(gui.clearImageCache)     -- same file name every frame: don't draw a stale one
+      on_game_surface(function()
+        gui.drawImageRegion(GRAB_FILE, 0, 0, w, h,
+          mirror and w or 0, upside_down and h or 0,
+          mirror and -w or w, upside_down and -h or h)
+      end)
+    end,
+    stop = function(st)
+      if st.grabbing then
+        st.grabbing = false
+        messages_on_soon()
+      end
+    end,
+  }
+end
+
+effects.flip_screen = flip_effect(false, true)
+effects.mirror_screen = flip_effect(true, false)
 
 -- ---------------------------------------------------------------------------
 --  Savestates
@@ -1081,12 +1328,14 @@ event.onexit(function()
   pcall(function() client.speedmode(100) end)
   pcall(function() client.SetSoundOn(true) end)
   pcall(function() gui.clearGraphics() end)
+  if messages_back_at then messages_on_now() end
   for _, snap in ipairs(rewind_ring) do drop_state(snap.id) end
   drop_state(checkpoint)
 end)
 
 while true do
   run_frame()
+  restore_messages_if_due()
   keep_rewind_history()
 
   local due = now() >= next_poll

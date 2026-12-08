@@ -421,7 +421,7 @@ namespace GameTracker.Views
             Step(5, "Order doesn't matter. Start Game Hunter first or BizHawk first; the script keeps trying quietly and drops to a slow poll (about every three seconds) while nothing answers, so it costs the emulator nothing to sit there waiting.");
             Step(6, "Starting BizHawk your own way (a shortcut, a launcher)? BizHawk keeps its web connection switched off unless EmuHawk is started with a --url_post flag, and without it the script can't reach Game Hunter at all. Click \"Save script…\" (it also copies the flag), then put this on the end of your EmuHawk shortcut's Target: --url_post=http://127.0.0.1:3620/game/poll --lua=\"C:\\path\\to\\gamehunter.lua\" (3620 is the default overlay port — use yours).");
             Step(7, "If you change the overlay port (Settings → Overlay) and start BizHawk your own way, save the script again and fix the port in your shortcut. The \"▶ Start BizHawk\" button always uses the right one.");
-            Step(8, "Test before you go live: the ▶ button beside any effect in the editor fires it for real, cooldown and all ignored. Watch what it does to your game, then decide whether chat gets it.");
+            Step(8, "Test before you go live: the ▶ button beside any effect in the editor fires it for real — even with the master switch still off and the effect unticked, cooldowns ignored — so you can try everything before chat can touch anything. Watch what it does to your game, then decide whether chat gets it. Chat itself needs the master switch ticked.");
 
             Section("Chat plays the game — the effects, one by one");
             Body("Twenty-four built-in effects. Each row in the editor has its own tick (on/off), duration in seconds, " +

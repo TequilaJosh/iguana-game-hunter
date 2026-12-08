@@ -78,8 +78,10 @@ add it yourself:
    The port has to match the app, or every poll pays for a failed connection first and
    the game stutters. (The ▶ Start BizHawk button always uses the right one.)
 
-Test before you go live: the **▶** button beside any effect fires it for real, cooldowns
-ignored. Watch what it does to your game, then decide whether chat gets it.
+Test before you go live: the **▶** button beside any effect fires it for real — even with
+the master switch still off and the effect itself unticked, cooldowns ignored — so you can
+try everything before chat can touch anything. Watch what it does to your game, then
+decide whether chat gets it. **Chat** needs the master switch ticked.
 
 ---
 

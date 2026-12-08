@@ -342,9 +342,10 @@ namespace GameTracker.Views
 
         private void Fire(string id, string label)
         {
-            var result = GameEffectService.Fire(id, "you", null, null, ignoreCooldown: true);
+            var result = GameEffectService.Fire(id, "you", null, null, test: true);
             FooterHint.Text = result == GameEffectService.FireResult.Fired
-                ? $"Sent {label} to the game."
+                ? $"Sent {label} to the game." +
+                  (_working.Enabled ? "" : " (Testing only — chat can't set anything off until you tick \"Let chat touch the game\".)")
                 : GameEffectService.Explain(result, label, GameEffectService.CooldownLeft(id));
         }
 

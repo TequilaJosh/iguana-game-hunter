@@ -234,11 +234,15 @@ namespace GameTracker.Services
         /// are allowed — and only then queues it. The caller gets back why, so a redeem can
         /// refund or explain rather than failing silently.
         /// </summary>
+        /// <param name="test">The editor's ▶ button: the streamer trying something before chat
+        /// can. It works with the master switch off and on effects switched off — that's the
+        /// whole point of testing first — and ignores cooldowns. Nothing else is relaxed.</param>
         public static FireResult Fire(string effectId, string? user, double? secondsOverride = null,
-                                      string? extraArgs = null, bool ignoreCooldown = false)
+                                      string? extraArgs = null, bool ignoreCooldown = false, bool test = false)
         {
+            if (test) ignoreCooldown = true;
             var set = Settings;
-            if (!set.Enabled) return FireResult.Disabled;
+            if (!set.Enabled && !test) return FireResult.Disabled;
             if (!IsConnected) return FireResult.NotConnected;
 
             var def = GameEffectCatalog.Find(effectId);
@@ -248,13 +252,13 @@ namespace GameTracker.Services
                 // Not a built-in: it may be a memory poke from this game's own profile.
                 poke = FindPoke(effectId);
                 if (poke == null) return FireResult.UnknownEffect;
-                if (!poke.Enabled) return FireResult.EffectOff;
+                if (!poke.Enabled && !test) return FireResult.EffectOff;
             }
             if (!HasGame) return FireResult.NoGame;
 
             var opt = set.Options.FirstOrDefault(o =>
                 string.Equals(o.Id, effectId, StringComparison.OrdinalIgnoreCase));
-            if (def != null && opt is { Enabled: false }) return FireResult.EffectOff;
+            if (def != null && opt is { Enabled: false } && !test) return FireResult.EffectOff;
             if (def is { Destructive: true } && !set.AllowDestructive) return FireResult.NeedsDestructive;
 
             // The streamer's own hotkey isn't chat: it doesn't queue behind a cooldown that

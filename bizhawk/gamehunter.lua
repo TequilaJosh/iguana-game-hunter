@@ -158,6 +158,16 @@ local function dict_pairs(d)
   end
 end
 
+-- A copy as a plain Lua table. Looking a key up in a .NET Dictionary from Lua costs
+-- about 3 ms a time, but walking through one is nearly free -- so the whole config is
+-- copied once (a few ms) and everything after that is plain Lua.
+local function to_table(d)
+  if type(d) == "table" then return d end
+  local t = {}
+  for k, v in dict_pairs(d) do t[k] = v end
+  return t
+end
+
 -- "Left, J1 POV1L, Shift+X" -> { {"Left"}, {"J1 POV1L"}, {"Shift", "X"} }
 local function parse_binding(text)
   local list = {}
@@ -187,15 +197,15 @@ local function load_bindings()
     if #wanted == 0 then return nil end
 
     local best, best_hits, best_size = nil, 0, math.huge
-    for _, map in dict_pairs(all) do
+    for _, section in dict_pairs(all) do
+      local map = to_table(section)
       local hits = 0
       for _, name in ipairs(wanted) do
-        local okv, v = pcall(function() return map[name] end)
-        if okv and v ~= nil then hits = hits + 1 end
+        if map[name] ~= nil then hits = hits + 1 end
       end
       if hits > 0 and hits >= best_hits then
         local size = 0
-        for _ in dict_pairs(map) do size = size + 1 end
+        for _ in pairs(map) do size = size + 1 end
         if hits > best_hits or size < best_size then best, best_hits, best_size = map, hits, size end
       end
     end
@@ -204,8 +214,7 @@ local function load_bindings()
 
     local out = {}
     for _, name in ipairs(wanted) do
-      local okv, v = pcall(function() return best[name] end)
-      if okv and v ~= nil then out[name] = parse_binding(v) end
+      if best[name] ~= nil then out[name] = parse_binding(best[name]) end
     end
     return out
   end)
@@ -213,11 +222,12 @@ local function load_bindings()
   return nil
 end
 
--- Read again when the game changes, and every few seconds in case they rebind.
+-- Read again when the game changes, and every ten seconds or so in case they rebind
+-- (a few milliseconds each time, so it never shows).
 local function current_bindings()
   local key = "?"
   pcall(function() key = tostring(emu.getsystemid()) .. "/" .. tostring(gameinfo.getromhash()) end)
-  if bindings_for ~= key or bindings_at == nil or math.abs(now() - bindings_at) > 300 then
+  if bindings_for ~= key or bindings_at == nil or math.abs(now() - bindings_at) > 600 then
     bindings = load_bindings()
     bindings_for = key
     bindings_at = now()

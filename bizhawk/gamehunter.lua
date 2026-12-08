@@ -45,6 +45,7 @@ local active_order = {}    -- ids, oldest first (stable reporting order)
 local finished = {}        -- ids finished since the last poll
 local failed = {}          -- "id:reason" since the last poll
 local connected = false
+local drew_last_frame = false  -- did anything of ours go on screen last frame?
 local next_poll = 0
 local last_poll_clock = 0
 local rewind_seconds = 0     -- 0 = the app hasn't asked us to keep rewind snapshots
@@ -130,10 +131,130 @@ local DPAD_PAIRS = {
   { "D-Pad Up", "D-Pad Down" }, { "D-Pad Left", "D-Pad Right" },
 }
 
+-- ---------------------------------------------------------------------------
+--  What the player is really pressing
+--
+--  joypad.get() can't be trusted for this. It reports what the game received,
+--  and that includes our own joypad.set() from the frame before: swap left and
+--  right through it and the next frame swaps them straight back, so the player
+--  goes nowhere. (joypad.getimmediate() does the same.) So the player's own keys
+--  are read with input.get() and matched against BizHawk's own controller
+--  bindings (Config > Controllers) -- the same thing BizHawk does itself.
+-- ---------------------------------------------------------------------------
+
+local bindings = nil        -- "P1 Left" -> { {"Left"}, {"J1 POV1L"}, {"Shift", "X"} ... }
+local bindings_for = nil    -- the system/game they were read for
+local bindings_at = nil     -- the frame they were read on
+
+-- A Lua table in the tests, a .NET Dictionary inside BizHawk.
+local function dict_pairs(d)
+  if type(d) == "table" then return pairs(d) end
+  local e = d:GetEnumerator()
+  return function()
+    if e:MoveNext() then
+      local kv = e.Current
+      return kv.Key, kv.Value
+    end
+  end
+end
+
+-- "Left, J1 POV1L, Shift+X" -> { {"Left"}, {"J1 POV1L"}, {"Shift", "X"} }
+local function parse_binding(text)
+  local list = {}
+  for part in string.gmatch(tostring(text or ""), "[^,]+") do
+    local combo = {}
+    for key in string.gmatch(part, "[^+]+") do
+      key = string.match(key, "^%s*(.-)%s*$")
+      if key and #key > 0 then table.insert(combo, key) end
+    end
+    if #combo > 0 then table.insert(list, combo) end
+  end
+  return list
+end
+
+-- The bindings for the controller this core uses: the set in the config that binds
+-- the most of its buttons, and the smallest of those if several do (an NES pad's
+-- buttons are all in the SNES set too, but the NES set is the smaller one). The
+-- console's own switches -- Power, Reset -- have no binding, so don't count.
+local function load_bindings()
+  local ok, found = pcall(function()
+    local all = client.getconfig().AllTrollers
+    local _, every = pcall(joypad.getimmediate)    -- every button, "P1 " and all
+    local wanted = {}
+    for name, v in pairs(every or {}) do
+      if type(v) == "boolean" then table.insert(wanted, name) end
+    end
+    if #wanted == 0 then return nil end
+
+    local best, best_hits, best_size = nil, 0, math.huge
+    for _, map in dict_pairs(all) do
+      local hits = 0
+      for _, name in ipairs(wanted) do
+        local okv, v = pcall(function() return map[name] end)
+        if okv and v ~= nil then hits = hits + 1 end
+      end
+      if hits > 0 and hits >= best_hits then
+        local size = 0
+        for _ in dict_pairs(map) do size = size + 1 end
+        if hits > best_hits or size < best_size then best, best_hits, best_size = map, hits, size end
+      end
+    end
+    -- Not even the d-pad: this isn't the right set, so don't guess.
+    if not best or best_hits < 4 then return nil end
+
+    local out = {}
+    for _, name in ipairs(wanted) do
+      local okv, v = pcall(function() return best[name] end)
+      if okv and v ~= nil then out[name] = parse_binding(v) end
+    end
+    return out
+  end)
+  if ok then return found end
+  return nil
+end
+
+-- Read again when the game changes, and every few seconds in case they rebind.
+local function current_bindings()
+  local key = "?"
+  pcall(function() key = tostring(emu.getsystemid()) .. "/" .. tostring(gameinfo.getromhash()) end)
+  if bindings_for ~= key or bindings_at == nil or math.abs(now() - bindings_at) > 300 then
+    bindings = load_bindings()
+    bindings_for = key
+    bindings_at = now()
+  end
+  return bindings
+end
+
+local function combo_held(combo, keys)
+  for _, k in ipairs(combo) do
+    if not keys[k] then return false end
+  end
+  return true
+end
+
 local function read_pad(st)
-  local ok, pad = pcall(joypad.get, pad_of(st))
+  local p = pad_of(st)
+  local ok, pad = pcall(joypad.get, p)
   if not ok or type(pad) ~= "table" then return {} end
-  return pad
+
+  local map = current_bindings()
+  local okk, keys = pcall(input.get)
+  if not map or not okk or type(keys) ~= "table" then return pad end   -- the best we can do
+
+  local real = {}
+  for name, v in pairs(pad) do
+    local bound = (type(v) == "boolean") and (map["P" .. p .. " " .. name] or map[name]) or nil
+    if bound == nil then
+      real[name] = v
+    else
+      local down = false
+      for _, combo in ipairs(bound) do
+        if combo_held(combo, keys) then down = true break end
+      end
+      real[name] = down
+    end
+  end
+  return real
 end
 
 local function write_pad(st, changes)
@@ -280,6 +401,7 @@ effects.input_lag = {
 
 local function draw_banner()
   if not banner then return end
+  drew_last_frame = true
   if now() > banner.until_frame then banner = nil return end
   local ok = pcall(function()
     gui.use_surface("client")
@@ -372,6 +494,14 @@ local function start_effect(id, name, seconds, args)
 end
 
 local function run_frame()
+  -- BizHawk keeps a Lua drawing on screen until it is cleared, so whatever we drew
+  -- last frame is wiped before anything is drawn again -- otherwise a blackout, the
+  -- bars or the fog would stay put after their effect had ended.
+  if drew_last_frame then
+    pcall(gui.clearGraphics, "emucore")
+    pcall(gui.clearGraphics, "client")
+    drew_last_frame = false
+  end
   for _, id in ipairs(copy_ids()) do
     local st = active[id]
     if st then
@@ -452,6 +582,7 @@ effects.huge_window = window_effect(5)
 local SCREEN_W, SCREEN_H = 1024, 768
 
 local function on_game_surface(draw)
+  drew_last_frame = true
   pcall(function()
     gui.use_surface("emucore")
     draw()

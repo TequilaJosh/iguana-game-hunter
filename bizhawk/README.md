@@ -301,6 +301,40 @@ its state (`$0665`) are written together, with the position copied from the play
 marks it alive (2) and it walks. One of a goomba, green or red koopa, spiny, bob-omb or
 boomerang bro, picked at random. On the world map it does nothing.
 
+### Ready-made: SNES
+
+The same **+ … pokes** button turns up for six SNES games. Each was built from public RAM
+maps and **tried in the real game** in BizHawk 2.11 (Snes9x core): every row fired
+through Game Hunter from a saved state, the writes the script made checked against what
+the row says, and the effect watched in RAM and on screen. Rows named **(test me)** come
+switched off — the value lands, but the effect couldn't be seen from where the test stood.
+All addresses are in the main memory (WRAM), so the domain stays blank.
+
+| Game | Dump it was tried on | What's in it |
+|---|---|---|
+| Super Mario World | USA | Power-ups and the item box, lives (with the 1-up sound), coins, star, kill, time's up / ±100 s / stop the clock, underwater, ice physics, blue and silver P-switch, freeze Mario, launch, screen shake, end the level, spawn a koopa, drop a mushroom or a 1-up |
+| Super Metroid | Japan, USA | Kill, full heal, take 30, one-hit KO, energy and reserve tanks, missiles / supers / power bombs up and down, refill ammo, hyper beam for 20 s, shinespark charge, slow Samus, and give / take every item and beam |
+| A Link to the Past | USA | Kill, take a heart, heal, heart container up and down, magic, rupees, bombs, arrows, sword and armor up and down, bottles (fairy, bee, red potion), bunny for a while |
+| Mega Man X | USA Rev 1 | Kill, refill / take health, heart tank, lives, full sub-tank, force any weapon (given full), back to the buster |
+| Super Castlevania IV | USA (Anniversary Collection) | Kill, heal / hurt, lives, hearts, every subweapon, double / triple shot, whip up and down, ±100 s, time's up |
+| Donkey Kong Country | USA Rev 2 | Lives, bananas (100 turns into a life), hit the Kong, runaway Kong, freeze everything |
+
+Things the tests turned up, so they don't surprise you on stream:
+
+- **Spawning needs the graphics.** An enemy the level hasn't loaded comes out as garbled
+  tiles. SMW's koopas, mushrooms and 1-ups are always loaded, so those are on; the
+  galoomba is (test me). Zelda's spawns are left out for the same reason.
+- **Some changes show later.** A new beam in Super Metroid is used from the next shot a
+  moment later; a suit's colour, Link's new sword and armor, and X's colour for a forced
+  weapon catch up when the game next reloads them. What they do changes at once.
+- **Killing is done the game's way.** Zelda and Castlevania only kill on a hit, so their
+  kill pokes deal one; Super Metroid's empties the reserve too so auto-reserve can't save
+  her; SMW's writes exactly what the game's own death routine does.
+- **Donkey Kong Country** was mapped on v1.0 and checked on Rev 2; other revisions are untested.
+- **Not done:** Crowd Control's other SNES games (Yoshi's Island, Kirby Super Star,
+  EarthBound, Mega Man 7, Super Mario Kart, Super Mario RPG, DKC 2 and 3, Super Ghouls 'n
+  Ghosts, Bubsy, Zombies Ate My Neighbors, SimCity) have no pack yet.
+
 A poke writes a value straight into the game's RAM: 999 rupees, one life left, full
 health, no health. Every game's memory map is its own, so **pokes belong to one ROM and
 you write them yourself**. It's the one part with homework, and the part that gets the
@@ -317,10 +351,10 @@ biggest reaction.
    |---|---|
    | Label | What chat sees. |
    | Address | Hex with `0x` (`0x7EF360`) or plain decimal. |
-   | set / add / sub | *set* writes the value; *add* and *sub* move what's there by it (give a life, take ten coins), never below 0 or past what the size holds. |
+   | set / add / sub / bit+ / bit- | *set* writes the value; *add* and *sub* move what's there by it (give a life, take ten coins), never below 0 or past what the size holds. *bit+* and *bit-* switch the value's bits on or off and leave the rest — for games that keep each item as one bit. |
    | Value | What to write, or how much to add / take. |
    | random | Optional: several values, commas between — one is picked each time. |
-   | also | Optional: more writes at the same moment, `address:value;address:value`. `@address` copies a value from elsewhere, `+N`/`-N` shifts it: `0x0095:@0x0090+56`. |
+   | also | Optional: more writes at the same moment, `address:value;address:value`. `@address` copies a value from elsewhere, `+N`/`-N` shifts it: `0x0095:@0x0090+56`. A value of `+N`, `-N`, `\|N` or `~N` moves what's already there (add, take, bits on, bits off): `0x09C2:+100`. |
    | Size | Bytes: 1 for most counters, 2 for anything over 255, 4 rarely. |
    | Domain | Blank = the core's main memory (right most of the time). Once a game is loaded the box lists the domains BizHawk says it has — pick from that. |
    | Seconds | 0 writes it and leaves it. Above 0 and the old value goes back when time's up. |

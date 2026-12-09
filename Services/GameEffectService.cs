@@ -364,7 +364,7 @@ namespace GameTracker.Services
         private static string PokeArgs(GameMemoryEffect p)
         {
             var op = (p.Op ?? "set").Trim().ToLowerInvariant();
-            if (op != "add" && op != "sub") op = "set";
+            if (op is not ("add" or "sub" or "or" or "clear")) op = "set";
 
             var parts = new List<string>
             {
@@ -372,9 +372,9 @@ namespace GameTracker.Services
                 "value=" + PokeValue(p).ToString(CultureInfo.InvariantCulture),
                 "size=" + Math.Clamp(p.Size, 1, 4),
             };
-            if (op != "set")
+            if (op != "set") parts.Add("op=" + op);
+            if (op is "add" or "sub")
             {
-                parts.Add("op=" + op);
                 if (p.Min > 0) parts.Add("min=" + p.Min.ToString(CultureInfo.InvariantCulture));
                 if (p.Max > 0) parts.Add("max=" + p.Max.ToString(CultureInfo.InvariantCulture));
             }

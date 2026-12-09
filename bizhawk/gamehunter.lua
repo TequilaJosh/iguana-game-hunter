@@ -1017,6 +1017,11 @@ end
 -- A value can also be read from somewhere else instead of typed: "0x0095:@0x0090+56"
 -- means "whatever is at 0x0090, plus 56". That is how you put something in front of
 -- the player without knowing where the player is.
+--
+-- Or it can move what is already there: "+100" and "-5" add and take away, "|0x20"
+-- switches bits on and "~0x20" switches them off. An energy tank raises the maximum
+-- (the poke itself) and the energy with it (an extra); an item is marked collected
+-- and equipped in one go.
 local function parse_more(text)
   local list = {}
   if not text then return list end
@@ -1033,21 +1038,40 @@ local function parse_more(text)
           table.insert(list, { addr = addr, from = from, offset = off })
         end
       else
-        local value = tonumber(v)
-        if value then table.insert(list, { addr = addr, value = math.floor(value) }) end
+        local rel, num = string.match(v, "^%s*([%+%-|~])%s*(%S+)%s*$")
+        local value = tonumber(num or v)
+        if value then
+          table.insert(list, { addr = addr, value = math.floor(value), rel = rel })
+        end
       end
     end
   end
   return list
 end
 
--- What an extra write puts down: a number, or whatever is somewhere else right now.
+local function ceiling_for(size)
+  return (size == 1 and 255) or (size == 2 and 65535) or 4294967295
+end
+
+-- Switching bits on or off: "or" and "clear".
+local function bits(op, cur, value)
+  if op == "or" then return cur | value end
+  return cur & ~value
+end
+
+-- What an extra write puts down: a number, whatever is somewhere else right now, or
+-- what is there already moved along.
 local function more_value(m, st)
-  if m.from == nil then return m.value end
-  local ok, cur = pcall(mem_read, m.from, st.size, st.domain, st.be)
+  if m.from == nil and m.rel == nil then return m.value end
+  local ceiling = ceiling_for(st.size)
+  local ok, cur = pcall(mem_read, m.from or m.addr, st.size, st.domain, st.be)
   if not ok then return nil end
-  local v = cur + m.offset
-  local ceiling = (st.size == 1 and 255) or (st.size == 2 and 65535) or 4294967295
+  local v
+  if m.rel == "|" then v = bits("or", cur, m.value)
+  elseif m.rel == "~" then v = bits("clear", cur, m.value)
+  elseif m.rel == "+" then v = cur + m.value
+  elseif m.rel == "-" then v = cur - m.value
+  else v = cur + m.offset end
   if v < 0 then v = 0 elseif v > ceiling then v = ceiling end
   return math.floor(v)
 end
@@ -1080,9 +1104,12 @@ effects.write_mem = {
 
     -- "add" and "sub" need what is there now: give a life, take a coin. The result is
     -- clamped so a counter can't wrap round to 255 lives or below zero.
-    if op == "add" or op == "sub" then
+    if op == "or" or op == "clear" then
+      -- Bits: give an item without taking the others away, or take just that one.
+      st.value = bits(op, ok_old and old or 0, amount) & ceiling_for(st.size)
+    elseif op == "add" or op == "sub" then
       local cur = ok_old and old or 0
-      local ceiling = (st.size == 1 and 255) or (st.size == 2 and 65535) or 4294967295
+      local ceiling = ceiling_for(st.size)
       local target = (op == "add") and (cur + amount) or (cur - amount)
       local lo = math.floor(arg_num(st.args, "min", 0))
       local hi = math.floor(arg_num(st.args, "max", ceiling))

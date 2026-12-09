@@ -20,6 +20,7 @@ namespace GameTracker.Models
         public string Name { get; init; } = string.Empty;        // shown on the button
         public string System { get; init; } = string.Empty;      // BizHawk's system id, e.g. "NES"
         public string Match { get; init; } = string.Empty;       // normalised substring of the game's name
+        public string[] Avoid { get; init; } = Array.Empty<string>();   // ...unless it also has one of these (the sequels)
         public string Note { get; init; } = string.Empty;        // what to check before going live
         public List<GameMemoryEffect> Pokes { get; init; } = new();
 
@@ -29,16 +30,21 @@ namespace GameTracker.Models
 
         public bool Fits(string? gameName, string? system) =>
             Match.Length > 0 && Normalise(gameName).Contains(Match) &&
+            !Avoid.Any(a => Normalise(gameName).Contains(a)) &&
             (System.Length == 0 || string.Equals(System, system, StringComparison.OrdinalIgnoreCase));
     }
 
-    public static class GamePackCatalog
+    public static partial class GamePackCatalog
     {
         /// <summary>The pack for a game, or null when we have nothing for it.</summary>
         public static GamePack? For(string? gameName, string? system) =>
             All.FirstOrDefault(p => p.Fits(gameName, system));
 
-        public static readonly List<GamePack> All = new() { Smb3() };
+        public static readonly List<GamePack> All = new()
+        {
+            Smb3(), SuperMarioWorld(), SuperMetroid(), LinkToThePast(), MegaManX(),
+            SuperCastlevania4(), DonkeyKongCountry(),
+        };
 
         // -----------------------------------------------------------------
         //  Super Mario Bros. 3

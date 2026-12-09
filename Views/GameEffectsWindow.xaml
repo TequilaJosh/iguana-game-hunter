@@ -273,10 +273,12 @@
                                                          Style="{StaticResource InputBox}" Margin="0,0,4,0" ToolTip="Address, e.g. 0x7E0019"/>
                                                 <ComboBox Grid.Column="1" SelectedValue="{Binding Op}" SelectedValuePath="Tag"
                                                           FontSize="11" Margin="0,0,4,0"
-                                                          ToolTip="set = write the value. add / sub = move what's there by that much (give a life, take ten coins)">
+                                                          ToolTip="set = write the value. add / sub = move what's there by that much (give a life, take ten coins). bit+ / bit- = switch those bits on or off and leave the rest (give or take one item)">
                                                     <ComboBoxItem Content="set" Tag="set"/>
                                                     <ComboBoxItem Content="add" Tag="add"/>
                                                     <ComboBoxItem Content="sub" Tag="sub"/>
+                                                    <ComboBoxItem Content="bit+" Tag="or"/>
+                                                    <ComboBoxItem Content="bit-" Tag="clear"/>
                                                 </ComboBox>
                                                 <TextBox Grid.Column="2" Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
                                                          Style="{StaticResource InputBox}" Margin="0,0,4,0" ToolTip="Value to write (or how much to add / take)"/>
@@ -314,7 +316,7 @@
                                                            Foreground="{DynamicResource ThemeTextFaint}" VerticalAlignment="Center"/>
                                                 <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Extra, UpdateSourceTrigger=PropertyChanged}"
                                                          Style="{StaticResource InputBox}" Margin="0,4,0,0"
-                                                         ToolTip="Optional: more writes at the same time, address:value with semicolons between. @address copies a value from somewhere else, e.g. 0x0095:@0x0090+56"/>
+                                                         ToolTip="Optional: more writes at the same time, address:value with semicolons between. @address copies a value from somewhere else, e.g. 0x0095:@0x0090+56. +N / -N move what is there, |N / ~N switch bits on / off, e.g. 0x09C2:+100"/>
                                             </Grid>
                                             <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
                                                 <CheckBox Content="On" IsChecked="{Binding Enabled}" Style="{StaticResource Chk}"

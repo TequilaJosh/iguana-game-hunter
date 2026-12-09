@@ -76,7 +76,9 @@ namespace GameTracker.Models
         /// What to do with <see cref="Value"/>: "set" writes it, "add" and "sub" read what
         /// is there and move it by that much (clamped between <see cref="Min"/> and
         /// <see cref="Max"/>). Add and sub are how "give a life" and "take ten coins" work
-        /// without knowing what the counter was on.
+        /// without knowing what the counter was on. "or" switches the value's bits on and
+        /// "clear" switches them off, leaving the rest alone — for games that keep their
+        /// items as one bit each.
         /// </summary>
         public string Op { get; set; } = "set";
 
@@ -96,6 +98,8 @@ namespace GameTracker.Models
         /// Further addresses written at the same time, "0x0076:0;0x0091:80" (address:value,
         /// semicolons between). Same size, domain and endianness as the poke itself —
         /// enough to drop an object into a slot (its id, its x, its y) in one go.
+        /// A value can be copied from elsewhere ("@0x0090+56"), or move what is there:
+        /// "+100", "-5", "|0x20" (bits on), "~0x20" (bits off).
         /// </summary>
         public string Extra { get; set; } = string.Empty;
 

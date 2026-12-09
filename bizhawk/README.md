@@ -303,12 +303,13 @@ boomerang bro, picked at random. On the world map it does nothing.
 
 ### Ready-made: SNES
 
-The same **+ … pokes** button turns up for six SNES games. Each was built from public RAM
+The same **+ … pokes** button turns up for twelve SNES games. Each was built from public RAM
 maps and **tried in the real game** in BizHawk 2.11 (Snes9x core): every row fired
 through Game Hunter from a saved state, the writes the script made checked against what
 the row says, and the effect watched in RAM and on screen. Rows named **(test me)** come
 switched off — the value lands, but the effect couldn't be seen from where the test stood.
-All addresses are in the main memory (WRAM), so the domain stays blank.
+Most addresses are in the main memory (WRAM), so the domain stays blank; Yoshi's Island
+and Kirby Super Star keep their state in the cartridge's own RAM, so those rows say `CARTRAM`.
 
 | Game | Dump it was tried on | What's in it |
 |---|---|---|
@@ -318,6 +319,12 @@ All addresses are in the main memory (WRAM), so the domain stays blank.
 | Mega Man X | USA Rev 1 | Kill, refill / take health, heart tank, lives, full sub-tank, force any weapon (given full), back to the buster |
 | Super Castlevania IV | USA (Anniversary Collection) | Kill, heal / hurt, lives, hearts, every subweapon, double / triple shot, whip up and down, ±100 s, time's up |
 | Donkey Kong Country | USA Rev 2 | Lives, bananas (100 turns into a life), hit the Kong, runaway Kong, freeze everything |
+| Yoshi's Island | USA Rev 1 | Stars up / down / full, lives, coins, kill Yoshi, hit Yoshi (Baby Mario floats off); pause-menu items and a fire melon are (test me) |
+| Kirby Super Star | USA | Kill, hurt, full heal, one-hit KO, lives; helper heal and boss HP are (test me) |
+| Mega Man 7 | USA | Kill, refill / take health, one-hit KO, lives, bolts, E / W / S-tanks, force any of 11 weapons (given full), back to the buster, odd colours |
+| Donkey Kong Country 2 | USA Rev 1 | Lives, kill the Kongs, bananas, banana coins, Kremkoins, DK coins, KONG letters, invincible, freeze the game |
+| Super Ghouls 'n Ghosts | USA | Kill (time over), gold / bronze / steel armor or none, every weapon (keeps its enchantment), lives, the clock, invincible, infinite jumps |
+| Zombies Ate My Neighbors | USA | Kill, hurt / heal, one-hit KO, can't be hurt, lives, open the exit, 99 shots of any of 14 weapons, keys, potions and the other items |
 
 Things the tests turned up, so they don't surprise you on stream:
 
@@ -331,9 +338,14 @@ Things the tests turned up, so they don't surprise you on stream:
   kill pokes deal one; Super Metroid's empties the reserve too so auto-reserve can't save
   her; SMW's writes exactly what the game's own death routine does.
 - **Donkey Kong Country** was mapped on v1.0 and checked on Rev 2; other revisions are untested.
-- **Not done:** Crowd Control's other SNES games (Yoshi's Island, Kirby Super Star,
-  EarthBound, Mega Man 7, Super Mario Kart, Super Mario RPG, DKC 2 and 3, Super Ghouls 'n
-  Ghosts, Bubsy, Zombies Ate My Neighbors, SimCity) have no pack yet.
+- **Kirby's copy abilities are left out.** Writing one straight in crashes the game (it
+  skips the routine that loads the ability's graphics), and candy invincibility sits in
+  chip memory BizHawk doesn't expose.
+- **Zombies Ate My Neighbors** comes from Crowd Control's own open-source pack for the
+  game. Its character swap didn't change the sprite here, so it's left out; the monster
+  form works but didn't wear off in 30 seconds, so it's (test me).
+- **Not done:** Crowd Control's other SNES games (EarthBound, Super Mario Kart, Super
+  Mario RPG, Donkey Kong Country 3, Bubsy, SimCity) have no pack yet.
 
 A poke writes a value straight into the game's RAM: 999 rupees, one life left, full
 health, no health. Every game's memory map is its own, so **pokes belong to one ROM and

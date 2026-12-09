@@ -5,8 +5,9 @@ using System.Linq;
 namespace GameTracker.Models
 {
     // Ready-made packs for the SNES games Crowd Control covers. Addresses are offsets into
-    // BizHawk's main SNES memory ("WRAM": 0x0000 is $7E0000, 0x10000 is $7F0000), so every
-    // poke leaves Domain empty.
+    // BizHawk's main SNES memory ("WRAM": 0x0000 is $7E0000, 0x10000 is $7F0000), so a
+    // poke leaves Domain empty -- except where a game keeps its state in the cartridge's own
+    // RAM (Yoshi's Island, Kirby Super Star), which BizHawk calls "CARTRAM".
     //
     // Each pack was tried against the dump named in its note, in BizHawk 2.11 (Snes9x core):
     // the poke made, the game run on, and RAM and the screen checked. Anything that only
@@ -18,10 +19,11 @@ namespace GameTracker.Models
 
         private static GameMemoryEffect Poke(string label, int addr, long value, int size = 1,
             string op = "set", int min = 0, int max = 0, string extra = "", double seconds = 0,
-            bool hold = false, string values = "", string note = "", bool enabled = true) =>
+            bool hold = false, string values = "", string note = "", bool enabled = true, string domain = "") =>
             new()
             {
                 Label = label,
+                Domain = domain,
                 Address = "0x" + addr.ToString("X4"),
                 Value = value,
                 Size = size,

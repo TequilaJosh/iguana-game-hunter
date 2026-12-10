@@ -303,7 +303,7 @@ boomerang bro, picked at random. On the world map it does nothing.
 
 ### Ready-made: SNES
 
-The same **+ … pokes** button turns up for twelve SNES games. Each was built from public RAM
+The same **+ … pokes** button turns up for eighteen SNES games. Each was built from public RAM
 maps and **tried in the real game** in BizHawk 2.11 (Snes9x core): every row fired
 through Game Hunter from a saved state, the writes the script made checked against what
 the row says, and the effect watched in RAM and on screen. Rows named **(test me)** come
@@ -325,6 +325,12 @@ and Kirby Super Star keep their state in the cartridge's own RAM, so those rows 
 | Donkey Kong Country 2 | USA Rev 1 | Lives, kill the Kongs, bananas, banana coins, Kremkoins, DK coins, KONG letters, invincible, freeze the game |
 | Super Ghouls 'n Ghosts | USA | Kill (time over), gold / bronze / steel armor or none, every weapon (keeps its enchantment), lives, the clock, invincible, infinite jumps |
 | Zombies Ate My Neighbors | USA | Kill, hurt / heal, one-hit KO, can't be hurt, lives, open the exit, 99 shots of any of 14 weapons, keys, potions and the other items |
+| Donkey Kong Country 3 | USA | Lives, kill the Kongs, hurt the lead Kong, bananas, Bear Coins, Bonus and DK Coins, KONG letters, invincible (the barrel's timer), freeze the game |
+| EarthBound | USA | Hurt / heal / kill Ness, heal the party, restore or steal PP, money, fast walk, poison, a cold, cure; mushroomize and win the battle are (test me) |
+| Super Mario Kart | USA | Any item (or a random one), the item roulette, take the item, coins, shrink, spin out; star power and laps are (test me) |
+| Super Mario RPG | USA | Coins, Frog Coins, refill / drain FP, max FP up and down, hurt Mario, heal the party; the in-battle rows are (test me) |
+| Bubsy in Claws Encounters | USA | Kill (time-out), lives, ten lives, last life, yarn, ± a minute, freeze the clock, can't stop running |
+| SimCity | USA | Money up and down, fire, flood, tornado, earthquake, Bowser attack, game speed, stop time, a year later; plane crash is (test me) |
 
 Things the tests turned up, so they don't surprise you on stream:
 
@@ -344,8 +350,15 @@ Things the tests turned up, so they don't surprise you on stream:
 - **Zombies Ate My Neighbors** comes from Crowd Control's own open-source pack for the
   game. Its character swap didn't change the sprite here, so it's left out; the monster
   form works but didn't wear off in 30 seconds, so it's (test me).
-- **Not done:** Crowd Control's other SNES games (EarthBound, Super Mario Kart, Super
-  Mario RPG, Donkey Kong Country 3, Bubsy, SimCity) have no pack yet.
+- **Super Mario Kart's item box** only redraws through the roulette, so a given item
+  is in hand (A uses it) while the box keeps showing what it showed. "Spin the item
+  roulette" lets the game pick and shows it properly.
+- **EarthBound's HP and PP roll.** The rows write the rolling meter too, so a change
+  shows at once. Poison outside battle drains HP fast enough to kill.
+- **Super Mario RPG** was tried at the start of the game, where the menu is shut, so
+  the field rows were checked in RAM rather than on a screen; the battle rows are (test me).
+- **Bubsy and SimCity** have no public RAM map; their addresses were traced in the ROM.
+  Bubsy's lives, yarn and clock are decimal digits, so his amounts step in tens where needed.
 
 A poke writes a value straight into the game's RAM: 999 rupees, one life left, full
 health, no health. Every game's memory map is its own, so **pokes belong to one ROM and

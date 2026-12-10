@@ -45,6 +45,7 @@ namespace GameTracker.Models
             Smb3(), SuperMarioWorld(), SuperMetroid(), LinkToThePast(), MegaManX(),
             SuperCastlevania4(), DonkeyKongCountry(),
             YoshisIsland(), KirbySuperStar(), MegaMan7(), DonkeyKongCountry2(), SuperGhoulsNGhosts(), ZombiesAteMyNeighbors(),
+            EarthBound(), SuperMarioKart(), SuperMarioRpg(), DonkeyKongCountry3(), Bubsy(), SimCity(),
         };
 
         // -----------------------------------------------------------------

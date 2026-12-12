@@ -59,6 +59,22 @@ namespace GameTracker.Models
         /// <summary>Human-readable event summary for logs/feed (e.g. "sent 5× Rose", "followed").</summary>
         public string EventText { get; set; } = string.Empty;
 
+        /// <summary>Sub tier 1-3 (Prime counts as 1). 0 = unknown (e.g. a sub relayed by SSN).</summary>
+        public int SubTier { get; set; }
+        /// <summary>How many subs this event gifted (a gift sub or a mystery-gift pack). 0 = not a gift.</summary>
+        public int GiftSubCount { get; set; }
+        /// <summary>Who received a single gifted sub, if known.</summary>
+        public string Recipient { get; set; } = string.Empty;
+        /// <summary>True when the platform said exactly what kind of sub this was (Twitch's own
+        /// sub notices). A bare "subscribed" relayed by SSN leaves it false.</summary>
+        public bool HasSubDetails { get; set; }
+        /// <summary>The source's own id for this message/event, if it gives one (Twitch "id"
+        /// tag, SSN "id"). Lets a replayed event be recognised so it isn't paid twice.</summary>
+        public string SourceId { get; set; } = string.Empty;
+
+        /// <summary>The sender is the broadcaster or a moderator, as far as the source can tell.</summary>
+        public bool IsMod { get; set; }
+
         public bool IsEvent => EventKind != ChatEventKind.Chat;
 
         /// <summary>Plain-text form (emotes flattened to their alt/name) for matching and logging.</summary>

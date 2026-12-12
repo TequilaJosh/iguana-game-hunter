@@ -30,6 +30,12 @@ namespace GameTracker.Models
 
         // Extra arguments for the effect, "k=v,k=v" — e.g. which button to take away.
         public string GameEffectArgs { get; set; } = string.Empty;
+
+        // Price in premium coins (earned from subs, gift subs and TikTok gifts). 0 = none.
+        // When set it replaces the points price: the redeem costs premium coins only. A
+        // premium redeem never fires mid-sentence — nobody should spend money by just
+        // saying a word.
+        public int PremiumCost { get; set; }
     }
 
     /// <summary>
@@ -84,6 +90,20 @@ namespace GameTracker.Models
         {
             "#7cc44a", "#d4a437", "#4aa3c4", "#c44a7c", "#9146FF",
         };
+
+        // Premium coins: a second currency paid for with real support — Twitch subs and
+        // gift subs (by tier) and TikTok gifts (by coin value). Spent on redeems that carry
+        // a premium price. Balances live in premium.json, every change in premium-ledger.log.
+        public bool PremiumEnabled { get; set; } = false;
+        public string PremiumName { get; set; } = "Gems";
+        public string PremiumBalanceCommand { get; set; } = "!gems";
+        public string PremiumGiveCommand { get; set; } = "!givegems";   // broadcaster/mods: !givegems <user> <n>
+        public int PremiumTier1 { get; set; } = 100;   // Tier 1 and Prime subs (also TikTok subs)
+        public int PremiumTier2 { get; set; } = 200;
+        public int PremiumTier3 { get; set; } = 500;
+        // Premium coins per TikTok coin (1 = a 100-coin gift pays 100). Fractions carry
+        // over per viewer, so a rate under 1 still lets small gifts add up.
+        public double PremiumPerTikTokCoin { get; set; } = 1.0;
 
         // Point redeems
         public List<EffectRedeem> Redeems { get; set; } = new();

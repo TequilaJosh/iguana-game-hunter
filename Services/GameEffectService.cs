@@ -252,7 +252,13 @@ namespace GameTracker.Services
                 // Not a built-in: it may be a memory poke from this game's own profile.
                 poke = FindPoke(effectId);
                 if (poke == null) return FireResult.UnknownEffect;
-                if (!poke.Enabled && !test) return FireResult.EffectOff;
+
+                // Once the streamer has set a pack effect in Tavern Control, that switch decides,
+                // whichever way chat asks for it (a redeem pointing at it included). Until then
+                // the poke's own switch does, as it always has.
+                var choice = StoredPackChoice(effectId);
+                var on = choice?.Enabled ?? poke.Enabled;
+                if (!on && !test) return FireResult.EffectOff;
             }
             if (!HasGame) return FireResult.NoGame;
 
@@ -319,9 +325,29 @@ namespace GameTracker.Services
             if (string.IsNullOrEmpty(rom) || string.IsNullOrWhiteSpace(id)) return null;
             var profile = Settings.Profiles.FirstOrDefault(p =>
                 string.Equals(p.RomHash, rom, StringComparison.OrdinalIgnoreCase));
-            return profile?.Effects.FirstOrDefault(e =>
+            var own = profile?.Effects.FirstOrDefault(e =>
                 string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (own != null) return own;   // the streamer's own copy wins
+
+            // A ready-made pack effect straight from the catalog, for the game that's loaded.
+            // Its on/off lives in Tavern Control, so it comes back switched on and Fire asks
+            // Tavern Control separately.
+            var pack = LoadedPack();
+            var src = pack?.Pokes.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (src == null) return null;
+            var copy = Newtonsoft.Json.JsonConvert.DeserializeObject<GameMemoryEffect>(
+                           Newtonsoft.Json.JsonConvert.SerializeObject(src))!;
+            copy.Enabled = Settings.ChoiceFor(src).Enabled;
+            return copy;
         }
+
+        /// <summary>The ready-made pack for the game BizHawk has open, or null.</summary>
+        public static GamePack? LoadedPack() =>
+            HasGame ? GamePackCatalog.For(GameName, System) : null;
+
+        /// <summary>What the streamer set for this pack effect in Tavern Control, or null if never set.</summary>
+        public static PackEffectChoice? StoredPackChoice(string id) =>
+            Settings.PackChoices.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Every effect id a redeem could name right now: the catalog plus this game's pokes.</summary>
         public static List<(string Id, string Label)> Choices()

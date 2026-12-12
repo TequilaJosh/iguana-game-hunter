@@ -58,6 +58,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <Ellipse Grid.Column="0" Width="9" Height="9" Fill="{Binding DotBrush}"
                                              VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -68,7 +69,11 @@
                                                FontSize="13" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Grid.Column="3" Text="{Binding Points}" Foreground="{DynamicResource ThemeAccent2}"
-                                               FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
+                                               FontSize="12" FontWeight="Bold" VerticalAlignment="Center"
+                                               Margin="6,0,0,0" ToolTip="Points"/>
+                                    <TextBlock Grid.Column="4" Text="{Binding Premium}" Foreground="{DynamicResource ThemeAccent}"
+                                               FontSize="12" FontWeight="Bold" VerticalAlignment="Center"
+                                               Margin="8,0,0,0" ToolTip="Premium coins"/>
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

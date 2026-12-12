@@ -104,6 +104,12 @@ namespace GameTracker.Services.Chat
                 await SendAsync("PONG :tmi.twitch.tv");
                 return;
             }
+            if (line.Contains(" USERNOTICE ", StringComparison.Ordinal))
+            {
+                var evt = ParseUserNotice(line, _packs, DateTime.UtcNow);
+                if (evt != null) MessageReceived?.Invoke(evt);
+                return;
+            }
             if (!line.Contains("PRIVMSG", StringComparison.Ordinal)) return;
 
             // @tags :nick!nick@nick.tmi.twitch.tv PRIVMSG #channel :message text
@@ -150,7 +156,128 @@ namespace GameTracker.Services.Chat
                 Segments = ChatText.ParseTwitch(message, emotes),
                 UserColor = color,
                 Badges = ParseBadges(badges),
+                IsMod = IsModBadges(badges),
             });
+        }
+
+        // ── Subs and gift subs (USERNOTICE) ─────────────────────────────────────
+        // A mystery-gift pack ("X is gifting 5 subs") arrives as one submysterygift line and
+        // then one subgift line per recipient. The pack line is the one that counts; the
+        // recipient lines that follow it are dropped, so the gifter isn't paid twice and the
+        // feed doesn't fill with fifty "gifted a sub to…" rows. Keyed by gifter login.
+        private readonly Dictionary<string, (int Left, DateTime At)> _packs = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly TimeSpan PackWindow = TimeSpan.FromSeconds(90);
+
+        /// <summary>
+        /// Turn a Twitch USERNOTICE line into a Subscribe event (null if it isn't a sub, or is
+        /// one recipient of a gift pack already counted). Public so the test suite can feed it
+        /// real lines; <paramref name="packs"/> carries the pack state between calls.
+        /// </summary>
+        public static ChatMessage? ParseUserNotice(string line,
+            Dictionary<string, (int Left, DateTime At)> packs, DateTime nowUtc)
+        {
+            if (string.IsNullOrEmpty(line) || line[0] != '@') return null;
+            int sp = line.IndexOf(' ');
+            if (sp < 0) return null;
+            var tags = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var kv in line.Substring(1, sp - 1).Split(';'))
+            {
+                int eq = kv.IndexOf('=');
+                if (eq > 0) tags[kv[..eq]] = UnescapeTag(kv[(eq + 1)..]);
+            }
+            string T(string k) => tags.TryGetValue(k, out var v) ? v : string.Empty;
+
+            var id = T("msg-id");
+            var login = T("login");
+            var user = T("display-name").Length > 0 ? T("display-name") : login;
+            int tier = TierOf(T("msg-param-sub-plan"));
+            bool anon = id.StartsWith("anon", StringComparison.Ordinal) ||
+                        string.Equals(login, "ananonymousgifter", StringComparison.OrdinalIgnoreCase);
+
+            // Forget packs whose recipient lines never all turned up.
+            foreach (var stale in new List<string>(packs.Keys))
+                if (nowUtc - packs[stale].At > PackWindow) packs.Remove(stale);
+
+            var m = new ChatMessage
+            {
+                Platform = "twitch",
+                User = anon ? string.Empty : user,
+                Badges = ParseBadges(T("badges")),
+                EventKind = ChatEventKind.Subscribe,
+                SubTier = tier,
+                HasSubDetails = true,
+                SourceId = T("id"),
+            };
+            string tierText = tier > 1 ? $" (Tier {tier})" : T("msg-param-sub-plan") == "Prime" ? " (Prime)" : "";
+
+            switch (id)
+            {
+                case "sub":
+                case "resub":
+                    int months = int.TryParse(T("msg-param-cumulative-months"), out var mo) ? mo : 0;
+                    m.EventText = id == "resub" && months > 1
+                        ? $"resubscribed for {months} months{tierText}" : $"subscribed{tierText}";
+                    return m;
+
+                case "submysterygift":
+                case "anonsubmysterygift":
+                    int count = int.TryParse(T("msg-param-mass-gift-count"), out var c) && c > 0 ? c : 1;
+                    if (!anon) packs[login.Length > 0 ? login : user] = (count, nowUtc);
+                    m.GiftSubCount = count;
+                    m.EventText = count == 1 ? $"gifted a sub{tierText}" : $"gifted {count} subs{tierText}";
+                    return m;
+
+                case "subgift":
+                case "anonsubgift":
+                    var key = login.Length > 0 ? login : user;
+                    if (!anon && packs.TryGetValue(key, out var pack))
+                    {
+                        if (pack.Left <= 1) packs.Remove(key); else packs[key] = (pack.Left - 1, pack.At);
+                        return null;   // one recipient of a pack already counted
+                    }
+                    if (anon && T("msg-param-community-gift-id").Length > 0) return null;
+                    m.GiftSubCount = 1;
+                    m.Recipient = T("msg-param-recipient-display-name");
+                    m.EventText = m.Recipient.Length > 0
+                        ? $"gifted a sub to {m.Recipient}{tierText}" : $"gifted a sub{tierText}";
+                    return m;
+
+                // Someone on a gifted (or Prime) sub starts paying for it themselves.
+                case "giftpaidupgrade":
+                case "anongiftpaidupgrade":
+                case "primepaidupgrade":
+                    if (m.SubTier == 0) m.SubTier = 1;
+                    m.EventText = "continued their sub" + (m.SubTier > 1 ? $" (Tier {m.SubTier})" : "");
+                    return m;
+            }
+            return null;   // raids, announcements, bits badges and the rest aren't subs
+        }
+
+        private static bool IsModBadges(string badges) =>
+            badges.Contains("broadcaster/", StringComparison.Ordinal) ||
+            badges.Contains("moderator/", StringComparison.Ordinal);
+
+        private static int TierOf(string plan) => plan switch
+        {
+            "Prime" => 1,
+            "1000" => 1,
+            "2000" => 2,
+            "3000" => 3,
+            _ => 0,
+        };
+
+        // IRCv3 tag escapes: \s space, \: semicolon, \\ backslash.
+        private static string UnescapeTag(string v)
+        {
+            if (v.IndexOf('\\') < 0) return v;
+            var sb = new StringBuilder(v.Length);
+            for (int i = 0; i < v.Length; i++)
+            {
+                if (v[i] != '\\' || i + 1 >= v.Length) { sb.Append(v[i]); continue; }
+                char n = v[++i];
+                sb.Append(n switch { 's' => ' ', ':' => ';', 'r' => '\r', 'n' => '\n', _ => n });
+            }
+            return sb.ToString();
         }
 
         // Twitch "badges" tag -> role labels. e.g. "broadcaster/1,subscriber/12,moderator/1".

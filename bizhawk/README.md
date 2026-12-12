@@ -31,14 +31,14 @@ closed the script idles quietly; with BizHawk closed Game Hunter simply says so.
 | Game Hunter | Running at the same time, overlay server on (it is, by default). |
 | The script | `gamehunter.lua` — the **▶ Start BizHawk** button writes it and loads it for you. |
 
-Everything is configured in one window: **Settings → Alerts → 🎮 Game Effects**. The
+Everything is configured in one window: **Settings → 🕹 Tavern Control → 🎮 Game Effects**. The
 window also has a **? Guide** button that opens the same walkthrough inside the app.
 
 ---
 
 ## 2. Hooking it up (one-time)
 
-1. **Settings → Alerts → 🎮 Game Effects** and tick **let chat touch the game** at the top.
+1. **Settings → 🕹 Tavern Control → 🎮 Game Effects** and tick **let chat touch the game** at the top.
    Nothing can fire while that is off.
 2. Click **▶ Start BizHawk**. The first time, it asks where `EmuHawk.exe` is; after that it
    remembers (Shift-click the button to pick a different one). BizHawk opens with the
@@ -202,16 +202,36 @@ since the last in-game save is gone.
    happens immediately, while the viewer still remembers typing it, even if a video is
    queued ahead of it.
 3. Cost works as usual (0 = free), and **mid-sentence** makes it fire on a word in any
-   message instead of a typed command.
+   message instead of a typed command. Or give it a **💎 price** and it costs premium
+   coins instead (earned from subs, gift subs and TikTok gifts — turn them on under
+   *Points & Redeems → Premium coins*). A premium redeem only fires when the command is
+   typed, never mid-sentence.
 4. Cooldowns are **per effect, not per viewer**: one global number plus an override on any
    row. Your own hotkey redeems ignore cooldowns.
 5. With **say in chat what fired** ticked, each one gets a line in the chat the viewer
    used: `🎮 @someone set off Invert controls for 15s`.
 6. If BizHawk isn't connected, no game is loaded, or the effect is off, the viewer is told
-   why — and a redeem that was *only* about the game refunds their points. One that also
+   why — and a redeem that was *only* about the game refunds their points (or premium
+   coins). One that also
    plays a video or sound keeps the cost, since it still has something to show.
 7. The **🔇** button in the chat window's title bar ends every running effect and empties
    the queue, as does **Stop everything** in the editor.
+
+### Tavern Control — ready-made effects with their own commands
+
+For every game with a ready-made pack (below), **Settings → 🕹 Tavern Control → 🕹 Tavern Control**
+lets chat buy its effects directly, Crowd-Control style, without a redeem per effect and
+without showing a single address:
+
+- Pick the game and tick **Chat can buy these with commands** (each game starts off).
+- Each effect has an on/off tick, a command (made from its name — `!fullheal` — or your
+  own), a price, and whether it's paid in **points** or **💎 gems** (premium coins).
+- **▶** tries it for real, free, when that game is open in BizHawk. *(test me)* rows
+  start off until you've seen them work.
+- Viewers type `!effects` for the list and prices, then the command. If the effect can't
+  happen, the points or gems go back.
+- The switches above still apply: chat has to be allowed to touch the game, and cooldowns,
+  the running cap and the chat announcements work the same. A redeem on the same command wins.
 
 ---
 
@@ -360,6 +380,36 @@ Things the tests turned up, so they don't surprise you on stream:
 - **Bubsy and SimCity** have no public RAM map; their addresses were traced in the ROM.
   Bubsy's lives, yarn and clock are decimal digits, so his amounts step in tens where needed.
 
+### Ready-made: PlayStation
+
+| Game | Disc | What's in it |
+|---|---|---|
+| King's Field | USA (SLUS-00158) | Full heal, hurt (never below 1), down to 1 HP, refill / drain MP, give / take 500 gold. *(test me)*: tired arms / rapid swings / no magic power, poison, curse, blind, slow, paralyse, cure everything, invincible, see hidden doors, give / take potions |
+| Castlevania: Symphony of the Night | USA (SLUS-00067) | Refill HP / MP / hearts, HP to 1, drain MP, hearts to 1, give / take 1000 gold, give the Stopwatch / Holy Water / Axe / Cross / Bible, take the subweapon, poison. *(test me)*: invincible, curse, equip the Crissaegrim — **tried in the game** |
+| Mega Man 8 | USA (SLUS-00453) | Refill health, hurt (never below 1), down to 1, give / take a life. *(test me)*: invincible, refill every weapon, kill |
+| Mega Man X4 | USA (SLUS-00561) | Refill health, hurt (never below 1), down to 1, give / take a life. *(test me)*: invincible, refill / empty every weapon |
+| Mega Man Legends | USA (SLUS-00603) | Give / take 100 or 1000 zenny. *(test me)*: refill life, hurt, down to 1, invincible, invisible |
+| Pepsiman | Japan (SLPS-01762), the only release | All *(test me)*: refill / drain energy, give / take a life, give / take 10 cans, give / take 10 seconds, invincible |
+| Rayman | USA (SLUS-00005) | Give / take a life, fully upgraded fist. *(test me)*: restore health, give / take 10 tings, 69 tings, give a continue, weak fist |
+| Resident Evil | USA (SLUS-00170), not the Director's Cut | All *(test me)*: full health, hurt (never below 1), danger, skating mode |
+| Spyro the Dragon | USA (SCUS-94228) | Heal (Sparx to gold), damage (never below green), no Sparx, give / take a life. *(test me)*: give / take 50 gems, super flame |
+| Tony Hawk's Pro Skater 2 | USA (SLUS-01066) | All *(test me)*: full special, and the game's own cheats for a while — always special, perfect balance, moon physics, big heads, kid mode, wireframe, slow tricks, sim mode, disco, mirrored level |
+
+The US "King's Field" is the series' second game (Japan's *King's Field II*); the Japanese
+and European discs, and the US *King's Field II*, don't match this pack. Its addresses come
+from two published cheat-code lists for this disc and **haven't been tried in the game
+yet**: HP, MP and gold are where both lists agree, so those are on; the rest is *(test me)*.
+The other nine are the PlayStation games on Crowd Control's list. **Symphony of the Night has
+been tried in BizHawk** (US disc, Richter's prologue, where Alucard's stats are Richter's): HP,
+MP, hearts, gold, subweapons and poison all land and the HUD follows; curse was cleared at once
+and the rest needs Alucard. The other eight haven't been tried in the game yet: an effect is on only where two separate sources agree on its
+address (SotnApi — the list SotnRandoTools uses in BizHawk — for Symphony of the Night; two
+code lists plus the BizHawk shuffler's Mega Man plugin for the Mega Man games; two code lists
+for Rayman and Spyro). Pepsiman, Resident Evil and Tony Hawk 2 each have one code list, so
+everything in them is *(test me)*.
+
+PlayStation rows use BizHawk's `MainRAM` domain.
+
 A poke writes a value straight into the game's RAM: 999 rupees, one life left, full
 health, no health. Every game's memory map is its own, so **pokes belong to one ROM and
 you write them yourself**. It's the one part with homework, and the part that gets the
@@ -369,7 +419,10 @@ biggest reaction.
 
 1. The right-hand column of the Game Effects window is per-game. The picker at the top
    lists the game BizHawk has open (marked ▶) and every game you've set pokes up for
-   before — so you can prepare one with the ROM nowhere near the emulator.
+   before — so you can prepare one with the ROM nowhere near the emulator. After those
+   comes every game with ready-made pokes (marked *· ready-made*): pick one to see what it
+   comes with — each poke's name, whether it's ready or off until tried, and its note.
+   They're copied in once the game is open in BizHawk.
 2. **+ Add poke** gives you a row:
 
    | Field | |

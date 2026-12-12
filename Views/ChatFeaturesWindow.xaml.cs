@@ -29,7 +29,7 @@ namespace GameTracker.Views
         public ObservableCollection<string> MorphChoicesShared { get; } = new();
 
         /// <summary>What a redeem can do to the game: nothing, a catalog effect, or one of the
-        /// memory pokes set up against a ROM in Settings → Alerts → Game Effects.</summary>
+        /// memory pokes set up against a ROM in Settings → Tavern Control → Game Effects.</summary>
         public ObservableCollection<GameEffectChoice> GameEffectChoicesShared { get; } = new();
 
         public sealed class GameEffectChoice
@@ -96,6 +96,14 @@ namespace GameTracker.Views
             FirstBonusBox.Text = f.FirstChatterBonus.ToString();
             StreakBonusBox.Text = f.StreakBonusPerDay.ToString();
             BalanceCmdBox.Text = string.IsNullOrWhiteSpace(f.BalanceCommand) ? "!points" : f.BalanceCommand;
+            PremiumCb.IsChecked = f.PremiumEnabled;
+            PremiumNameBox.Text = f.PremiumName;
+            PremiumBalanceCmdBox.Text = string.IsNullOrWhiteSpace(f.PremiumBalanceCommand) ? "!gems" : f.PremiumBalanceCommand;
+            PremiumGiveCmdBox.Text = string.IsNullOrWhiteSpace(f.PremiumGiveCommand) ? "!givegems" : f.PremiumGiveCommand;
+            PremiumTier1Box.Text = f.PremiumTier1.ToString();
+            PremiumTier2Box.Text = f.PremiumTier2.ToString();
+            PremiumTier3Box.Text = f.PremiumTier3.ToString();
+            PremiumRateBox.Text = f.PremiumPerTikTokCoin.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
             SelectStyle(f.ChatStyle);
 
             foreach (var c in f.BoxColors) _colors.Add(new ColorItem { Hex = c });
@@ -104,7 +112,7 @@ namespace GameTracker.Views
             foreach (var r in f.Redeems)
                 _redeems.Add(new RedeemItem
                 {
-                    Command = r.Command, Effect = r.Effect, Cost = r.Cost,
+                    Command = r.Command, Effect = r.Effect, Cost = r.Cost, PremiumCost = r.PremiumCost,
                     SoundPath = r.SoundPath, ImagePath = r.ImagePath, VideoPath = r.VideoPath,
                     MorphPreset = r.MorphPreset, Volume = r.Volume, Hotkey = r.Hotkey,
                     MatchAnywhere = r.MatchAnywhere,
@@ -477,6 +485,7 @@ namespace GameTracker.Views
                         Command = r.Command.Trim(),
                         Effect = string.IsNullOrWhiteSpace(r.Effect) ? "confetti" : r.Effect,
                         Cost = Math.Max(0, r.Cost),
+                        PremiumCost = Math.Max(0, r.PremiumCost),
                         SoundPath = r.SoundPath, ImagePath = r.ImagePath, VideoPath = r.VideoPath,
                         MorphPreset = r.MorphPreset,
                         Volume = Math.Clamp(r.Volume, 0, 1),
@@ -512,6 +521,16 @@ namespace GameTracker.Views
             f.FirstChatterBonus = ParseInt(FirstBonusBox.Text, 50, 0, 1000000);
             f.StreakBonusPerDay = ParseInt(StreakBonusBox.Text, 10, 0, 1000000);
             f.BalanceCommand = NormalizeCommand(BalanceCmdBox.Text);
+            f.PremiumEnabled = PremiumCb.IsChecked == true;
+            f.PremiumName = string.IsNullOrWhiteSpace(PremiumNameBox.Text) ? "Gems" : PremiumNameBox.Text.Trim();
+            f.PremiumBalanceCommand = NormalizeCommand(PremiumBalanceCmdBox.Text, "!gems");
+            f.PremiumGiveCommand = NormalizeCommand(PremiumGiveCmdBox.Text, "!givegems");
+            f.PremiumTier1 = ParseInt(PremiumTier1Box.Text, 100, 0, 1000000);
+            f.PremiumTier2 = ParseInt(PremiumTier2Box.Text, 200, 0, 1000000);
+            f.PremiumTier3 = ParseInt(PremiumTier3Box.Text, 500, 0, 1000000);
+            f.PremiumPerTikTokCoin = double.TryParse((PremiumRateBox.Text ?? "").Trim().Replace(',', '.'),
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate)
+                ? Math.Clamp(rate, 0, 1000) : 1.0;
             f.ChatStyle = (StyleCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "log";
             f.BoxColors = _colors.Select(c => c.Hex.Trim()).Where(IsHex).Take(10).ToList();
             f.Redeems = BuildRedeems();
@@ -555,10 +574,10 @@ namespace GameTracker.Views
 
         private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
 
-        private static string NormalizeCommand(string s)
+        private static string NormalizeCommand(string s, string fallback = "!points")
         {
             s = (s ?? string.Empty).Trim();
-            if (s.Length == 0) return "!points";
+            if (s.Length == 0) return fallback;
             if (!s.StartsWith('!')) s = "!" + s;
             return s.Split(' ')[0];   // single word
         }
@@ -632,6 +651,8 @@ namespace GameTracker.Views
             public string Command { get => _command; set { _command = value; Raise(nameof(Command)); } }
             public string Effect { get => _effect; set { _effect = value; Raise(nameof(Effect)); } }
             public int Cost { get => _cost; set { _cost = value; Raise(nameof(Cost)); } }
+            private int _premiumCost;
+            public int PremiumCost { get => _premiumCost; set { _premiumCost = value; Raise(nameof(PremiumCost)); } }
             public bool MatchAnywhere { get => _anywhere; set { _anywhere = value; Raise(nameof(MatchAnywhere)); } }
             public double Volume { get => _volume; set { _volume = value; Raise(nameof(Volume)); } }
             public string SoundPath

@@ -131,6 +131,8 @@ namespace GameTracker.Services.Chat
                 UserColor = (string?)msg["nameColor"] ?? string.Empty,
                 AvatarUrl = (string?)msg["chatimg"] ?? string.Empty,   // SSN forwards the avatar
                 Badges = ParseBadges(msg["chatbadges"]),
+                IsMod = IsModFrame(msg),
+                SourceId = Str(msg, "id") ?? string.Empty,
                 EventKind = evt.Kind,
                 GiftName = evt.GiftName,
                 CoinValue = evt.Coins,
@@ -225,6 +227,15 @@ namespace GameTracker.Services.Chat
         {
             var m = System.Text.RegularExpressions.Regex.Match(s ?? string.Empty, @"\d[\d,]*");
             return m.Success && int.TryParse(m.Value.Replace(",", ""), out var n) ? n : 0;
+        }
+
+        // Role flags SSN may put on a message. Only a real true counts: a string field that
+        // happens to share one of these names must not hand a viewer mod powers.
+        private static bool IsModFrame(JObject msg)
+        {
+            foreach (var k in new[] { "mod", "moderator", "isModerator", "host", "isHost", "admin", "broadcaster", "owner" })
+                if (msg[k] is { Type: JTokenType.Boolean } t && (bool)t) return true;
+            return false;
         }
 
         private static bool IsTruthy(JToken? t)

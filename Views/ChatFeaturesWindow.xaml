@@ -259,6 +259,48 @@
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"
                                Text="Viewers check their balance with !points (or !&lt;points name&gt;). Balance shows as a big toast on the overlay."/>
 
+                    <TextBlock Text="PREMIUM COINS" Style="{StaticResource SecHdr}"/>
+                    <CheckBox x:Name="PremiumCb" Content="Give premium coins for subs, gift subs and TikTok gifts" Style="{StaticResource Chk}"/>
+                    <WrapPanel Margin="0,4,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                            <TextBlock Text="Name" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="PremiumNameBox" Style="{StaticResource Txt}" Width="100"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                            <TextBlock Text="balance cmd" Style="{StaticResource Lbl}" Margin="0,0,4,0"/>
+                            <TextBox x:Name="PremiumBalanceCmdBox" Style="{StaticResource Txt}" Width="90"
+                                     ToolTip="The command viewers use to check their premium coins (default !gems). !&lt;premium name&gt; works too."/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBlock Text="mod give cmd" Style="{StaticResource Lbl}" Margin="0,0,4,0"/>
+                            <TextBox x:Name="PremiumGiveCmdBox" Style="{StaticResource Txt}" Width="100"
+                                     ToolTip="You and your mods type this to fix a missed sub or gift: !givegems &lt;user&gt; &lt;amount&gt; (a negative amount takes coins away)."/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                            <TextBlock Text="Twitch sub: Tier 1 / Prime" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="PremiumTier1Box" Style="{StaticResource Num}"
+                                     ToolTip="Premium coins for a Tier 1 or Prime sub. Also what a sub pays when the tier isn't known (TikTok subs, subs relayed by Social Stream Ninja)."/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                            <TextBlock Text="Tier 2" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="PremiumTier2Box" Style="{StaticResource Num}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBlock Text="Tier 3" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="PremiumTier3Box" Style="{StaticResource Num}"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="TikTok gifts pay" Style="{StaticResource Lbl}"/>
+                        <TextBox x:Name="PremiumRateBox" Style="{StaticResource Num}"
+                                 ToolTip="Premium coins per TikTok coin. 1 = a 100-coin gift pays 100. Under 1 works too (0.25 = one per four coins); the leftover fraction is kept for the viewer's next gift."/>
+                        <TextBlock Text="per TikTok coin" Style="{StaticResource Lbl}" Margin="6,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Text="Gift subs pay the gifter the tier's value for every sub gifted; anonymous gifts pay nobody. Give a redeem a 💎 price below and it costs premium coins instead of points, and only fires when the command is typed. Every coin in and out is written to premium-ledger.log in the Game Hunter data folder."/>
+
                     <TextBlock Text="POINT REDEEMS (STREAM EFFECTS)" Style="{StaticResource SecHdr}"/>
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,0,0,6" TextWrapping="Wrap"
                                Text="Chat commands that spend points to fire an effect on the overlay. Custom = your own sound and/or image. ▶ tests the effect (no points needed). Tick &quot;mid-sentence&quot; to let a redeem — a video one included — fire on its word anywhere in a message, the way sound alerts do; set the cost to 0 to make it free."/>
@@ -351,9 +393,14 @@
                                             <ComboBox Width="150"
                                                       ItemsSource="{Binding MorphChoicesShared, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       SelectedItem="{Binding MorphPreset}"/>
+                                            <TextBlock Text="&#128142; price" Foreground="{DynamicResource ThemeTextDim}" FontSize="11"
+                                                       VerticalAlignment="Center" Margin="12,0,4,0"
+                                                       ToolTip="Premium coin price (0 = none). When set, this redeem costs premium coins instead of points, and it only fires when the command is typed — never mid-sentence."/>
+                                            <TextBox Text="{Binding PremiumCost, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource Num}" Width="52"/>
                                             <CheckBox Content="mid-sentence" IsChecked="{Binding MatchAnywhere}"
                                                       Tag="{Binding}" Click="MidSentence_Click"
-                                                      Style="{StaticResource Chk}" Margin="14,0,0,0" VerticalAlignment="Center"
+                                                      Style="{StaticResource Chk}" Margin="12,0,0,0" VerticalAlignment="Center"
                                                       ToolTip="Fire when this word turns up anywhere in a message, like a sound alert — not just as the first word. Whole words only. Ticking this sets the cost to 0, since nobody typed a command to buy anything; type a cost back in if you do want it to charge, and then a chatter who can't afford it is passed over quietly."/>
                                         </StackPanel>
                                         <Grid Margin="0,5,0,0">
@@ -367,7 +414,7 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="&#127918; In-game" Foreground="{DynamicResource ThemeTextDim}" FontSize="11"
                                                        VerticalAlignment="Center" Margin="0,0,6,0"
-                                                       ToolTip="Reach into the game itself. Needs BizHawk and the Game Hunter script — set that up in Settings → Alerts → Game Effects."/>
+                                                       ToolTip="Reach into the game itself. Needs BizHawk and the Game Hunter script — set that up in Settings → Tavern Control → Game Effects."/>
                                             <ComboBox Grid.Column="1" ItemsSource="{Binding GameEffectChoicesShared, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       DisplayMemberPath="Label" SelectedValuePath="Id"
                                                       SelectedValue="{Binding GameEffect, Mode=TwoWay}" Margin="0,0,6,0"

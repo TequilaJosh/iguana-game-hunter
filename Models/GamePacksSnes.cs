@@ -49,7 +49,7 @@ namespace GameTracker.Models
                                      List<GameMemoryEffect> pokes, params string[] avoid)
         {
             for (int i = 0; i < pokes.Count; i++) pokes[i].Id = id + "_" + (i + 1);
-            return new GamePack { Name = name, System = "SNES", Match = match, Avoid = avoid, Note = note, Pokes = pokes };
+            return new GamePack { Id = id, Name = name, System = "SNES", Match = match, Avoid = avoid, Note = note, Pokes = pokes };
         }
 
         // -----------------------------------------------------------------

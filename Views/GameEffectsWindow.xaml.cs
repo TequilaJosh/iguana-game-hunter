@@ -57,6 +57,7 @@ namespace GameTracker.Views
                 _rows.Add(new EffectRow(def, _working.OptionFor(def.Id)));
             EffectList.ItemsSource = _rows;
             PokeList.ItemsSource = _pokes;
+            PreviewList.ItemsSource = _preview;
 
             // Switches take effect as they're clicked, so a test fires under the rules on screen.
             EnabledChk.Click += (_, _) => _working.Enabled = EnabledChk.IsChecked == true;
@@ -136,20 +137,55 @@ namespace GameTracker.Views
 
         // ---- per-game pokes ----
 
-        /// <summary>One game in the picker: the one BizHawk has open, or one already saved.</summary>
+        /// <summary>
+        /// One game in the picker: the one BizHawk has open, one already saved, or a game we
+        /// have ready-made pokes for that hasn't been played yet (Pack set, no RomHash) — that
+        /// last kind is for looking, since pokes can only be saved against a real ROM.
+        /// </summary>
         public sealed class PokeGame
         {
             public string RomHash { get; init; } = string.Empty;
             public string GameName { get; init; } = string.Empty;
             public string System { get; init; } = string.Empty;
             public bool Live { get; init; }
+            public GamePack? Pack { get; init; }
+
+            /// <summary>Ready-made only: nothing saved, and not the game that's loaded.</summary>
+            public bool Browse => RomHash.Length == 0 && Pack != null;
 
             public string Name => GameName.Length > 0 ? GameName
                                 : RomHash.Length > 0 ? RomHash
                                 : "no game";
             public string Label => (Live ? "▶ " : "") + Name +
-                                   (System.Length > 0 && System != "NULL" ? "  (" + System + ")" : "");
+                                   (System.Length > 0 && System != "NULL" ? "  (" + System + ")" : "") +
+                                   (Browse ? "  · ready-made" : "");
         }
+
+        /// <summary>One ready-made poke, as the browse list shows it.</summary>
+        public sealed class PokePreview
+        {
+            public string Label { get; init; } = string.Empty;
+            public string Status { get; init; } = string.Empty;
+            public string Note { get; init; } = string.Empty;
+            public bool On { get; init; }
+
+            public static PokePreview From(GameMemoryEffect p)
+            {
+                var bits = new List<string> { p.Enabled ? "ready to go" : "off until you've tried it" };
+                if (p.Seconds > 0) bits.Add(p.Hold ? $"held for {p.Seconds:0.#} s" : $"lasts {p.Seconds:0.#} s");
+                if (p.Values.Length > 0) bits.Add("picks one at random");
+                return new PokePreview
+                {
+                    Label = p.Label,
+                    Status = string.Join(" · ", bits),
+                    Note = p.Note,
+                    On = p.Enabled,
+                };
+            }
+        }
+
+        private readonly ObservableCollection<PokePreview> _preview = new();
+        private string _pokePackId = string.Empty;
 
         /// <summary>
         /// Rebuild the picker: whatever BizHawk has open first, then every game with pokes
@@ -176,13 +212,29 @@ namespace GameTracker.Views
                 if (string.Equals(p.RomHash, _liveRom, StringComparison.OrdinalIgnoreCase)) continue;
                 _pokeGames.Add(new PokeGame { RomHash = p.RomHash, GameName = p.GameName, System = p.System });
             }
+
+            // Then every game with ready-made pokes that isn't up there already, so you can
+            // see what a game comes with before you've got it running.
+            var covered = _pokeGames.Select(g => GamePackCatalog.For(g.GameName, g.System))
+                                    .Where(p => p != null).ToHashSet();
+            foreach (var pack in GamePackCatalog.All
+                         .Where(p => !covered.Contains(p))
+                         .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+                _pokeGames.Add(new PokeGame { GameName = pack.Name, System = pack.System, Pack = pack });
             _fillingGames = false;
 
-            var pick = _pokeGames.FirstOrDefault(g =>
-                           string.Equals(g.RomHash, want, StringComparison.OrdinalIgnoreCase))
+            var wantPack = select == null ? _pokePackId : string.Empty;
+            var pick = (want.Length > 0
+                           ? _pokeGames.FirstOrDefault(g =>
+                                 string.Equals(g.RomHash, want, StringComparison.OrdinalIgnoreCase))
+                           : null)
+                       ?? (wantPack.Length > 0
+                           ? _pokeGames.FirstOrDefault(g => g.Browse &&
+                                 string.Equals(g.Pack!.Id, wantPack, StringComparison.OrdinalIgnoreCase))
+                           : null)
                        ?? _pokeGames.FirstOrDefault();
             PokeGameBox.SelectedItem = pick;        // fires PokeGame_Changed, which loads the list
-            if (pick == null) LoadPokes(null);      // nothing saved and nothing loaded
+            if (pick == null) LoadPokes(null);      // nothing saved, nothing loaded, no packs
             PokeGameBox.Visibility = _pokeGames.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -197,18 +249,48 @@ namespace GameTracker.Views
             _pokeRom = game?.RomHash ?? string.Empty;
             _pokeGameName = game?.GameName ?? string.Empty;
             _pokeSystem = game?.System ?? string.Empty;
+            _pokePackId = game?.Browse == true ? game.Pack!.Id : string.Empty;
 
             _pokes.Clear();
+            _preview.Clear();
             var profile = _working.Profiles.FirstOrDefault(p =>
                 string.Equals(p.RomHash, _pokeRom, StringComparison.OrdinalIgnoreCase));
             if (profile != null) foreach (var x in profile.Effects) _pokes.Add(x);
+
+            // A ready-made game nobody has played yet: show what it comes with, read-only.
+            if (game?.Browse == true)
+            {
+                var browse = game.Pack!;
+                foreach (var x in browse.Pokes) _preview.Add(PokePreview.From(x));
+                PokeList.Visibility = Visibility.Collapsed;
+                PreviewList.Visibility = Visibility.Visible;
+                AddPokeBtn.IsEnabled = false;
+                PackBtn.Visibility = Visibility.Collapsed;
+                var on = browse.Pokes.Count(x => x.Enabled);
+                PokeHint.Text = $"{browse.Name} comes with {browse.Pokes.Count} pokes" +
+                                (on < browse.Pokes.Count ? $" ({on} ready, the rest off until you've tried them)" : "") +
+                                $". Open it in BizHawk, then press + {browse.Name} pokes to copy them in and tune them" +
+                                " — or switch them on for chat in Tavern Control.";
+                return;
+            }
+            PokeList.Visibility = Visibility.Visible;
+            PreviewList.Visibility = Visibility.Collapsed;
 
             var known = _pokeRom.Length > 0;
             AddPokeBtn.IsEnabled = known;
 
             var pack = known ? GamePackCatalog.For(_pokeGameName, _pokeSystem) : null;
             PackBtn.Visibility = pack != null ? Visibility.Visible : Visibility.Collapsed;
-            if (pack != null) PackBtn.Content = "+ " + pack.Name + " pokes";
+            if (pack != null)
+            {
+                PackBtn.Content = "+ " + pack.Name + " pokes";
+                // Hover to see what you'd get before pressing it.
+                var have = _pokes.Select(x => x.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var missing = pack.Pokes.Where(x => !have.Contains(x.Label)).Select(x => "• " + x.Label).ToList();
+                PackBtn.ToolTip = missing.Count == 0
+                    ? $"All the {pack.Name} pokes are in already."
+                    : $"Adds {missing.Count} ready-made pokes, each yours to edit afterwards:\n" + string.Join("\n", missing);
+            }
 
             PokeHint.Text = !known
                 ? "Pokes write straight into a game's memory, so they belong to one game. " +
@@ -265,6 +347,7 @@ namespace GameTracker.Views
 
             var added = AddPack(CurrentProfile(), pack, _working.Profiles);
             foreach (var p in added) _pokes.Add(p);
+            PackBtn.ToolTip = $"All the {pack.Name} pokes are in already.";
 
             var off = added.Count(p => !p.Enabled);
             FooterHint.Text = added.Count == 0

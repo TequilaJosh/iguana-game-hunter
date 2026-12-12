@@ -1,0 +1,215 @@
+<Window x:Class="GameTracker.Views.TavernControlWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Tavern Control"
+        Width="760" Height="640"
+        MinWidth="660" MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None" ResizeMode="CanResize"
+        Icon="/iguana-eye.ico"
+        Background="{DynamicResource ScaleBrush}">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="32" ResizeBorderThickness="6"
+                            GlassFrameThickness="0" CornerRadius="0"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <Style x:Key="SmallBtn" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource ThemeSurface2}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccent}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="3"
+                                Padding="{TemplateBinding Padding}" BorderBrush="{DynamicResource ThemeAccentDeep}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource ThemeAccentDeep}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ThemeBg}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ActionBtn" TargetType="Button" BasedOn="{StaticResource SmallBtn}">
+            <Setter Property="Background" Value="{DynamicResource ThemeAccentDeep}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeBg}"/>
+            <Setter Property="Padding" Value="18,5"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+        <Style x:Key="InputBox" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource ThemeSurface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeText}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource ThemeAccent}"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Chk" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextDim}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="ColHdr" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccent}"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+    </Window.Resources>
+
+    <Border BorderBrush="{DynamicResource ThemeAccentDeep}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="32"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Title bar -->
+            <Border Grid.Row="0" Background="{DynamicResource ThemeBg}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="0,0,0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                        <Image Source="/iguana-eye.ico" Width="16" Height="16" Margin="0,0,8,0"
+                               VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <TextBlock Text="TAVERN CONTROL" Foreground="{DynamicResource ThemeAccent}" FontSize="11"
+                                   FontWeight="Bold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="&#x2715;" Click="Cancel_Click"
+                            Style="{StaticResource WindowCloseButton}" Height="32"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                </Grid>
+            </Border>
+
+            <!-- What this is -->
+            <TextBlock Grid.Row="1" Margin="14,12,14,0" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap"
+                       Text="Ready-made effects for the game you're playing, bought by chat with their own commands — no redeems to set up. Pick the game, tick what chat may do, and set each one's command and price in points or 💎 premium gems. Viewers type !effects to see the list. Needs Game Effects switched on and BizHawk running the Game Hunter script."/>
+
+            <!-- Which game -->
+            <Grid Grid.Row="2" Margin="14,10,14,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="340"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Game" Foreground="{DynamicResource ThemeTextDim}" FontSize="12"
+                           VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <ComboBox Grid.Column="1" x:Name="GameBox" DisplayMemberPath="Label" FontSize="12"
+                          SelectionChanged="Game_Changed"
+                          ToolTip="Every game Game Hunter has ready-made effects for. The one BizHawk has open comes first."/>
+                <TextBlock Grid.Column="2" x:Name="LoadedText" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
+                           Foreground="{DynamicResource ThemeTextFaint}" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+
+            <!-- This game's switch + its note -->
+            <StackPanel Grid.Row="3" Margin="14,8,14,0">
+                <CheckBox x:Name="LiveChk" Content="Chat can buy these with commands" Style="{StaticResource Chk}"
+                          Foreground="{DynamicResource ThemeText}"
+                          ToolTip="Off: the commands below do nothing for this game. Redeems you pointed at its effects still work."/>
+                <TextBlock x:Name="PackNote" Margin="0,4,0,0" Foreground="{DynamicResource ThemeTextFaint}" FontSize="10" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <!-- The effects -->
+            <DockPanel Grid.Row="5" Margin="14,10,14,0">
+                <Grid DockPanel.Dock="Top" Margin="2,0,2,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="30"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="126"/>
+                        <ColumnDefinition Width="66"/>
+                        <ColumnDefinition Width="96"/>
+                        <ColumnDefinition Width="40"/>
+                        <ColumnDefinition Width="17"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="ON" Style="{StaticResource ColHdr}"/>
+                    <TextBlock Grid.Column="1" Text="EFFECT" Style="{StaticResource ColHdr}"/>
+                    <TextBlock Grid.Column="2" Text="COMMAND" Style="{StaticResource ColHdr}"/>
+                    <TextBlock Grid.Column="3" Text="PRICE" Style="{StaticResource ColHdr}"/>
+                    <TextBlock Grid.Column="4" Text="PAID IN" Style="{StaticResource ColHdr}"/>
+                </Grid>
+                <ScrollViewer VerticalScrollBarVisibility="Visible">
+                    <ItemsControl x:Name="EffectList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="30"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="126"/>
+                                        <ColumnDefinition Width="66"/>
+                                        <ColumnDefinition Width="96"/>
+                                        <ColumnDefinition Width="40"/>
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox Grid.Column="0" IsChecked="{Binding Enabled, Mode=TwoWay}" Style="{StaticResource Chk}"
+                                              VerticalAlignment="Center" ToolTip="Chat can buy this one"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <TextBlock Text="{Binding Label}" Foreground="{DynamicResource ThemeText}" FontSize="12"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/>
+                                        <TextBlock Text="{Binding Note}" Foreground="{DynamicResource ThemeTextFaint}" FontSize="10"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Note}"/>
+                                    </StackPanel>
+                                    <TextBox Grid.Column="2" Text="{Binding Command, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource InputBox}" Margin="0,0,6,0" VerticalAlignment="Center"
+                                             ToolTip="What chat types to buy it, e.g. !heal"/>
+                                    <TextBox Grid.Column="3" Text="{Binding Price, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource InputBox}" Margin="0,0,6,0" VerticalAlignment="Center"
+                                             ToolTip="How much it costs. 0 = free."/>
+                                    <ComboBox Grid.Column="4" SelectedIndex="{Binding PayIndex, Mode=TwoWay}" FontSize="12"
+                                              Margin="0,0,6,0" VerticalAlignment="Center"
+                                              ToolTip="Points, or 💎 premium gems (earned from subs, gift subs and TikTok gifts)">
+                                        <ComboBoxItem Content="points"/>
+                                        <ComboBoxItem Content="&#128142; gems"/>
+                                    </ComboBox>
+                                    <Button Grid.Column="5" Content="&#9654;" Tag="{Binding}" Click="Test_Click"
+                                            Style="{StaticResource SmallBtn}" Margin="0" VerticalAlignment="Center"
+                                            ToolTip="Try it in the game right now (free, on or off)"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+
+            <!-- Footer -->
+            <Grid Grid.Row="6" Margin="14,10,14,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="All on" Click="AllOn_Click" Style="{StaticResource SmallBtn}"/>
+                    <Button Content="All off" Click="AllOff_Click" Style="{StaticResource SmallBtn}"/>
+                </StackPanel>
+                <TextBlock Grid.Column="1" x:Name="FooterHint" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11"
+                           VerticalAlignment="Center" TextWrapping="Wrap" Margin="6,0,10,0"
+                           Text="▶ fires for real, free. Effects marked (test me) haven't been seen working yet — try them before turning them on."/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Cancel" Click="Cancel_Click" Style="{StaticResource SmallBtn}"/>
+                    <Button Content="Save" Click="Save_Click" Style="{StaticResource ActionBtn}"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

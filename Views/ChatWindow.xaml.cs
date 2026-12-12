@@ -427,12 +427,39 @@ namespace GameTracker.Views
                 return;
             }
 
+            // "!gems" (or "!<premium name>") -> premium balance. Checked before points so a
+            // premium name that happens to match the points command still answers for gems.
+            if (_features.PremiumEnabled && IsPremiumBalanceCommand(cmd))
+            {
+                var gems = PremiumService.Get(m.Platform, m.User ?? string.Empty);
+                OverlayServer.Toast($"{m.User} has {gems} {_features.PremiumName} 💎");
+                SendChatReply($"@{m.User} you have {gems} {_features.PremiumName} 💎", m.Platform);
+                return;
+            }
+
+            // "!givegems <user> <amount>" -> broadcaster/mods put right a missed sub or gift
+            // (a negative amount takes coins away). Same platform as the person giving.
+            if (_features.PremiumEnabled && IsPremiumGiveCommand(cmd))
+            {
+                HandlePremiumGive(m, parts.Length == 2 ? parts[1] : string.Empty);
+                return;
+            }
+
+            // "!effects" -> what chat can do to the game that's loaded, and what each costs.
+            if (string.Equals(cmd, "!effects", StringComparison.OrdinalIgnoreCase) && LivePackEffects() is { } menu)
+            {
+                SendChatReplyOrToast(m, menu);
+                return;
+            }
+
             // "!points" (or "!<points name>") -> balance toast + optional chat reply.
             if (_features.PointsEnabled && IsBalanceCommand(cmd))
             {
                 var bal = PointsService.Get(m.Platform, m.User);
-                OverlayServer.Toast($"{m.User} has {bal} {_features.PointsName}");
-                SendChatReply($"@{m.User} you have {bal} {_features.PointsName}", m.Platform);
+                var gems = _features.PremiumEnabled ? PremiumService.Get(m.Platform, m.User) : 0;
+                var extra = gems > 0 ? $" and {gems} {_features.PremiumName} 💎" : "";
+                OverlayServer.Toast($"{m.User} has {bal} {_features.PointsName}{extra}");
+                SendChatReply($"@{m.User} you have {bal} {_features.PointsName}{extra}", m.Platform);
                 return;
             }
 
@@ -444,6 +471,10 @@ namespace GameTracker.Views
             var typed = _features.Redeems.FindIndex(r =>
                 string.Equals(r.Command.Trim(), cmd, StringComparison.OrdinalIgnoreCase));
             if (typed >= 0) hits.Add((typed, -1, false));   // -1: the command goes first
+
+            // Tavern Control: a ready-made effect for the game that's loaded, bought with its
+            // own command. A redeem on the same command wins, so nothing set up before changes.
+            if (typed < 0 && TryPackCommand(m, cmd)) return;
 
             // A line of the shape "<user> redeemed <reward>" is an announcement, not someone
             // saying the word — ours, another bot's, or Twitch's own relay. It never counts
@@ -473,7 +504,22 @@ namespace GameTracker.Views
             if (!AlertQueue.HasRoom) return;   // backed up: don't charge for an alert that won't play
             var r = _features.Redeems[idx];
 
-            if (_features.PointsEnabled && r.Cost > 0 &&
+            // A premium price replaces the points price. Premium redeems only fire when the
+            // command is typed: saying the word mid-sentence never spends real-money coins.
+            bool premium = _features.PremiumEnabled && r.PremiumCost > 0;
+            if (premium)
+            {
+                if (midSentence) return;
+                if (!PremiumService.TrySpend(m.Platform, m.User, r.PremiumCost, $"redeemed {r.Command.Trim()}"))
+                {
+                    var short_ = r.PremiumCost - PremiumService.Get(m.Platform, m.User);
+                    OverlayServer.Toast($"{m.User} needs {short_} more {_features.PremiumName} for {r.Command}");
+                    SendChatReply($"@{m.User} you need {short_} more {_features.PremiumName} 💎 for {r.Command}", m.Platform);
+                    return;
+                }
+                PremiumService.Save();
+            }
+            else if (_features.PointsEnabled && r.Cost > 0 &&
                 !PointsService.TrySpend(m.Platform, m.User, r.Cost))
             {
                 // Only nag when they actually typed the command. Someone who merely used the
@@ -484,7 +530,7 @@ namespace GameTracker.Views
                 SendChatReply($"@{m.User} you need {missing} more {_features.PointsName} for {r.Command}", m.Platform);
                 return;
             }
-            PointsService.Save();
+            if (!premium) PointsService.Save();
 
             var user = m.User;
             var platform = m.Platform;
@@ -529,7 +575,13 @@ namespace GameTracker.Views
                                    string.IsNullOrWhiteSpace(r.MorphPreset);
                     if (gameOnly)
                     {
-                        if (_features.PointsEnabled && r.Cost > 0)
+                        if (premium)
+                        {
+                            PremiumService.Add(m.Platform, m.User, r.PremiumCost, $"refund {r.Command.Trim()}: game effect didn't fire");
+                            PremiumService.Save();
+                            why += $" — {_features.PremiumName} refunded";
+                        }
+                        else if (_features.PointsEnabled && r.Cost > 0)
                         {
                             PointsService.Add(m.Platform, m.User, r.Cost);
                             PointsService.Save();
@@ -569,15 +621,21 @@ namespace GameTracker.Views
             {
                 case ChatEventKind.Gift:
                     StreamStatsService.CountGift(m.User, m.CoinValue);
-                    HandleGiftAlert(m, user);
+                    HandleGiftAlert(m, user, CreditPremiumForGift(m));
                     break;
                 case ChatEventKind.Follow:
                     StreamStatsService.CountFollow();
                     AnnounceEvent("follow", user, m.Platform, $"{user} followed 💚", 0, toast: false);
                     break;
                 case ChatEventKind.Subscribe:
+                    // With the direct Twitch connection up, Twitch's own sub notices (tier,
+                    // gift count) arrive there. SSN's relay of the same sub says less and
+                    // would count and pay it twice, so it's dropped.
+                    if (!m.HasSubDetails && m.Platform == "twitch" && _twitch.IsConnected) break;
                     StreamStatsService.CountSubscribe();
-                    AnnounceEvent("sub", user, m.Platform, $"{user} subscribed ⭐", 0, toast: true);
+                    var subText = string.IsNullOrWhiteSpace(m.EventText) ? "subscribed" : m.EventText;
+                    AnnounceEvent("sub", user, m.Platform, $"{user} {subText} ⭐" + PremiumSuffix(CreditPremiumForSub(m)),
+                        0, toast: true);
                     break;
                 case ChatEventKind.Share:
                     AnnounceEvent("share", user, m.Platform, $"{user} shared the stream 🔗", 0, toast: true);
@@ -589,7 +647,7 @@ namespace GameTracker.Views
             }
         }
 
-        private void HandleGiftAlert(ChatMessage m, string user)
+        private void HandleGiftAlert(ChatMessage m, string user, long premium = 0)
         {
             var tier = PickCoinTier(m.CoinValue);
             if (_features.GiftAlertsEnabled && tier != null)
@@ -602,8 +660,222 @@ namespace GameTracker.Views
             var label = string.IsNullOrWhiteSpace(m.GiftName) ? "a gift" : m.GiftName;
             var combo = m.Repeat > 1 ? $"{m.Repeat}× " : "";
             var coins = m.CoinValue > 0 ? $" ({m.CoinValue} 🪙)" : "";
-            AnnounceEvent("gift", user, m.Platform, $"{user} sent {combo}{label}{coins}", m.CoinValue,
+            AnnounceEvent("gift", user, m.Platform, $"{user} sent {combo}{label}{coins}" + PremiumSuffix(premium), m.CoinValue,
                 toast: true, confetti: m.CoinValue >= 100);
+        }
+
+        // ─── Tavern Control: ready-made game effects bought with their own commands ───
+
+        // The pack for the loaded game, if chat may buy from it right now.
+        // Replies in the asker's chat when SSN can send; otherwise an overlay toast, so the
+        // answer still shows somewhere (same as !ghhelp).
+        private void SendChatReplyOrToast(ChatMessage m, string text)
+        {
+            if (_features.ReplyInChat && _ssn.IsConnected) SendChatReply($"@{m.User} {text}", m.Platform);
+            else OverlayServer.Toast(text);
+        }
+
+        private static GamePack? LivePack()
+        {
+            var set = GameEffectService.Settings;
+            if (!set.Enabled) return null;
+            var pack = GameEffectService.LoadedPack();
+            return pack != null && set.IsPackLive(pack.Id) ? pack : null;
+        }
+
+        private static string ChatLabel(string label) =>
+            Regex.Replace(label ?? string.Empty, @"\s*\(test me\)", "", RegexOptions.IgnoreCase).Trim();
+
+        private string PriceText(PackEffectChoice c) =>
+            c.Price <= 0 ? "free"
+            : c.Gems ? $"💎{c.Price}"
+            : _features.PointsEnabled ? c.Price.ToString() : "free";
+
+        /// <summary>"King's Field: !fullheal 100 · !hurtthem 💎50 …", or null when nothing's on sale.</summary>
+        private string? LivePackEffects()
+        {
+            var pack = LivePack();
+            if (pack == null) return null;
+            var set = GameEffectService.Settings;
+            var on = pack.Pokes.Select(p => (Poke: p, Choice: set.ChoiceFor(p)))
+                         .Where(x => x.Choice.Enabled && x.Choice.Command.Length > 1)
+                         .Where(x => !x.Choice.Gems || _features.PremiumEnabled)
+                         .ToList();
+            if (on.Count == 0) return $"Nothing to buy in {pack.Name} right now.";
+            var text = $"{pack.Name}:";
+            int shown = 0;
+            foreach (var (_, c) in on)
+            {
+                var item = $" {c.Command} ({PriceText(c)})";
+                if (text.Length + item.Length > 400) break;   // one chat line
+                text += (shown == 0 ? "" : " ·") + item;
+                shown++;
+            }
+            if (shown < on.Count) text += $" · +{on.Count - shown} more";
+            return text;
+        }
+
+        private bool TryPackCommand(ChatMessage m, string cmd)
+        {
+            var pack = LivePack();
+            if (pack == null) return false;
+            var set = GameEffectService.Settings;
+            foreach (var poke in pack.Pokes)
+            {
+                var c = set.ChoiceFor(poke);
+                if (!c.Enabled || !string.Equals(c.Command, cmd, StringComparison.OrdinalIgnoreCase)) continue;
+                BuyPackEffect(m, poke, c);
+                return true;
+            }
+            return false;
+        }
+
+        private void BuyPackEffect(ChatMessage m, GameMemoryEffect poke, PackEffectChoice c)
+        {
+            var user = m.User ?? string.Empty;
+            var what = ChatLabel(poke.Label);
+            bool gems = c.Gems && c.Price > 0;
+            bool points = !c.Gems && c.Price > 0 && _features.PointsEnabled;
+
+            if (gems && !_features.PremiumEnabled)
+            {
+                SendChatReply($"@{user} {what} is paid for in premium coins, and those aren't switched on.", m.Platform);
+                return;
+            }
+            if (gems && !PremiumService.TrySpend(m.Platform, user, c.Price, $"bought {what} ({c.Command})"))
+            {
+                var need = c.Price - PremiumService.Get(m.Platform, user);
+                SendChatReply($"@{user} you need {need} more {_features.PremiumName} 💎 for {c.Command}", m.Platform);
+                return;
+            }
+            if (points && !PointsService.TrySpend(m.Platform, user, c.Price))
+            {
+                var need = c.Price - PointsService.Get(m.Platform, user);
+                SendChatReply($"@{user} you need {need} more {_features.PointsName} for {c.Command}", m.Platform);
+                return;
+            }
+            if (gems) PremiumService.Save();
+            if (points) PointsService.Save();
+
+            var outcome = GameEffectService.Fire(poke.Id, user);
+            if (outcome != GameEffectService.FireResult.Fired)
+            {
+                // Nothing happened, so nothing is kept.
+                var why = GameEffectService.Explain(outcome, what, GameEffectService.CooldownLeft(poke.Id));
+                if (gems)
+                {
+                    PremiumService.Add(m.Platform, user, c.Price, $"refund {c.Command}: {outcome}");
+                    PremiumService.Save();
+                    why += $" — {_features.PremiumName} refunded";
+                }
+                else if (points)
+                {
+                    PointsService.Add(m.Platform, user, c.Price);
+                    PointsService.Save();
+                    why += " — points refunded";
+                }
+                SendChatReply($"@{user} {why}", m.Platform);
+                return;
+            }
+
+            StreamStatsService.CountRedeem();
+            OverlayServer.Toast($"🎮 {user} set off {what}", confetti: false);
+            OverlayServer.PushActivity("redeem", user, $"{user} set off {what}", m.Platform);
+            if (GameEffectService.Settings.AnnounceInChat)
+                SendChatReply(poke.Seconds > 0 ? $"🎮 @{user} set off {what} for {poke.Seconds:0}s" : $"🎮 @{user} set off {what}",
+                              m.Platform);
+        }
+
+        // ─── Premium coins: earned from subs, gift subs and TikTok gifts ───
+
+        // What one sub of this tier is worth. Unknown tier (SSN relays, TikTok subs) = Tier 1.
+        private int PremiumForTier(int tier) => tier switch
+        {
+            3 => _features.PremiumTier3,
+            2 => _features.PremiumTier2,
+            _ => _features.PremiumTier1,
+        };
+
+        /// <summary>Pay the subscriber, or the gifter (per sub gifted). Returns what was credited.</summary>
+        private long CreditPremiumForSub(ChatMessage m)
+        {
+            if (!_features.PremiumEnabled || string.IsNullOrWhiteSpace(m.User)) return 0;   // anonymous gifts pay nobody
+            if (!PremiumService.TryClaim(m.Platform, m.User, m.SourceId, $"sub{m.SubTier}x{m.GiftSubCount}")) return 0;   // a replay, already paid
+            long each = Math.Max(0, PremiumForTier(m.SubTier));
+            long amount = each * Math.Max(1, m.GiftSubCount);
+            if (amount <= 0) return 0;
+            var why = m.GiftSubCount > 0
+                ? $"gifted {m.GiftSubCount} sub(s), tier {Math.Max(1, m.SubTier)}"
+                : $"sub, tier {Math.Max(1, m.SubTier)}";
+            PremiumService.Add(m.Platform, m.User, amount, $"{m.Platform} {why}");
+            PremiumService.Save();
+            ThankForPremium(m, amount);
+            return amount;
+        }
+
+        /// <summary>TikTok gifts pay by coin value at the streamer's rate. Other platforms'
+        /// "gifts" (bits, super chats) are in other units and don't pay premium coins.</summary>
+        private long CreditPremiumForGift(ChatMessage m)
+        {
+            if (!_features.PremiumEnabled || string.IsNullOrWhiteSpace(m.User)) return 0;
+            if (m.Platform != "tiktok" || m.CoinValue <= 0) return 0;
+            if (!PremiumService.TryClaim(m.Platform, m.User, m.SourceId, $"{m.GiftName}x{m.Repeat}={m.CoinValue}")) return 0;   // a replay, already paid
+            var gift = string.IsNullOrWhiteSpace(m.GiftName) ? "gift" : m.GiftName;
+            var combo = m.Repeat > 1 ? $"{m.Repeat}x " : "";
+            long amount = PremiumService.AddAtRate(m.Platform, m.User, m.CoinValue, _features.PremiumPerTikTokCoin,
+                $"tiktok {combo}{gift} worth {m.CoinValue} coins");
+            if (amount <= 0) { PremiumService.Save(); return 0; }   // a fraction carried over
+            PremiumService.Save();
+            ThankForPremium(m, amount);
+            return amount;
+        }
+
+        private void ThankForPremium(ChatMessage m, long amount)
+        {
+            var bal = PremiumService.Get(m.Platform, m.User);
+            SendChatReply($"@{m.User} thank you! +{amount} {_features.PremiumName} 💎 (you have {bal})", m.Platform);
+        }
+
+        private string PremiumSuffix(long amount) =>
+            amount > 0 ? $" · +{amount} {_features.PremiumName} 💎" : "";
+
+        private void HandlePremiumGive(ChatMessage m, string args)
+        {
+            var giveCmd = PremiumGiveCommand();
+            if (!m.IsMod)
+            {
+                SendChatReply($"@{m.User} only the streamer and mods can use {giveCmd}", m.Platform);
+                return;
+            }
+            var bits = args.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (bits.Length < 2 || !long.TryParse(bits[1], out var amount) || amount == 0)
+            {
+                SendChatReply($"@{m.User} usage: {giveCmd} <user> <amount> (negative takes away)", m.Platform);
+                return;
+            }
+            var target = bits[0].TrimStart('@');
+            amount = Math.Clamp(amount, -1_000_000, 1_000_000);
+            var bal = PremiumService.Add(m.Platform, target, amount, $"{(amount > 0 ? "given" : "taken")} by {m.User} via {giveCmd}");
+            PremiumService.Save();
+            var verb = amount > 0 ? $"gave {target} {amount}" : $"took {-amount} from {target}";
+            OverlayServer.Toast($"💎 {m.User} {verb} {_features.PremiumName}");
+            SendChatReply($"@{m.User} {verb} {_features.PremiumName} — {target} now has {bal}", m.Platform);
+        }
+
+        private string PremiumGiveCommand() =>
+            string.IsNullOrWhiteSpace(_features.PremiumGiveCommand) ? "!givegems" : _features.PremiumGiveCommand.Trim();
+
+        private bool IsPremiumGiveCommand(string cmd) =>
+            string.Equals(cmd, PremiumGiveCommand(), StringComparison.OrdinalIgnoreCase);
+
+        private string PremiumBalanceCommand() =>
+            string.IsNullOrWhiteSpace(_features.PremiumBalanceCommand) ? "!gems" : _features.PremiumBalanceCommand.Trim();
+
+        private bool IsPremiumBalanceCommand(string cmd)
+        {
+            if (string.Equals(cmd, PremiumBalanceCommand(), StringComparison.OrdinalIgnoreCase)) return true;
+            var custom = "!" + new string((_features.PremiumName ?? "").Where(char.IsLetterOrDigit).ToArray());
+            return custom.Length > 1 && string.Equals(cmd, custom, StringComparison.OrdinalIgnoreCase);
         }
 
         // The highest-threshold tier a gift qualifies for (null if none configured/qualify).
@@ -663,7 +935,10 @@ namespace GameTracker.Views
             {
                 case "commands":
                 case "command":
-                    text = $"Commands: {balanceCmd} = your {pointsName} · !request <game> = suggest a game · " +
+                    text = $"Commands: {balanceCmd} = your {pointsName} · " +
+                           (_features.PremiumEnabled ? $"{PremiumBalanceCommand()} = your {_features.PremiumName} · " : "") +
+                           (LivePack() != null ? "!effects = what you can do to the game · " : "") +
+                           "!request <game> = suggest a game · " +
                            "!vote <#> = vote in the poll · !roll 3d6 = roll dice · !ghhelp redeems = spendable rewards";
                     break;
 
@@ -674,7 +949,9 @@ namespace GameTracker.Views
                     var redeems = _features.Redeems
                         .Where(r => !string.IsNullOrWhiteSpace(r.Command) && r.Command.Trim() != "!")
                         .Take(8)
-                        .Select(r => r.Cost > 0 ? $"{r.Command.Trim()} ({r.Cost})" : r.Command.Trim())
+                        .Select(r => _features.PremiumEnabled && r.PremiumCost > 0
+                            ? $"{r.Command.Trim()} ({r.PremiumCost} {_features.PremiumName})"
+                            : r.Cost > 0 ? $"{r.Command.Trim()} ({r.Cost})" : r.Command.Trim())
                         .ToList();
                     int more = Math.Max(0, _features.Redeems.Count(r => !string.IsNullOrWhiteSpace(r.Command)) - 8);
                     text = redeems.Count == 0
@@ -692,8 +969,19 @@ namespace GameTracker.Views
                            $"Check yours with {balanceCmd}.";
                     break;
 
+                case "premium":
+                case "gems":
+                    if (!_features.PremiumEnabled) goto default;
+                    text = $"{_features.PremiumName} 💎 come from supporting the stream: " +
+                           $"Twitch sub {_features.PremiumTier1} (Tier 2 {_features.PremiumTier2}, Tier 3 {_features.PremiumTier3}), " +
+                           "gift subs pay the gifter the same per sub, " +
+                           $"TikTok gifts {_features.PremiumPerTikTokCoin:0.##} per coin. " +
+                           $"Spend them on premium redeems (!ghhelp redeems). Check yours with {PremiumBalanceCommand()}.";
+                    break;
+
                 default:
-                    text = "Help topics: !ghhelp commands · !ghhelp redeems · !ghhelp points";
+                    text = "Help topics: !ghhelp commands · !ghhelp redeems · !ghhelp points" +
+                           (_features.PremiumEnabled ? " · !ghhelp premium" : "");
                     break;
             }
 

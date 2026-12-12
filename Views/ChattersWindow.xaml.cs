@@ -47,6 +47,9 @@ namespace GameTracker.Views
                     Points = features.PointsEnabled
                         ? PointsService.Get(c.Platform, c.User).ToString()
                         : string.Empty,
+                    // Premium coins only show for viewers who have some, so the list stays quiet.
+                    Premium = features.PremiumEnabled && PremiumService.Get(c.Platform, c.User) is var g && g > 0
+                        ? $"💎{g}" : string.Empty,
                 });
             }
             TitleText.Text = $"CHATTERS ({chatters.Count})";
@@ -71,6 +74,7 @@ namespace GameTracker.Views
             public Brush SymbolBrush { get; set; } = Brushes.Gray;
             public Brush DotBrush { get; set; } = Brushes.Gray;
             public string Points { get; set; } = string.Empty;
+            public string Premium { get; set; } = string.Empty;
         }
     }
 }

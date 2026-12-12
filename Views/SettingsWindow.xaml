@@ -140,6 +140,7 @@
                         <Button x:Name="NavVoiceMorph" Content="🎙  Voice Morph" Style="{StaticResource NavBtn}" Click="Nav_Click"
                                 ToolTip="Build and save your morphed voices (the voice mixer)"/>
                         <Button x:Name="NavAlerts" Content="🔔  Alerts" Style="{StaticResource NavBtn}" Click="Nav_Click"/>
+                        <Button x:Name="NavTavern" Content="🕹  Tavern Control" Style="{StaticResource NavBtn}" Click="Nav_Click"/>
                         <Button x:Name="NavOverlay" Content="🖼  Overlays" Style="{StaticResource NavBtn}" Click="Nav_Click"/>
                         <Button x:Name="NavGoals" Content="🎯  Goals" Style="{StaticResource NavBtn}" Click="Nav_Click"/>
                         <Button x:Name="NavCounters" Content="🔢  Counters" Style="{StaticResource NavBtn}" Click="Nav_Click"/>
@@ -385,15 +386,28 @@
                         <StackPanel>
                             <TextBlock Text="ALERTS" Style="{StaticResource SecHdr}"/>
                             <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"
-                                       Text="On-stream reactions: sounds for chat commands, tiered alerts for gifts, and letting chat loose on the game itself."/>
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="&#128266; Sound Alerts" Click="SoundAlerts_Click" Style="{StaticResource Btn}" Margin="0,0,8,0"
+                                       Text="On-stream reactions: sounds for chat commands and tiered alerts for gifts."/>
+                            <WrapPanel>
+                                <Button Content="&#128266; Sound Alerts" Click="SoundAlerts_Click" Style="{StaticResource Btn}" Margin="0,0,8,8"
                                         ToolTip="Chat commands that play your own sound files"/>
-                                <Button Content="&#127873; Gift Alerts" Click="GiftAlerts_Click" Style="{StaticResource Btn}" Margin="0,0,8,0"
+                                <Button Content="&#127873; Gift Alerts" Click="GiftAlerts_Click" Style="{StaticResource Btn}" Margin="0,0,0,8"
                                         ToolTip="Tiered sound + effect alerts for TikTok gifts (by coin value)"/>
-                                <Button Content="&#127918; Game Effects" Click="GameEffects_Click" Style="{StaticResource Btn}"
-                                        ToolTip="Let chat mess with the game you're playing (BizHawk)"/>
-                            </StackPanel>
+                            </WrapPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ===== Tavern Control: chat plays the game ===== -->
+                    <ScrollViewer x:Name="PanelTavern" VerticalScrollBarVisibility="Auto" Padding="18,14,18,16" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Text="TAVERN CONTROL" Style="{StaticResource SecHdr}"/>
+                            <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"
+                                       Text="Let chat reach into the game you're playing in BizHawk. Tavern Control lists the ready-made effects for each game Game Hunter knows: switch each on or off and price it in points or 💎 gems, and chat buys them with their own commands. Game Effects is the full workshop: the master switch, cooldowns, BizHawk, your own pokes and the universal effects that work in any game."/>
+                            <WrapPanel>
+                                <Button x:Name="TavernControlBtn" Content="&#128377; Tavern Control" Click="TavernControl_Click" Style="{StaticResource Btn}" Margin="0,0,8,8"
+                                        ToolTip="Ready-made effects for the game you're playing: switch each on or off and price it in points or 💎 gems. Chat buys them with their own commands."/>
+                                <Button x:Name="GameEffectsBtn" Content="&#127918; Game Effects" Click="GameEffects_Click" Style="{StaticResource Btn}" Margin="0,0,0,8"
+                                        ToolTip="The master switch, cooldowns, BizHawk and your own effects for the game you're playing"/>
+                            </WrapPanel>
                         </StackPanel>
                     </ScrollViewer>
 

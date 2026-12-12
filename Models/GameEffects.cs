@@ -109,6 +109,31 @@ namespace GameTracker.Models
         public bool Enabled { get; set; } = true;
     }
 
+    /// <summary>
+    /// The streamer's choices for one ready-made pack effect in the Tavern Control section:
+    /// whether chat can buy it, the command that buys it, and its price in points or premium
+    /// gems. Only what the streamer changed is stored; a missing entry means the defaults.
+    /// </summary>
+    public sealed class PackEffectChoice
+    {
+        public string Id { get; set; } = string.Empty;       // the pack poke's id, e.g. "kf_1"
+        public bool Enabled { get; set; } = true;
+        public string Command { get; set; } = string.Empty;  // "!heal"; empty = made from the name
+        public int Price { get; set; } = PackEffectChoice.DefaultPrice;
+        public bool Gems { get; set; }                       // true = costs premium gems, not points
+
+        public const int DefaultPrice = 100;
+
+        /// <summary>"Full heal" → "!fullheal": letters and digits of the name, lowercased.</summary>
+        public static string CommandFrom(string label)
+        {
+            var core = new string((label ?? string.Empty)
+                .TakeWhile(c => c != '(')                 // "Tired arms (15 s)" → "tiredarms"
+                .Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+            return core.Length == 0 ? string.Empty : "!" + core;
+        }
+    }
+
     /// <summary>Everything that belongs to one game, matched on the ROM hash BizHawk reports.</summary>
     public sealed class GameRomProfile
     {
@@ -165,6 +190,32 @@ namespace GameTracker.Models
 
         /// <summary>Per-game memory pokes.</summary>
         public List<GameRomProfile> Profiles { get; set; } = new();
+
+        /// <summary>
+        /// Packs whose effects chat can buy with their own commands (Tavern Control), by pack
+        /// id. Off until the streamer switches a game on, so adding packs never surprises anyone.
+        /// </summary>
+        public List<string> LivePacks { get; set; } = new();
+
+        /// <summary>Tavern Control choices per pack effect (on/off, command, price).</summary>
+        public List<PackEffectChoice> PackChoices { get; set; } = new();
+
+        public bool IsPackLive(string packId) =>
+            LivePacks.Any(p => string.Equals(p, packId, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// The choice for one pack effect, filled in with the defaults if the streamer never
+        /// touched it: on if the pack ships it on, a command made from its name, 100 points.
+        /// Returns a detached copy when there's no stored entry — store it to keep changes.
+        /// </summary>
+        public PackEffectChoice ChoiceFor(GameMemoryEffect packPoke)
+        {
+            var hit = PackChoices.FirstOrDefault(c =>
+                string.Equals(c.Id, packPoke.Id, StringComparison.OrdinalIgnoreCase));
+            var c = hit ?? new PackEffectChoice { Id = packPoke.Id, Enabled = packPoke.Enabled };
+            if (string.IsNullOrWhiteSpace(c.Command)) c.Command = PackEffectChoice.CommandFrom(packPoke.Label);
+            return c;
+        }
 
         public GameEffectOption OptionFor(string id)
         {

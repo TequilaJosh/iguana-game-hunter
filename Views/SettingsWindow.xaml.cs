@@ -101,13 +101,14 @@ namespace GameTracker.Views
             if (sender == NavTracker) { Tracker_Click(sender, e); return; }
             if (sender == NavTextOverlays) { TextPanels_Click(sender, e); return; }
 
-            NavAppearance.Tag = NavChat.Tag = NavVoice.Tag = NavAlerts.Tag = NavOverlay.Tag =
+            NavAppearance.Tag = NavChat.Tag = NavVoice.Tag = NavAlerts.Tag = NavTavern.Tag = NavOverlay.Tag =
                 NavHelp.Tag = NavBackup.Tag = NavHotkeys.Tag = null;
             PanelAppearance.Visibility = PanelChat.Visibility = PanelVoice.Visibility =
-                PanelAlerts.Visibility = PanelOverlay.Visibility = PanelHelp.Visibility = PanelBackup.Visibility = PanelHotkeys.Visibility = Visibility.Collapsed;
+                PanelAlerts.Visibility = PanelTavern.Visibility = PanelOverlay.Visibility = PanelHelp.Visibility = PanelBackup.Visibility = PanelHotkeys.Visibility = Visibility.Collapsed;
 
             if (sender == NavVoice) { NavVoice.Tag = "active"; PanelVoice.Visibility = Visibility.Visible; }
             else if (sender == NavAlerts) { NavAlerts.Tag = "active"; PanelAlerts.Visibility = Visibility.Visible; }
+            else if (sender == NavTavern) { NavTavern.Tag = "active"; PanelTavern.Visibility = Visibility.Visible; }
             else if (sender == NavAppearance) { NavAppearance.Tag = "active"; PanelAppearance.Visibility = Visibility.Visible; }
             else if (sender == NavOverlay) { NavOverlay.Tag = "active"; PanelOverlay.Visibility = Visibility.Visible; RenderTickerPreview(); }
             else if (sender == NavBackup) { NavBackup.Tag = "active"; PanelBackup.Visibility = Visibility.Visible; }
@@ -312,7 +313,7 @@ namespace GameTracker.Views
             Step(1, "Type in the bar at the bottom of the chat window and press Enter — your message goes out through SSN to your chats (needs SSN connected).");
             Step(2, "The dropdown next to Send picks the destination: All chats, or one platform. It always resets to All chats on open.");
             Step(3, "The app auto-replies with @mentions for !request confirmations, balance checks, and redeems — only in the chat the viewer used, so other platforms aren't spammed. Toggle in Settings → Chat → Features.");
-            Step(4, "Viewers can type !ghhelp any time for a self-serve menu: !ghhelp commands, !ghhelp redeems, !ghhelp points.");
+            Step(4, "Viewers can type !ghhelp any time for a self-serve menu: !ghhelp commands, !ghhelp redeems, !ghhelp points (and !ghhelp premium when premium coins are on).");
 
             Section("Chatters, points & perks");
             Img("chatters.png");
@@ -320,6 +321,17 @@ namespace GameTracker.Views
             Step(2, "Points are ON by default: everyone on the chatters list earns 25 points every 5 minutes (rename them, change amounts, or turn off in Features → Points).");
             Step(3, "The first person to chat each stream gets a bonus with a confetti toast, and chatting on back-to-back stream days builds a growing streak bonus.");
             Step(4, "Viewers check their balance with your balance command (default !points — change it in Features if another bot like StreamElements also answers that, e.g. to !gh).");
+
+            Section("Premium coins — paid for with subs and gifts");
+            Body("A second currency, separate from points, that viewers earn only by supporting the stream: Twitch subs, gift subs and TikTok gifts. Spend them on redeems you give a 💎 price — the big ones, like taking over the game. Off until you switch it on.");
+            Step(1, "Settings → Chat → ⚙ Features → 🪙 Points & Redeems → PREMIUM COINS: tick the box, name them (default Gems), and set what each kind of support pays.");
+            Step(2, "Twitch subs pay by tier: Tier 1 / Prime 100, Tier 2 200, Tier 3 500 to start with. Resubs pay the same as a new sub, and so does someone switching a gifted or Prime sub to one they pay for. Subs whose tier isn't known — TikTok subs, or a sub relayed by Social Stream Ninja — pay the Tier 1 amount.");
+            Step(3, "Gift subs pay the gifter the tier's value for every sub gifted, so a five-pack of Tier 1 pays 500. The recipients get nothing for it and anonymous gifts pay nobody. Tier and gift counts come from your Twitch channel connection in the chat window, so keep that connected: with it up, the less detailed copy of each Twitch sub that SSN relays is ignored so nothing is paid twice.");
+            Step(4, "TikTok gifts pay by coin value: 1 premium coin per TikTok coin to start with, so a 100-coin gift pays 100. Set a rate under 1 (0.25 = one per four coins) and the leftover fraction is kept for that viewer's next gift, so Roses still add up. Only TikTok gifts pay; bits and super chats don't.");
+            Step(5, "Pricing: every redeem row has a 💎 price box next to its voice morph. Give it a price and that redeem costs premium coins instead of points, and it only fires when the command is typed — saying the word mid-sentence never spends them. Leave it at 0 and the redeem stays on points. A game-only redeem that can't reach the game refunds its premium coins just as it would points.");
+            Step(6, "Viewers check their balance with !gems (or !<your name for them>; change the command in the same section). Your points command also mentions premium coins for anyone who has some. Supporters get a thank-you reply with what they earned, and the alert toast shows it too.");
+            Step(7, "Fixing a missed one: you and your mods type !givegems <user> <amount> in chat (a negative amount takes coins away). On Twitch the mod badge is read directly; through Social Stream Ninja it relies on SSN marking the message as from a mod or the host.");
+            Step(8, "Every coin in and out — sub, gift, redeem, refund, mod give — is written with its reason to premium-ledger.log in %AppData%\\LazerGuanas Game Hunter, so \"I subbed and got nothing\" can be settled by reading it. Balances live in premium.json next to it and go into your backups with everything else. The 👥 Chatters list shows each viewer's 💎 balance next to their points.");
 
             Section("Features — counts, chat style & redeems");
             Img("features.png");
@@ -410,11 +422,11 @@ namespace GameTracker.Views
                  "emulator and does the work.");
             Step(1, "You need: BizHawk on this PC (built against 2.9/2.10, tested in the real emulator on 2.11), Game Hunter running at the same time, and a ROM open in BizHawk. Any system BizHawk emulates works — NES, SNES, N64, GB/GBC/GBA, Genesis, PS1 and the rest.");
             Step(2, "Nothing goes near the internet. The script only ever calls 127.0.0.1 — your own machine — and it is always the emulator that calls out; Game Hunter never reaches into BizHawk. With Game Hunter closed the script just idles.");
-            Step(3, "Everything is set up in one place: Settings → Alerts → 🎮 Game Effects. Master switch, which effects chat may use, how long they last, cooldowns, how many at once, the chaos timer, and per-game memory pokes.");
+            Step(3, "Everything is set up in one place: Settings → 🕹 Tavern Control → 🎮 Game Effects. Master switch, which effects chat may use, how long they last, cooldowns, how many at once, the chaos timer, and per-game memory pokes.");
             Step(4, "Nothing can happen until you tick \"let chat touch the game\" at the top of that window. It starts off.");
 
             Section("Chat plays the game — hooking up BizHawk (one-time)");
-            Step(1, "Settings → Alerts → 🎮 Game Effects → tick the master switch at the top.");
+            Step(1, "Settings → 🕹 Tavern Control → 🎮 Game Effects → tick the master switch at the top.");
             Step(2, "Click \"▶ Start BizHawk\". The first time it asks where EmuHawk.exe is, then remembers it (Shift-click the button to pick a different one). BizHawk opens with its Lua Console already running the script — nothing to load by hand.");
             Step(3, "Load your ROM in BizHawk (File → Open ROM). Within a second or so the dot at the top of the Game Effects window turns green and reads \"Hooked up to <your game>\".");
             Step(4, "Leave the Lua Console open. Closing it, or unticking the script in its list, stops everything — minimise it instead. (Its output pane is also where the script talks: look for lines starting with [Game Hunter].)");
@@ -442,12 +454,23 @@ namespace GameTracker.Views
             Section("Chat plays the game — letting chat set them off");
             Step(1, "Settings → Chat → ⚙ Features → Point redeems. Every redeem row has a game-effect box: pick an effect, and optionally give this redeem its own duration and options.");
             Step(2, "A redeem can do both at once — play its video and invert the controls. The game effect happens immediately, while the viewer still remembers typing it, even if a video is queued ahead of it.");
-            Step(3, "Set the point cost as usual (0 = free), and tick \"mid-sentence\" if you want it to fire on a word in any message instead of a typed command.");
+            Step(3, "Set the point cost as usual (0 = free), and tick \"mid-sentence\" if you want it to fire on a word in any message instead of a typed command. Or give it a 💎 price to make it a premium-coin redeem — paid for with subs and gifts, and only ever fired by typing the command.");
             Step(4, "Cooldowns are per effect, not per viewer: one global number, plus an override on any row. Your own hotkey redeems ignore cooldowns entirely.");
             Step(5, "\"How many at once\" caps the timed effects that can run together. Buy one over the cap and the viewer is told it's too busy rather than queued for later.");
             Step(6, "With \"say in chat what fired\" ticked, each one gets a line in the chat the viewer used: 🎮 @someone set off Invert controls for 15s.");
-            Step(7, "If BizHawk isn't connected, or no game is loaded, or the effect is switched off, the viewer is told why — and a redeem that was only ever about the game refunds their points. One that also plays a video or sound keeps the cost, since it still has something to show for itself.");
+            Step(7, "If BizHawk isn't connected, or no game is loaded, or the effect is switched off, the viewer is told why — and a redeem that was only ever about the game refunds their points (or premium coins). One that also plays a video or sound keeps the cost, since it still has something to show for itself.");
             Step(8, "The 🔇 panic button in the chat window's title bar ends every running effect and empties the queue, as does \"Stop everything\" in the editor.");
+
+            Section("Chat plays the game — Tavern Control (ready-made effects per game)");
+            Body("For the games Game Hunter already knows — ten PlayStation games, Super Mario Bros. 3 and eighteen SNES games — chat can buy effects with their own commands, Crowd-Control style, with no redeems to set up and no addresses to look at.");
+            Step(1, "Settings → 🕹 Tavern Control → 🕹 Tavern Control. Pick the game from the list (the one BizHawk has open comes first) and tick \"Chat can buy these with commands\". Each game is off until you switch it on.");
+            Step(2, "Every effect is one row: a tick for whether chat can buy it, its command (made from its name, e.g. !fullheal — type your own), its price, and whether that price is in points or 💎 gems. 0 = free. \"All on\" and \"All off\" flip the whole list.");
+            Step(3, "▶ fires one for real and free, so you can see what it does before chat can. It only works when that game is open in BizHawk. Rows named (test me) haven't been seen working yet and come switched off — try them, then tick the ones that behave.");
+            Step(4, "Viewers type !effects to see what's on sale for the game you're playing, with prices, then type the command. Points or gems come off first; if the effect can't happen (BizHawk closed, cooldown, too many running) they get them back and are told why.");
+            Step(5, "Gem prices need premium coins switched on (Features → Points & Redeems → PREMIUM COINS). With them off, gem-priced effects are left off the !effects list and can't be bought.");
+            Step(6, "The Game Effects switches still rule: \"Let chat touch the game\" must be on, and cooldowns, \"how many at once\" and \"say what fired in chat\" apply here too. A redeem on the same command as an effect wins, so nothing you set up before changes.");
+            Step(7, "King's Field (USA, the one sold here as plain \"King's Field\", SLUS-00158): full heal, hurt, down to 1 HP, refill or drain MP, give or take 500 gold are on. The weapon and magic gauges, poison/curse/blind/slow/paralyse, cure, invincibility, see-hidden-doors and potions are (test me). They come from cheat-code lists and haven't been tried in the game yet — ▶ each one before going live.");
+            Step(8, "The other PlayStation games are the ones on Crowd Control's list: Symphony of the Night, Mega Man 8, Mega Man X4, Mega Man Legends, Pepsiman, Rayman, Resident Evil, Spyro the Dragon and Tony Hawk's Pro Skater 2 — US discs, except Pepsiman, which only came out in Japan. Symphony of the Night has been tried in BizHawk: HP, MP, hearts, gold, subweapons and poison work. The others haven't been tried in the game yet. Health, lives, money and the like are on where two sources agree; the rest is (test me), and Pepsiman, Resident Evil and Tony Hawk 2 are (test me) throughout.");
 
             Section("Chat plays the game — the chaos timer & chat votes");
             Step(1, "\"Chaos every N min\" in the editor sets something off on its own every N minutes, free, with nobody buying anything. 0 turns it off.");
@@ -468,7 +491,7 @@ namespace GameTracker.Views
                  "no health. Every game's memory map is its own, so pokes belong to one ROM and you write them " +
                  "yourself. It is the one part of this with homework — and the part that gets the biggest reaction.");
             Step(1, "Ready-made pokes come first. For a game we already know, a \"+ … pokes\" button appears under the list while it's the game being edited: Super Mario Bros. 3 on the NES, and eighteen SNES games: Super Mario World, Yoshi's Island, Super Mario Kart, Super Mario RPG, Super Metroid, A Link to the Past, EarthBound, Mega Man X, Mega Man 7, Super Castlevania IV, Super Ghouls 'n Ghosts, Donkey Kong Country 1, 2 and 3, Kirby Super Star, Zombies Ate My Neighbors, Bubsy and SimCity. It adds a full set — power-ups, lives, health, ammo, items, the clock, killing them and more — as your own rows to rename and retune. Pressing it again only adds what's missing. Every pack was tried in the real game on the dump its note names; a different revision can move an address, so still try each with ▶ first. Rows marked (test me) come switched off: the value lands, but nobody has watched it work in play yet.");
-            Step(2, "The right-hand column of the Game Effects window is per-game. The picker at the top shows the game BizHawk has open (marked ▶) and every game you've set pokes up for before, so you can prepare one with the ROM nowhere near the emulator.");
+            Step(2, "The right-hand column of the Game Effects window is per-game. The picker at the top shows the game BizHawk has open (marked ▶) and every game you've set pokes up for before, so you can prepare one with the ROM nowhere near the emulator. After those comes every game with ready-made pokes (marked · ready-made): pick one to see what it comes with — each poke's name, whether it's ready or off until tried, and what to watch for. Open the game in BizHawk to copy them in.");
             Step(3, "+ Add poke gives you a row: a label (what chat sees), the address, set/add/sub, the value, the size in bytes, the memory domain, a duration, a \"random\" box, an \"also\" box, and three switches. Its id — poke1, poke2 and so on, shown in grey at the bottom of the row — is what a redeem points at, and it never changes under you.");
             Step(4, "Address: hex with the 0x on the front (0x7EF360) or plain decimal, whichever you have. Size is how many bytes the value takes: 1 for most counters, 2 for anything over 255, 4 rarely.");
             Step(5, "set / add / sub: \"set\" writes the value. \"add\" and \"sub\" read what's there and move it by the value — that's how give-a-life and take-ten-coins work without knowing what the counter was on. They never go below zero, never past what the size can hold, and the ready-made ones stop at the game's own limit (99 lives, 99 coins). bit+ and bit- are for games that keep each item as one bit: bit+ switches the value's bits on and bit- switches them off, leaving every other item alone — Super Metroid's morph ball is 0x0004 in one word.");
@@ -829,6 +852,9 @@ namespace GameTracker.Views
             w.ShowDialog();
             if (w.OpenHelpRequested) ShowHelpSection(GameEffectsSection);
         }
+
+        private void TavernControl_Click(object sender, RoutedEventArgs e) =>
+            new TavernControlWindow { Owner = this }.ShowDialog();
 
         private void GiftAlerts_Click(object sender, RoutedEventArgs e)
         {
@@ -1270,7 +1296,7 @@ namespace GameTracker.Views
         public void ShowPanelForDocs(string panel) =>
             Nav_Click(panel switch
             {
-                "chat" => NavChat, "overlay" => NavOverlay,
+                "chat" => NavChat, "overlay" => NavOverlay, "tavern" => NavTavern,
                 "backup" => NavBackup, "help" => NavHelp, "hotkeys" => NavHotkeys,
                 _ => NavAppearance,
             }, new RoutedEventArgs());

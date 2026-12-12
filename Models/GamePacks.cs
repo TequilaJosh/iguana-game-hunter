@@ -17,6 +17,7 @@ namespace GameTracker.Models
     /// </summary>
     public sealed class GamePack
     {
+        public string Id { get; init; } = string.Empty;          // poke-id prefix, e.g. "smb3" (pokes are smb3_1, smb3_2…)
         public string Name { get; init; } = string.Empty;        // shown on the button
         public string System { get; init; } = string.Empty;      // BizHawk's system id, e.g. "NES"
         public string Match { get; init; } = string.Empty;       // normalised substring of the game's name
@@ -46,7 +47,14 @@ namespace GameTracker.Models
             SuperCastlevania4(), DonkeyKongCountry(),
             YoshisIsland(), KirbySuperStar(), MegaMan7(), DonkeyKongCountry2(), SuperGhoulsNGhosts(), ZombiesAteMyNeighbors(),
             EarthBound(), SuperMarioKart(), SuperMarioRpg(), DonkeyKongCountry3(), Bubsy(), SimCity(),
+            KingsField(), SymphonyOfTheNight(), MegaMan8(), MegaManX4(), MegaManLegends(), Pepsiman(),
+            Rayman(), ResidentEvil(), Spyro(), TonyHawk2(),
         };
+
+        /// <summary>The pack a poke id belongs to ("kf_3" → King's Field), or null.</summary>
+        public static GamePack? OwnerOf(string? pokeId) =>
+            string.IsNullOrWhiteSpace(pokeId) ? null
+                : All.FirstOrDefault(p => p.Pokes.Any(x => string.Equals(x.Id, pokeId, StringComparison.OrdinalIgnoreCase)));
 
         // -----------------------------------------------------------------
         //  Super Mario Bros. 3
@@ -108,6 +116,7 @@ namespace GameTracker.Models
 
             return new GamePack
             {
+                Id = "smb3",
                 Name = "Super Mario Bros. 3",
                 System = "NES",
                 Match = "supermariobros3",

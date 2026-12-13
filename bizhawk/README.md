@@ -233,8 +233,9 @@ without showing a single address:
 - The switches above still apply: chat has to be allowed to touch the game, and cooldowns,
   the running cap and the chat announcements work the same. A redeem on the same command wins.
 - **★ Any game** (second in the game list) sells the universal effects the same way — invert
-  controls, drunk mode, slow motion and the rest — in whatever game is open. Tick **Chat can
-  buy these with commands** for it too. Their length and options come from the Game Effects
+  controls, drunk mode, slow motion and the rest — in whatever game is open. These are on from
+  the start, at 100 points each: nothing to set up. Untick **Chat can buy these with commands**
+  for it to stop selling them, or change any command or price. Their length and options come from the Game Effects
   page, and one switched off there (or a rough one, while rough ones aren't allowed) isn't for
   sale. If a game's effect and an any-game effect share a command, the game's wins.
 

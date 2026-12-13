@@ -200,8 +200,19 @@ namespace GameTracker.Models
         /// <summary>Tavern Control choices per pack effect (on/off, command, price).</summary>
         public List<PackEffectChoice> PackChoices { get; set; } = new();
 
+        /// <summary>Tavern Control's id for the any-game effects (see TavernMenuService.AnyGame).</summary>
+        public const string AnyGameId = "anygame";
+
+        /// <summary>
+        /// The any-game effects are for sale with their commands from the start — they work in
+        /// every game, so there's nothing to set up. This is the streamer switching them off.
+        /// </summary>
+        public bool AnyGameOff { get; set; }
+
         public bool IsPackLive(string packId) =>
-            LivePacks.Any(p => string.Equals(p, packId, StringComparison.OrdinalIgnoreCase));
+            string.Equals(packId, AnyGameId, StringComparison.OrdinalIgnoreCase)
+                ? !AnyGameOff
+                : LivePacks.Any(p => string.Equals(p, packId, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
         /// The choice for one pack effect, filled in with the defaults if the streamer never

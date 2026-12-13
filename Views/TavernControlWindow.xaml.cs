@@ -97,6 +97,12 @@ namespace GameTracker.Views
         private void Keep(PackItem item)
         {
             var id = item.Pack.Id;
+            if (id == TavernMenuService.AnyGameId)
+            {
+                _working.AnyGameOff = LiveChk.IsChecked != true;   // on from the start; this is switching it off
+                Apply(_working, _rows);
+                return;
+            }
             _working.LivePacks.RemoveAll(p => string.Equals(p, id, StringComparison.OrdinalIgnoreCase));
             if (LiveChk.IsChecked == true) _working.LivePacks.Add(id);
             Apply(_working, _rows);

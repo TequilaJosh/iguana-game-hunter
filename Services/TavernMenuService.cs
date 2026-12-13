@@ -30,8 +30,8 @@ namespace GameTracker.Services
             return pack != null && set.IsPackLive(pack.Id) ? pack : null;
         }
 
-        /// <summary>Tavern Control's id for the any-game set (kept in LivePacks like a game's pack).</summary>
-        public const string AnyGameId = "anygame";
+        /// <summary>Tavern Control's id for the any-game set. On unless switched off (GameEffectSettings.AnyGameOff).</summary>
+        public const string AnyGameId = GameEffectSettings.AnyGameId;
 
         private static GamePack? _anyGame;
 
@@ -210,7 +210,7 @@ namespace GameTracker.Services
         private static string EmptyHint(GameEffectSettings set, GamePack? live)
         {
             const string redeem = "point a redeem at a game effect (Settings → Points & Redeems)";
-            const string any = "switch on Any game in Tavern Control (Settings → Tavern Control)";
+            const string any = "switch ★ Any game back on in Tavern Control (Settings → Tavern Control)";
             if (live != null)
                 return $"none of the {live.Name} effects in Tavern Control can be bought (all off, or gems-only with gems off) — tick some there, {any}, or {redeem}";
             if (set.IsPackLive(AnyGameId))

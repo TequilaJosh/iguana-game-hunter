@@ -680,45 +680,62 @@ namespace GameTracker.Views
 
         private static string ChatLabel(string label) => TavernMenuService.ChatLabel(label);
 
-        private string PriceText(PackEffectChoice c) =>
-            c.Price <= 0 ? "free"
-            : c.Gems ? $"💎{c.Price}"
-            : _features.PointsEnabled ? c.Price.ToString() : "free";
+        /// <summary>Tavern Control sells something right now: this game's pack, or the any-game effects.</summary>
+        private static bool TavernLive() => LivePack() != null || TavernMenuService.AnyGameLive();
 
-        /// <summary>"King's Field: !fullheal 100 · !hurtthem 💎50 …", or null when nothing's on sale.</summary>
+        /// <summary>
+        /// "King's Field: !fullheal (100) · !hurtthem (💎50) | Any game: !drunkmode (100) …", or null
+        /// when Tavern Control sells nothing. Read from the same list as the /menu overlay.
+        /// </summary>
         private string? LivePackEffects()
         {
-            var pack = LivePack();
-            if (pack == null) return null;
-            var set = GameEffectService.Settings;
-            var on = pack.Pokes.Select(p => (Poke: p, Choice: set.ChoiceFor(p)))
-                         .Where(x => x.Choice.Enabled && x.Choice.Command.Length > 1)
-                         .Where(x => !x.Choice.Gems || _features.PremiumEnabled)
-                         .ToList();
-            if (on.Count == 0) return $"Nothing to buy in {pack.Name} right now.";
-            var text = $"{pack.Name}:";
+            if (!TavernLive()) return null;
+            var menu = TavernMenuService.Build(_features);
+            static string Price(TavernMenuService.Item i) =>
+                i.cur == "gems" ? $"💎{i.price}" : i.cur == "points" ? i.price.ToString() : "free";
+            var all = menu.gameItems.Select(i => (Head: menu.game, Item: i))
+                          .Concat(menu.anyItems.Select(i => (Head: "Any game", Item: i))).ToList();
+            if (all.Count == 0)
+                return string.IsNullOrEmpty(menu.game) ? "Nothing to buy right now." : $"Nothing to buy in {menu.game} right now.";
+            var text = string.Empty;
+            string? head = null;
             int shown = 0;
-            foreach (var (_, c) in on)
+            foreach (var (h, i) in all)
             {
-                var item = $" {c.Command} ({PriceText(c)})";
+                var item = (h != head ? (head == null ? "" : " |") + $" {h}:" : " ·") + $" {i.cmd} ({Price(i)})";
                 if (text.Length + item.Length > 400) break;   // one chat line
-                text += (shown == 0 ? "" : " ·") + item;
+                text += item;
+                head = h;
                 shown++;
             }
-            if (shown < on.Count) text += $" · +{on.Count - shown} more";
-            return text;
+            if (shown < all.Count) text += $" · +{all.Count - shown} more";
+            return text.Trim();
         }
 
         private bool TryPackCommand(ChatMessage m, string cmd)
         {
-            var pack = LivePack();
-            if (pack == null) return false;
             var set = GameEffectService.Settings;
-            foreach (var poke in pack.Pokes)
+            var pack = LivePack();
+            if (pack != null)
             {
-                var c = set.ChoiceFor(poke);
+                foreach (var poke in pack.Pokes)
+                {
+                    var c = set.ChoiceFor(poke);
+                    if (!c.Enabled || !string.Equals(c.Command, cmd, StringComparison.OrdinalIgnoreCase)) continue;
+                    BuyPackEffect(m, poke, c);
+                    return true;
+                }
+            }
+
+            // Then the any-game effects. One switched off on the Game Effects page isn't for sale,
+            // so its command stays an ordinary word instead of a refund.
+            if (!TavernMenuService.AnyGameLive()) return false;
+            foreach (var p in TavernMenuService.AnyGame.Pokes)
+            {
+                var c = set.ChoiceFor(p);
                 if (!c.Enabled || !string.Equals(c.Command, cmd, StringComparison.OrdinalIgnoreCase)) continue;
-                BuyPackEffect(m, poke, c);
+                if (!TavernMenuService.AnyEffectAllowed(set, p.Id)) return false;
+                BuyPackEffect(m, TavernMenuService.AnyGamePoke(set, p), c);
                 return true;
             }
             return false;
@@ -931,7 +948,7 @@ namespace GameTracker.Views
                 case "command":
                     text = $"Commands: {balanceCmd} = your {pointsName} · " +
                            (_features.PremiumEnabled ? $"{PremiumBalanceCommand()} = your {_features.PremiumName} · " : "") +
-                           (LivePack() != null ? "!effects = what you can do to the game · " : "") +
+                           (TavernLive() ? "!effects = what you can do to the game · " : "") +
                            "!request <game> = suggest a game · " +
                            "!vote <#> = vote in the poll · !roll 3d6 = roll dice · !ghhelp redeems = spendable rewards";
                     break;

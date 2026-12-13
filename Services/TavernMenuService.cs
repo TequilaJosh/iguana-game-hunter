@@ -30,6 +30,61 @@ namespace GameTracker.Services
             return pack != null && set.IsPackLive(pack.Id) ? pack : null;
         }
 
+        /// <summary>Tavern Control's id for the any-game set (kept in LivePacks like a game's pack).</summary>
+        public const string AnyGameId = "anygame";
+
+        private static GamePack? _anyGame;
+
+        /// <summary>
+        /// The universal effects as a pack, so Tavern Control can sell them the same way: on/off,
+        /// a command and a price each. The rough ones start off. The choices are keyed by the
+        /// catalog id, which only Tavern Control reads — a redeem on the effect works as before.
+        /// </summary>
+        public static GamePack AnyGame => _anyGame ??= new GamePack
+        {
+            Id = AnyGameId,
+            Name = "Any game",
+            System = "every system",
+            Note = "The universal effects: they work in whatever game BizHawk is running. An effect switched off on the " +
+                   "Game Effects page can't be bought here either, and the rough ones need \"Allow the rough ones\" there. " +
+                   "How long each lasts and its options are set on that page too.",
+            // Poke memory only means something with an address from a redeem, so it isn't sold here;
+            // the picture needs its path set on the Game Effects page first, so it starts off.
+            Pokes = GameEffectCatalog.All.Where(d => d.Id != "write_mem").Select(d => new GameMemoryEffect
+            {
+                Id = d.Id, Label = d.Label, Note = d.Blurb, Seconds = d.Seconds,
+                Enabled = !d.Destructive && d.Id != "big_image",
+            }).ToList(),
+        };
+
+        /// <summary>Chat may buy the any-game effects with commands right now.</summary>
+        public static bool AnyGameLive()
+        {
+            var set = GameEffectService.Settings;
+            return set.Enabled && set.IsPackLive(AnyGameId);
+        }
+
+        /// <summary>The Game Effects page lets this universal effect fire (switched on; rough ones allowed).</summary>
+        public static bool AnyEffectAllowed(GameEffectSettings set, string id)
+        {
+            var def = GameEffectCatalog.Find(id);
+            if (def == null) return false;
+            var opt = set.Options.FirstOrDefault(o => string.Equals(o.Id, def.Id, StringComparison.OrdinalIgnoreCase));
+            if (opt is { Enabled: false }) return false;
+            return !def.Destructive || set.AllowDestructive;
+        }
+
+        /// <summary>An any-game effect as it will run: its label, blurb and the length set on the Game Effects page.</summary>
+        public static GameMemoryEffect AnyGamePoke(GameEffectSettings set, GameMemoryEffect p)
+        {
+            var opt = set.Options.FirstOrDefault(o => string.Equals(o.Id, p.Id, StringComparison.OrdinalIgnoreCase));
+            return new GameMemoryEffect
+            {
+                Id = p.Id, Label = p.Label, Note = p.Note, Enabled = p.Enabled,
+                Seconds = opt is { Seconds: > 0 } ? opt.Seconds : p.Seconds,
+            };
+        }
+
         /// <summary>A pack label as chat should see it: "Blind them (test me)" → "Blind them".</summary>
         public static string ChatLabel(string label) =>
             Regex.Replace(label ?? string.Empty, @"\s*\(test me\)", "", RegexOptions.IgnoreCase).Trim();
@@ -52,6 +107,7 @@ namespace GameTracker.Services
             public bool open;                     // master switch on
             public bool ready;                    // open, BizHawk connected and a game loaded
             public string status = string.Empty;  // why it isn't ready, in plain words
+            public string hint = string.Empty;    // ready but nothing for sale: what to switch on
             public string game = string.Empty;    // the loaded game's name
             public string pointsName = "Points";
             public string premiumName = "Gems";
@@ -119,16 +175,57 @@ namespace GameTracker.Services
                     if (!c.Enabled || c.Command.Length <= 1) continue;
                     if (c.Gems && !f.PremiumEnabled) continue;        // chat couldn't pay for it
                     if (redeemCmds.Contains(c.Command)) continue;     // the redeem answers instead
-                    var (price, cur) = c.Price <= 0 ? (0, "free")
-                                     : c.Gems ? (c.Price, "gems")
-                                     : f.PointsEnabled ? (c.Price, "points") : (0, "free");
+                    var (price, cur) = ChoicePrice(c, f);
                     menu.gameItems.Add(Make(c.Command, ChatLabel(poke.Label), poke.Note, price, cur,
                         poke.Seconds, poke.Id));
                 }
             }
             menu.gameItems.AddRange(redeemPokes);
+
+            // Any game, from Tavern Control. Chat tries a redeem first, then the game's pack,
+            // then these — so a command already taken above isn't listed twice.
+            if (set.Enabled && set.IsPackLive(AnyGameId))
+            {
+                var taken = new HashSet<string>(menu.gameItems.Select(i => i.cmd), StringComparer.OrdinalIgnoreCase);
+                var anyChoices = new List<Item>();
+                foreach (var p in AnyGame.Pokes)
+                {
+                    var c = set.ChoiceFor(p);
+                    if (!c.Enabled || c.Command.Length <= 1) continue;
+                    if (!AnyEffectAllowed(set, p.Id)) continue;
+                    if (c.Gems && !f.PremiumEnabled) continue;
+                    if (redeemCmds.Contains(c.Command) || !taken.Add(c.Command)) continue;
+                    var (price, cur) = ChoicePrice(c, f);
+                    var live = AnyGamePoke(set, p);
+                    anyChoices.Add(Make(c.Command, live.Label, live.Note, price, cur, live.Seconds, p.Id));
+                }
+                menu.anyItems.InsertRange(0, anyChoices);
+            }
+            if (menu.ready && menu.gameItems.Count == 0 && menu.anyItems.Count == 0)
+                menu.hint = EmptyHint(set, pack);
             return menu;
         }
+
+        // Ready but nothing listed: say what to switch on, so an empty menu isn't a mystery.
+        private static string EmptyHint(GameEffectSettings set, GamePack? live)
+        {
+            const string redeem = "point a redeem at a game effect (Settings → Points & Redeems)";
+            const string any = "switch on Any game in Tavern Control (Settings → Tavern Control)";
+            if (live != null)
+                return $"none of the {live.Name} effects in Tavern Control can be bought (all off, or gems-only with gems off) — tick some there, {any}, or {redeem}";
+            if (set.IsPackLive(AnyGameId))
+                return $"every Any game effect in Tavern Control is off (or switched off on the Game Effects page) — tick some there, or {redeem}";
+            var loaded = GameEffectService.LoadedPack();
+            if (loaded != null)
+                return $"{loaded.Name} isn't switched on in Tavern Control — turn it on there (Settings → Tavern Control), {any.Replace(" (Settings → Tavern Control)", "")}, or {redeem}";
+            return $"{any}, or {redeem}";
+        }
+
+        // Same as ChatWindow.BuyPackEffect: gems, or points (free while points are off).
+        private static (int, string) ChoicePrice(PackEffectChoice c, ChatFeatureSettings f) =>
+            c.Price <= 0 ? (0, "free")
+            : c.Gems ? (c.Price, "gems")
+            : f.PointsEnabled ? (c.Price, "points") : (0, "free");
 
         // Same order as ChatWindow.QueueRedeem: a premium price replaces the points price.
         private static (int, string) RedeemPrice(EffectRedeem r, ChatFeatureSettings f)

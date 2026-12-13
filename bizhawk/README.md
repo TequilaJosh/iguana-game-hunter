@@ -232,6 +232,11 @@ without showing a single address:
   happen, the points or gems go back.
 - The switches above still apply: chat has to be allowed to touch the game, and cooldowns,
   the running cap and the chat announcements work the same. A redeem on the same command wins.
+- **★ Any game** (second in the game list) sells the universal effects the same way — invert
+  controls, drunk mode, slow motion and the rest — in whatever game is open. Tick **Chat can
+  buy these with commands** for it too. Their length and options come from the Game Effects
+  page, and one switched off there (or a rough one, while rough ones aren't allowed) isn't for
+  sale. If a game's effect and an any-game effect share a command, the game's wins.
 
 ---
 
@@ -285,8 +290,8 @@ without touching OBS.
 under Settings → Overlay) → add to OBS as its own Browser source.
 
 It lists every command chat can buy right now, with its price in points or 💎 gems: Tavern
-Control's effects for the game that's open, then the redeems that set off an effect that
-works in any game. It keeps up by itself when you load another game, switch an effect off or
+Control's effects for the game that's open, then the ones that work in any game (Tavern
+Control's ★ Any game, plus redeems that set off a universal effect). It keeps up by itself when you load another game, switch an effect off or
 change a price. What's cooling down greys out with a countdown, a fresh buy lights up, and
 the whole panel hides while nothing can be bought (effects off, BizHawk closed, no game).
 

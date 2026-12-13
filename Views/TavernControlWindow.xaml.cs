@@ -28,12 +28,15 @@ namespace GameTracker.Views
             _working = SettingsService.LoadGameEffects();
             EffectList.ItemsSource = _rows;
 
-            // The game BizHawk has open first, then the rest by name.
+            // The game BizHawk has open first, then the effects that work in any game, then the
+            // rest by name.
             var loaded = GameEffectService.LoadedPack();
+            if (loaded != null) _packs.Add(new PackItem(loaded, true));
+            _packs.Add(new PackItem(TavernMenuService.AnyGame, false));
             foreach (var p in GamePackCatalog.All
-                         .OrderByDescending(p => p == loaded)
-                         .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
-                _packs.Add(new PackItem(p, p == loaded));
+                         .Where(p => p != loaded)
+                         .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+                _packs.Add(new PackItem(p, false));
             GameBox.ItemsSource = _packs;
             if (_packs.Count > 0) GameBox.SelectedIndex = 0;
 
@@ -137,7 +140,15 @@ namespace GameTracker.Views
         private void Test_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not FrameworkElement { Tag: Row r }) return;
-            if (_current == null || GameEffectService.LoadedPack() != _current.Pack)
+            if (_current?.Pack == TavernMenuService.AnyGame)
+            {
+                if (!GameEffectService.HasGame)
+                {
+                    FooterHint.Text = "Open any game in BizHawk to try these.";
+                    return;
+                }
+            }
+            else if (_current == null || GameEffectService.LoadedPack() != _current.Pack)
             {
                 FooterHint.Text = $"Open {_current?.Pack.Name ?? "the game"} in BizHawk to try its effects.";
                 return;
@@ -176,7 +187,9 @@ namespace GameTracker.Views
             public PackItem(GamePack pack, bool loaded)
             {
                 Pack = pack;
-                Label = $"{pack.Name} ({pack.System})" + (loaded ? "  — open now" : "");
+                Label = pack.Id == TavernMenuService.AnyGameId
+                    ? "★ Any game — works in every game"
+                    : $"{pack.Name} ({pack.System})" + (loaded ? "  — open now" : "");
             }
             public GamePack Pack { get; }
             public string Label { get; }

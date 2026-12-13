@@ -149,8 +149,7 @@
   </div>
   <div id="why">
     <b>Tavern Control menu</b> &mdash; hidden right now: <span class="r" id="whyReason"></span><br/>
-    Nothing is wrong. As an OBS Browser source it stays invisible until chat can buy something
-    (game effects on, BizHawk running a game), then it appears by itself.<br/>
+    As an OBS Browser source it stays invisible until chat can buy something, then it appears by itself.<br/>
     To see it with sample items and style it, open the <a id="whyEdit" href="?edit">editor</a>.
   </div>
 
@@ -413,7 +412,8 @@
     gameEl.style.display = gameEl.textContent ? "" : "none";
     hdrEl.style.display = (c.title && c.titleText) || gameEl.textContent ? "" : "none";
 
-    var status = menu ? (menu.status || "") : "Connecting to Game Hunter…";
+    var status = !menu ? "Connecting to Game Hunter…"
+               : menu.status || (menu.hint ? "Nothing for sale: " + menu.hint : "");
     statusEl.textContent = status;
     statusEl.style.display = status && (EDIT || !c.hideIdle) ? "" : "none";
 
@@ -438,6 +438,7 @@
       var e = document.createElement("div"); e.id = "empty";
       e.textContent = !menu ? "Connecting to Game Hunter…"
         : menu.status ? menu.status + "."
+        : menu.hint ? "Nothing for sale: " + menu.hint + "."
         : "Nothing for sale right now.";
       frag.appendChild(e);
       statusEl.style.display = "none";    // the empty note already says it
@@ -453,7 +454,9 @@
     document.body.classList.toggle("idle", hidden);
     if (PREVIEW) {
       document.getElementById("whyReason").textContent =
-        !menu ? "can't reach Game Hunter." : (menu.status || "nothing is for sale.") + (menu.status ? "." : "");
+        !menu ? "can't reach Game Hunter."
+        : menu.status ? menu.status + "."
+        : "nothing is for sale" + (menu.hint ? ": " + menu.hint : "") + ".";
     }
 
     layoutAndRun();

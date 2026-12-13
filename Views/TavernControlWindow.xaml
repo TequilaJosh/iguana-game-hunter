@@ -104,7 +104,7 @@
 
             <!-- What this is -->
             <TextBlock Grid.Row="1" Margin="14,12,14,0" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap"
-                       Text="Ready-made effects for the game you're playing, bought by chat with their own commands — no redeems to set up. Pick the game, tick what chat may do, and set each one's command and price in points or 💎 premium gems. Viewers type !effects to see the list. Needs Game Effects switched on and BizHawk running the Game Hunter script."/>
+                       Text="Ready-made effects for the game you're playing, bought by chat with their own commands — no redeems to set up. Pick the game (or ★ Any game for the effects that work in every game), tick what chat may do, and set each one's command and price in points or 💎 premium gems. Viewers type !effects to see the list. Needs Game Effects switched on and BizHawk running the Game Hunter script."/>
 
             <!-- Which game -->
             <Grid Grid.Row="2" Margin="14,10,14,0">

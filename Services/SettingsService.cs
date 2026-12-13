@@ -56,6 +56,7 @@ namespace GameTracker.Services
             public List<TrackerSet> Trackers { get; set; } = new();    // randomizer item/quest boards
             public string TrackerActiveId { get; set; } = "";          // which board is on the dashboard
             public string? OverlayTracker { get; set; }                // JSON: tracker overlay config (null = default)
+            public string? OverlayMenu { get; set; }                   // JSON: Tavern Control menu overlay config (null = default)
             public GameEffectSettings GameEffects { get; set; } = new(); // chat-controlled BizHawk effects
         }
 
@@ -138,6 +139,15 @@ namespace GameTracker.Services
         }
 
         // Tracker overlay config as raw JSON (edited live in /tracker?edit), like the ticker.
+        public static string? LoadOverlayMenu() => LoadAll().OverlayMenu;
+
+        public static void SaveOverlayMenu(string? menuJson)
+        {
+            var s = LoadAll();
+            s.OverlayMenu = menuJson;
+            SaveAll(s);
+        }
+
         public static string? LoadOverlayTracker() => LoadAll().OverlayTracker;
 
         public static void SaveOverlayTracker(string? trackerJson)

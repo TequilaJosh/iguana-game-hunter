@@ -279,6 +279,36 @@ e.g. `http://localhost:3620/gamefx?corner=br&scale=0.8&feed=2`
 Untick **show running effects on the overlay** in the editor to keep the page blank
 without touching OBS.
 
+### The menu: what chat can buy
+
+**Settings → 🕹 Tavern Control → Copy menu URL** (the `/menu` page; the same buttons are
+under Settings → Overlay) → add to OBS as its own Browser source.
+
+It lists every command chat can buy right now, with its price in points or 💎 gems: Tavern
+Control's effects for the game that's open, then the redeems that set off an effect that
+works in any game. It keeps up by itself when you load another game, switch an effect off or
+change a price. What's cooling down greys out with a countdown, a fresh buy lights up, and
+the whole panel hides while nothing can be bought (effects off, BizHawk closed, no game).
+
+**Copy editor URL** opens `/menu?edit`: style it live in a browser — list, cards or a
+one-line bar; font, size, colours; the title; which sections and details to show; and for a
+long list, shrink the text, scroll, or show a page at a time. It saves by itself and OBS
+follows at once. With no game loaded the editor shows sample items to style.
+
+For a second copy, options on its URL win over the saved style:
+
+| Option | |
+|---|---|
+| `layout=` | `list` `grid` (cards) `bar` (one line) |
+| `game=0` / `any=0` | hide this game's effects / the any-game ones |
+| `size=` `cols=` `w=` `x=` `y=` | text size, cards per row, width and position on a 1280×720 stage |
+| `accent=` `ink=` `panel=` `pts=` `gem=` | colours, as `ff0066` |
+| `long=` | `shrink` `scroll` `pages` |
+| `sort=` | `menu` `price` `name` `cmd` |
+| `title=` | `0` hides it, anything else replaces it |
+
+e.g. `http://localhost:3620/menu?layout=bar&y=670&w=1230&any=0`
+
 ---
 
 ## 7. Memory pokes — your own game
@@ -384,7 +414,7 @@ Things the tests turned up, so they don't surprise you on stream:
 
 | Game | Disc | What's in it |
 |---|---|---|
-| King's Field | USA (SLUS-00158) | Full heal, hurt (never below 1), down to 1 HP, refill / drain MP, give / take 500 gold. *(test me)*: tired arms / rapid swings / no magic power, poison, curse, blind, slow, paralyse, cure everything, invincible, see hidden doors, give / take potions |
+| King's Field | USA (SLUS-00158) — **tried in the game** | Full heal, hurt (never below 1), down to 1 HP, refill / drain MP, give / take 500 gold, blind for 30 s. *(test me)*: tired arms / rapid swings / no magic power, poison, curse, slow, paralyse, cure everything, invincible, see hidden doors, give / take potions |
 | Castlevania: Symphony of the Night | USA (SLUS-00067) | Refill HP / MP / hearts, HP to 1, drain MP, hearts to 1, give / take 1000 gold, give the Stopwatch / Holy Water / Axe / Cross / Bible, take the subweapon, poison. *(test me)*: invincible, curse, equip the Crissaegrim — **tried in the game** |
 | Mega Man 8 | USA (SLUS-00453) | Refill health, hurt (never below 1), down to 1, give / take a life. *(test me)*: invincible, refill every weapon, kill |
 | Mega Man X4 | USA (SLUS-00561) | Refill health, hurt (never below 1), down to 1, give / take a life. *(test me)*: invincible, refill / empty every weapon |
@@ -397,8 +427,12 @@ Things the tests turned up, so they don't surprise you on stream:
 
 The US "King's Field" is the series' second game (Japan's *King's Field II*); the Japanese
 and European discs, and the US *King's Field II*, don't match this pack. Its addresses come
-from two published cheat-code lists for this disc and **haven't been tried in the game
-yet**: HP, MP and gold are where both lists agree, so those are on; the rest is *(test me)*.
+from two published cheat-code lists for this disc. HP, MP, gold and blind **have been tried
+in BizHawk** and are on; the rest is *(test me)*. The lists don't say which of the MP pair is
+which: `$19942A` is max MP and `$19942C` the MP the HUD shows (v1.0.94 had them the wrong way
+round, so its Drain MP zeroed the *maximum*). Blind is the timer at `$19946E` — stored negative,
+counting up to 0 at 20 a second, flickering the screen dark until it gets there; the code
+list's `$199470` is wiped straight back to 0 by the game.
 The other nine are the PlayStation games on Crowd Control's list. **Symphony of the Night has
 been tried in BizHawk** (US disc, Richter's prologue, where Alucard's stats are Richter's): HP,
 MP, hearts, gold, subweapons and poison all land and the HUD follows; curse was cleared at once

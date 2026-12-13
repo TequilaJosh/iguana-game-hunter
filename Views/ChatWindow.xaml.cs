@@ -675,16 +675,10 @@ namespace GameTracker.Views
             else OverlayServer.Toast(text);
         }
 
-        private static GamePack? LivePack()
-        {
-            var set = GameEffectService.Settings;
-            if (!set.Enabled) return null;
-            var pack = GameEffectService.LoadedPack();
-            return pack != null && set.IsPackLive(pack.Id) ? pack : null;
-        }
+        // Shared with the /menu overlay, so what it lists is what chat can actually buy.
+        private static GamePack? LivePack() => TavernMenuService.LivePack();
 
-        private static string ChatLabel(string label) =>
-            Regex.Replace(label ?? string.Empty, @"\s*\(test me\)", "", RegexOptions.IgnoreCase).Trim();
+        private static string ChatLabel(string label) => TavernMenuService.ChatLabel(label);
 
         private string PriceText(PackEffectChoice c) =>
             c.Price <= 0 ? "free"

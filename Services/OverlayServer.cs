@@ -53,6 +53,7 @@ namespace GameTracker.Services
             public WebSocket Socket = null!;
             public readonly SemaphoreSlim SendLock = new(1, 1);
             public volatile bool IsEffects;   // set by a {"type":"hello","client":"effects"} message
+            public volatile bool IsMenu;      // the Tavern Control menu (/menu) says hello as "menu"
         }
 
         private static readonly object Gate = new();
@@ -79,6 +80,9 @@ namespace GameTracker.Services
         private static object? _tracker;     // active randomizer board (wire form; null = none)
         private static JToken? _trackerCfg;  // tracker overlay config (edited live in /tracker?edit)
         private static object? _gameFx;      // running game effects + their feed (wire form)
+        private static JToken? _menuCfg;     // Tavern Control menu overlay config (edited live in /menu?edit)
+        private static string _menuJson = string.Empty; // the menu last sent, so only changes go out
+        private static System.Threading.Timer? _menuTimer;
         private static object? _theme;    // active app theme colors + slug (styles the overlay)
         private const int ActivityMax = 25;
         private static string? _panelHtml; // PanelOverlay.html template (index injected per request)
@@ -114,6 +118,7 @@ namespace GameTracker.Services
                 _ticker = ParseLayout(SettingsService.LoadOverlayTicker());   // ticker banner config
                 _frame = ParseLayout(SettingsService.LoadOverlayFrame());     // game frame border config
                 _trackerCfg = ParseLayout(SettingsService.LoadOverlayTracker()); // tracker overlay config
+                _menuCfg = ParseLayout(SettingsService.LoadOverlayMenu());       // Tavern Control menu config
                 _tracker = TrackerToWire(TrackerService.Active);              // active randomizer board
                 var f = SettingsService.LoadChatFeatures();
                 _style = new { mode = f.ChatStyle, colors = f.BoxColors.ToArray() };
@@ -129,6 +134,7 @@ namespace GameTracker.Services
                 StartArtWatchers();                 // live-reload theme art dropped into either folder
                 WatchGameEffects();                 // push the /gamefx overlay whenever the game state moves
                 PushGameEffects();
+                StartMenuWatch();                   // keep /menu in step with the game and the prices
                 return true;
             }
             catch (Exception ex)
@@ -152,6 +158,8 @@ namespace GameTracker.Services
         {
             _running = false;
             StopArtWatchers();
+            try { _menuTimer?.Dispose(); } catch { }
+            _menuTimer = null;
             try { _cts?.Cancel(); } catch { }
             try { _listener?.Stop(); } catch { }
             lock (Gate)
@@ -283,6 +291,11 @@ namespace GameTracker.Services
                 else if (method == "GET" && (route == "/tracker" || route == "/tracker/"))
                 {
                     await ServeEmbeddedHtml(stream, "TrackerOverlay.html", ct);
+                }
+                // Tavern Control's menu: what chat can buy for the game that's open.
+                else if (method == "GET" && (route == "/menu" || route == "/menu/" || route == "/tavern"))
+                {
+                    await ServeEmbeddedHtml(stream, "MenuOverlay.html", ct);
                 }
                 else
                 {
@@ -778,6 +791,7 @@ namespace GameTracker.Services
             lock (Gate) Clients.Add(client);
 
             // Send the current snapshot immediately so the overlay renders at once.
+            var menu = MenuWire();
             object snapshot;
             lock (Gate) snapshot = new
             {
@@ -790,6 +804,7 @@ namespace GameTracker.Services
                 ticker = _ticker, frame = _frame,
                 tracker = _tracker, trackerCfg = _trackerCfg,
                 gameFx = _gameFx,
+                menu, menuCfg = _menuCfg,
             };
             await SendText(client, JsonConvert.SerializeObject(snapshot), ct);
 
@@ -838,6 +853,21 @@ namespace GameTracker.Services
         {
             try
             {
+                // Menu editor (/menu?edit) saved a config -> persist and push live to every
+                // menu source so the list in OBS restyles immediately. Checked first and by
+                // its type: the streamer's own title text could hold "ping" or "hello".
+                if (msg.Contains("\"saveMenu\""))
+                {
+                    var o = JObject.Parse(msg);
+                    if ((string?)o["type"] == "saveMenu" && o["menu"] is JToken mc)
+                    {
+                        SettingsService.SaveOverlayMenu(mc.ToString(Formatting.None));
+                        lock (Gate) _menuCfg = mc;
+                        Broadcast(new { type = "menuConfig", menuCfg = mc });
+                        return;
+                    }
+                }
+
                 // Heartbeat.
                 if (msg.Contains("\"ping\""))
                 {
@@ -860,6 +890,7 @@ namespace GameTracker.Services
                 if (msg.Contains("\"hello\""))
                 {
                     if (msg.Contains("\"effects\"")) client.IsEffects = true;
+                    if (msg.Contains("\"menu\"")) client.IsMenu = true;
                     return;
                 }
 
@@ -1364,6 +1395,50 @@ namespace GameTracker.Services
             var wire = GameEffectService.OverlayState();
             lock (Gate) _gameFx = wire;
             Broadcast(new { type = "gameFx", gameFx = wire });
+        }
+
+        // ---- Tavern Control menu (/menu) ----
+
+        // The game, the master switch and the prices live in settings files and in the
+        // BizHawk bridge, none of which says when it changes, so the menu is rebuilt once a
+        // second while a /menu page is open and sent only when it differs. A buy goes out at
+        // once (GameEffectService.Changed), so its cooldown shows the moment it starts.
+        private static void StartMenuWatch()
+        {
+            try { _menuTimer?.Dispose(); } catch { }
+            _menuTimer = new System.Threading.Timer(_ => PushMenu(), null,
+                TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            if (_watchingMenu) return;
+            _watchingMenu = true;
+            GameEffectService.Changed += () => PushMenu();
+        }
+        private static bool _watchingMenu;
+        private static int _menuBusy;
+
+        private static TavernMenuService.Menu? MenuWire()
+        {
+            try { return TavernMenuService.Build(); }
+            catch { return null; }   // a half-written settings file: try again next second
+        }
+
+        /// <summary>Send the menu to every client if it changed (only while a /menu page is open).</summary>
+        public static void PushMenu()
+        {
+            if (!_running) return;
+            bool any;
+            lock (Gate) any = Clients.Any(c => c.IsMenu);
+            if (!any) { _menuJson = string.Empty; return; }   // nobody's looking; start fresh next time
+            if (Interlocked.Exchange(ref _menuBusy, 1) == 1) return;
+            try
+            {
+                var menu = MenuWire();
+                if (menu == null) return;
+                var json = JsonConvert.SerializeObject(menu);
+                if (json == _menuJson) return;
+                _menuJson = json;
+                Broadcast(new { type = "menu", menu });
+            }
+            finally { Interlocked.Exchange(ref _menuBusy, 0); }
         }
 
         /// <summary>Push the active randomizer tracker board to all clients (on every tick).</summary>

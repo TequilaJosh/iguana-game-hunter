@@ -42,6 +42,8 @@
     <EmbeddedResource Include="overlay\TickerOverlay.html" />
     <!-- Randomizer item/quest tracker board, served at /tracker. -->
     <EmbeddedResource Include="overlay\TrackerOverlay.html" />
+    <!-- Tavern Control menu: what chat can buy for the loaded game, served at /menu. -->
+    <EmbeddedResource Include="overlay\MenuOverlay.html" />
     <!-- What chat is doing to the game: countdowns + a feed, served at /gamefx. -->
     <EmbeddedResource Include="overlay\GameFxOverlay.html" />
     <!-- How-to guide screenshots (regenerate with the capture-docs startup flag). -->

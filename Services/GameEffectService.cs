@@ -212,13 +212,25 @@ namespace GameTracker.Services
             _ => "that didn't work",
         };
 
-        /// <summary>How long until <paramref name="effectId"/> can be bought again, in seconds.</summary>
-        public static int CooldownLeft(string effectId)
+        /// <summary>The cooldown for one effect in seconds: its own if it has one, else the global one.</summary>
+        public static int CooldownWindow(string effectId)
         {
             var set = Settings;
             var opt = set.Options.FirstOrDefault(o =>
                 string.Equals(o.Id, effectId, StringComparison.OrdinalIgnoreCase));
-            var window = opt is { CooldownSeconds: >= 0 } ? opt.CooldownSeconds : set.CooldownSeconds;
+            return opt is { CooldownSeconds: >= 0 } ? opt.CooldownSeconds : set.CooldownSeconds;
+        }
+
+        /// <summary>When chat last set this effect off, or null if not since Game Hunter started.</summary>
+        public static DateTime? LastFiredUtc(string effectId)
+        {
+            lock (Gate) return LastFired.TryGetValue(effectId, out var t) ? t : null;
+        }
+
+        /// <summary>How long until <paramref name="effectId"/> can be bought again, in seconds.</summary>
+        public static int CooldownLeft(string effectId)
+        {
+            var window = CooldownWindow(effectId);
             if (window <= 0) return 0;
             lock (Gate)
             {

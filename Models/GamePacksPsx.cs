@@ -36,20 +36,25 @@ namespace GameTracker.Models
         // Addresses from two independent code lists for this disc: PSX Data Center's
         // GameShark codes and Almar's Guides' CodeBreaker and "have item" lists.
         //
-        // NOT yet tried in the game — the disc wasn't to hand. HP, MP and gold are where
-        // both lists agree, so they ship on; everything that rests on one list alone ships
-        // switched off as "(test me)". Try each with ▶ before chat gets it.
+        // HP, MP and gold are where both lists agree, so they ship on; everything that rests
+        // on one list alone ships switched off as "(test me)". Tried in BizHawk on the US disc:
+        // the MP pair is max first, then current (the HUD shows $19942C), the same order as
+        // HP — the code lists didn't say which was which and the first version had them the
+        // wrong way round. Blind is $19946E, not the code list's $199470 (the game wipes that
+        // straight back to 0); it is a timer stored negative that counts up to 0 at 20 a second,
+        // flickering the screen dark until it gets there. Poison, by contrast, counts down.
         //
         // The player record (all 16-bit):
-        //   $199426 max HP   $199428 HP   $19942A MP   $19942C max MP
+        //   $199426 max HP   $199428 HP   $19942A max MP   $19942C MP
         //   $19942E weapon-power gauge   $199432 magic-power gauge   $199440 gold
-        //   $199468.. condition timers (poison, curse, dark, slow, paralyse)
+        //   $199468.. condition timers (poison $199468, curse $19946A, blind $19946E,
+        //   slow $199472, paralyse $199474)
         // Inventory counts are one byte per item from $09B52C.
         private static GamePack KingsField()
         {
-            const int MaxHp = 0x199426, Hp = 0x199428, Mp = 0x19942A, MaxMp = 0x19942C;
+            const int MaxHp = 0x199426, Hp = 0x199428, MaxMp = 0x19942A, Mp = 0x19942C;
             const int Swing = 0x19942E, Spell = 0x199432, Gold = 0x199440;
-            const int Poison = 0x199468, Curse = 0x19946A, Dark = 0x199470, Slow = 0x199472, Paralyse = 0x199474;
+            const int Poison = 0x199468, Curse = 0x19946A, Dark = 0x19946E, Slow = 0x199472, Paralyse = 0x199474;
             const int Invincible = 0x19943C, SeeHidden = 0x19947E;
             const int RedPotion = 0x09B57A, GreenPotion = 0x09B57B;
             const string Ram = "MainRAM";
@@ -88,11 +93,12 @@ namespace GameTracker.Models
                 // the game counts them down, so they're off until seen.
                 W("Poison them (test me)", Poison, 50000, enabled: false, note: "Drains HP as they walk"),
                 W("Curse them (test me)", Curse, 50000, enabled: false),
-                W("Blind them (test me)", Dark, 50000, enabled: false, note: "The 'dark' condition"),
+                // Stored negative: 65536 - 600 is 600 ticks, 30 seconds of it.
+                W("Blind them (30 s)", Dark, 65536 - 600, note: "The screen flickers dark for 30 seconds"),
                 W("Slow them (test me)", Slow, 50000, enabled: false),
                 W("Paralyse them (test me)", Paralyse, 50000, enabled: false),
                 W("Cure everything (test me)", Poison, 0, enabled: false,
-                  extra: Also((0x19946A, "0"), (0x19946C, "0"), (0x19946E, "0"), (Dark, "0"), (Slow, "0"), (Paralyse, "0")),
+                  extra: Also((Curse, "0"), (0x19946C, "0"), (Dark, "0"), (0x199470, "0"), (Slow, "0"), (Paralyse, "0")),
                   note: "Clears poison, curse, dark, slow and paralysis"),
 
                 // ---- helping hands.
@@ -110,8 +116,8 @@ namespace GameTracker.Models
 
             return PsxPack("kf", "King's Field", "kingsfield",
                 "For the US disc (SLUS-00158) — the one sold here as plain \"King's Field\". Taken from two " +
-                "cheat-code lists, not yet tried in the game: HP, MP and gold are on, the rest is off as " +
-                "\"(test me)\". Try each with ▶ before chat gets it.",
+                "cheat-code lists; HP, MP, gold and blind were tried in BizHawk and are on. The rest is off as " +
+                "\"(test me)\" until you've seen it work — try each with ▶ before chat gets it.",
                 pokes, "kingsfieldii", "kingsfield2", "kingsfield3", "japan", "europe");
         }
     }

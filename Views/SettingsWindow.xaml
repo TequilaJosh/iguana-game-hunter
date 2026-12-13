@@ -408,6 +408,20 @@
                                 <Button x:Name="GameEffectsBtn" Content="&#127918; Game Effects" Click="GameEffects_Click" Style="{StaticResource Btn}" Margin="0,0,0,8"
                                         ToolTip="The master switch, cooldowns, BizHawk and your own effects for the game you're playing"/>
                             </WrapPanel>
+
+                            <TextBlock Text="MENU OVERLAY" Style="{StaticResource SecHdr}"/>
+                            <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"
+                                       Text="Show chat what it can buy: an OBS overlay listing every command on sale for the game that's open, plus the effects that work in any game, each with its price in points or 💎 gems. It changes by itself when you load another game or change a price, and greys out what's cooling down. Add the menu URL as its own Browser source, then open the editor URL in a browser to style it: list, cards or a one-line bar, font, size, colours, which sections and details to show, and what to do when the list is too long (shrink, scroll or show a page at a time)."/>
+                            <WrapPanel>
+                                <Button Content="&#128203; Copy menu URL" Click="CopyMenuUrl_Click"
+                                        Style="{StaticResource Btn}" Margin="0,0,8,6"
+                                        ToolTip="The /menu URL for the OBS Browser source"/>
+                                <Button Content="&#127912; Copy editor URL" Click="CopyMenuEditUrl_Click"
+                                        Style="{StaticResource Btn}" Margin="0,0,0,6"
+                                        ToolTip="Open /menu?edit in a browser to style the menu live"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="TavernStatus" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,4,0,0"
+                                       TextWrapping="Wrap"/>
                         </StackPanel>
                     </ScrollViewer>
 
@@ -459,6 +473,18 @@
                             <Button Content="&#128203; Copy game effects URL" Click="CopyGameFxUrl_Click"
                                     Style="{StaticResource Btn}" HorizontalAlignment="Left"
                                     ToolTip="Copy the /gamefx URL for the effect countdowns + feed Browser source"/>
+
+                            <TextBlock Text="TAVERN CONTROL MENU" Style="{StaticResource SecHdr}"/>
+                            <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"
+                                       Text="A list of what chat can buy right now: Tavern Control's commands for the game that's open, plus the effects that work in any game, with their prices. It follows the game you load and the prices you set, and hides itself while nothing is for sale. Add the menu URL as its own OBS Browser source and style it live with the editor URL (list, cards or a one-line bar; font, size, colours, sections; shrink, scroll or pages for long lists). For a second copy styled differently, add options to its URL: ?layout=bar &amp; game=0 &amp; any=0 &amp; size=14 &amp; accent=ff0066 &amp; long=pages"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="&#128203; Copy menu URL" Click="CopyMenuUrl_Click"
+                                        Style="{StaticResource Btn}" Margin="0,0,8,0"
+                                        ToolTip="The /menu URL for the OBS Browser source"/>
+                                <Button Content="&#127912; Copy editor URL" Click="CopyMenuEditUrl_Click"
+                                        Style="{StaticResource Btn}"
+                                        ToolTip="Open /menu?edit in a browser to style the menu live"/>
+                            </StackPanel>
 
                             <TextBlock Text="GAME FRAME" Style="{StaticResource SecHdr}"/>
                             <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"

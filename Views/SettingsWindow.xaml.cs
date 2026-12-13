@@ -469,7 +469,7 @@ namespace GameTracker.Views
             Step(4, "Viewers type !effects to see what's on sale for the game you're playing, with prices, then type the command. Points or gems come off first; if the effect can't happen (BizHawk closed, cooldown, too many running) they get them back and are told why.");
             Step(5, "Gem prices need premium coins switched on (Features → Points & Redeems → PREMIUM COINS). With them off, gem-priced effects are left off the !effects list and can't be bought.");
             Step(6, "The Game Effects switches still rule: \"Let chat touch the game\" must be on, and cooldowns, \"how many at once\" and \"say what fired in chat\" apply here too. A redeem on the same command as an effect wins, so nothing you set up before changes.");
-            Step(7, "King's Field (USA, the one sold here as plain \"King's Field\", SLUS-00158): full heal, hurt, down to 1 HP, refill or drain MP, give or take 500 gold are on. The weapon and magic gauges, poison/curse/blind/slow/paralyse, cure, invincibility, see-hidden-doors and potions are (test me). They come from cheat-code lists and haven't been tried in the game yet — ▶ each one before going live.");
+            Step(7, "King's Field (USA, the one sold here as plain \"King's Field\", SLUS-00158): full heal, hurt, down to 1 HP, refill or drain MP, give or take 500 gold, and 30 seconds of blindness (the screen flickers dark) are on — all tried in BizHawk. The weapon and magic gauges, poison/curse/slow/paralyse, cure, invincibility, see-hidden-doors and potions are (test me): they come from cheat-code lists — ▶ each one before going live.");
             Step(8, "The other PlayStation games are the ones on Crowd Control's list: Symphony of the Night, Mega Man 8, Mega Man X4, Mega Man Legends, Pepsiman, Rayman, Resident Evil, Spyro the Dragon and Tony Hawk's Pro Skater 2 — US discs, except Pepsiman, which only came out in Japan. Symphony of the Night has been tried in BizHawk: HP, MP, hearts, gold, subweapons and poison work. The others haven't been tried in the game yet. Health, lives, money and the like are on where two sources agree; the rest is (test me), and Pepsiman, Resident Evil and Tony Hawk 2 are (test me) throughout.");
 
             Section("Chat plays the game — the chaos timer & chat votes");
@@ -485,6 +485,14 @@ namespace GameTracker.Views
             Step(2, "It shows a card for each running effect — what it is, who bought it, and a bar counting down — plus a short feed of who set off what. While the game is left alone it draws nothing at all, so it can sit on top of everything.");
             Step(3, "Options on the URL, if you want it somewhere else or smaller: ?corner=tl|tr|bl|br & scale=1 & width=360 & feed=4 & feedsecs=25 & header=0 (corner tl is top-left, br bottom-right; feed=0 hides the feed).");
             Step(4, "Untick \"show running effects on the overlay\" in the editor to keep the page blank without touching OBS.");
+
+            Section("Chat plays the game — the menu overlay (what chat can buy)");
+            Step(1, "Settings → 🕹 Tavern Control (or Settings → Overlay) → \"Copy menu URL\" (the /menu page). Add it to OBS as its own Browser source.");
+            Step(2, "It lists every command chat can buy right now, with its price in points or 💎 gems: Tavern Control's effects for the game BizHawk has open, then the redeems that set off an effect that works in any game. It follows you — load another game, switch an effect off or change a price and it updates by itself. Something that's cooling down greys out with a countdown, and an effect lights up the moment someone buys it.");
+            Step(3, "It hides itself while nothing can be bought: game effects switched off, BizHawk closed, or no game loaded.");
+            Step(4, "\"Copy editor URL\" and open it in a browser to style it live: a list, cards or a one-line bar along the bottom; the font and size; the accent, text, panel, points and gem colours; the title; which sections to show and what they're called ({game} becomes the game's name); and what each item shows (name, price, how long it lasts, what it does). Drag the panel to move it and the green corner to size it. Everything saves by itself and OBS updates at once. Until a game is loaded the editor shows sample items, so you can style it any time.");
+            Step(5, "Too long for the space: \"Shrink the text\" steps it down until it fits (and scrolls if even small text won't), \"Scroll\" runs it slowly up and down (a bar runs round like a ticker), and \"Show a page at a time\" flips through whole pages every few seconds.");
+            Step(6, "For a second copy styled differently, add options to its URL: ?layout=list|grid|bar & game=0 (hide this game's effects) & any=0 (hide the any-game ones) & size=14 & accent=ff0066 & long=shrink|scroll|pages & sort=price.");
 
             Section("Chat plays the game — memory pokes for your own game");
             Body("A poke writes a value straight into the game's RAM: 999 rupees, one life left, full health, " +
@@ -901,6 +909,27 @@ namespace GameTracker.Views
                 OverlayStatus.Text = "Copied: " + url +
                     " — add as its own OBS Browser source over your game; it only draws while an effect is running.";
             }
+            catch { /* clipboard can be momentarily locked */ }
+        }
+
+        // The Tavern Control menu has buttons on two pages; say "copied" on the one in view.
+        private void MenuCopied(string text)
+        {
+            OverlayStatus.Text = text;
+            TavernStatus.Text = text;
+        }
+
+        private void CopyMenuUrl_Click(object sender, RoutedEventArgs e)
+        {
+            var url = OverlayUrl + "menu";
+            try { Clipboard.SetText(url); MenuCopied("Copied: " + url + " — add as its own OBS Browser source; it hides itself while nothing is for sale."); }
+            catch { /* clipboard can be momentarily locked */ }
+        }
+
+        private void CopyMenuEditUrl_Click(object sender, RoutedEventArgs e)
+        {
+            var url = OverlayUrl + "menu?edit";
+            try { Clipboard.SetText(url); MenuCopied("Copied editor URL — open it in a browser to style the menu; changes save & update OBS live."); }
             catch { /* clipboard can be momentarily locked */ }
         }
 

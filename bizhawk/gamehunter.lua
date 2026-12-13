@@ -1246,9 +1246,11 @@ local function status_body()
     body = body .. "\nfailed=" .. table.concat(failed, ";")
   end
 
-  -- Once per game: which memory domains this core has.
+  -- Once per game: which memory domains this core has. With no game loaded BizHawk runs
+  -- NullHawk, which has none, and asking prints "NullHawk does not implement memory
+  -- domains" to the Lua console on every poll (pcall can't hide it), so don't ask then.
   local key = tostring(sys) .. "/" .. tostring(rom)
-  if domains_for ~= key then
+  if domains_for ~= key and sys ~= nil and sys ~= "" and sys ~= "NULL" then
     local doms = domain_list()
     if doms then
       body = body .. "\ndoms=" .. doms

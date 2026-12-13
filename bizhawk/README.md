@@ -189,8 +189,14 @@ since the last in-game save is gone.
 - **Game Hunter keeps the clock, not the emulator.** Fifteen seconds of slow motion is
   fifteen real seconds, not fifteen seconds' worth of slowed-down frames. If Game Hunter
   disappears mid-effect, the script ends it by itself as a backstop.
-- **How many at once** caps the timed effects running together. A buy over the cap is
-  turned down ("too much happening") rather than queued forever.
+- **How many at once** caps the timed effects running together. A buy over the cap waits
+  in **the line** (up to **Line** buys, 10 to start with) and starts by itself as room frees
+  up; the buyer is told their place ("#2"), and the line shows as *Up next* on `/gamefx`.
+  A buy that would cut short a running effect of its kind (two speeds, two d-pad rewrites)
+  lets the next one go first. One that never gets to start — **Stop everything**, BizHawk
+  closed for 20 seconds, 10 minutes in line, or switched off meanwhile — is refunded. With
+  the line full, or **Line** set to 0, a buy over the cap is turned down and refunded at once.
+  (A redeem that also plays a video or sound keeps its cost, as it always has.)
 
 ---
 
@@ -238,6 +244,23 @@ without showing a single address:
   for it to stop selling them, or change any command or price. Their length and options come from the Game Effects
   page, and one switched off there (or a rough one, while rough ones aren't allowed) isn't for
   sale. If a game's effect and an any-game effect share a command, the game's wins.
+- **Any game effects here** (the switch above the list, for every game in it): turn the Any game
+  effects off for that one game, or give them another price or command there. Rows you leave
+  alone follow ★ Any game.
+- **+ Add a game** (beside the game list) covers any game BizHawk runs: type its name as BizHawk
+  shows it, or a piece of it — `Zelda` fits every ROM with Zelda in its name. It's added
+  switched on and marked ✎. **✎ Edit its pokes** opens the poke editor on it to make effects
+  of its own, which then sell with a command and a price like a ready-made game's. Games you
+  made pokes for on the Game Effects page appear as ✎ games too (tick them on to sell).
+- Commands are kept exactly as typed: `!heal`, `heal`, `1` and `a` all work.
+- **🔔 Alert**: give any effect a sound and/or a video (with a volume) that plays when it
+  starts — pick files, or **Use an alert you already have** to reuse one of your sound
+  alerts, redeems or gift alerts (its sound, video and volume together). It plays when it
+  starts — straight away, or when a queued buy gets its turn; a refunded buy plays nothing.
+  It waits its turn with redeem alerts and the chat voice. The video plays where redeem
+  videos do (the effects overlay if it's connected, else the main one). **▶ Play it now** in
+  the same menu tries it. An alert on a ★ Any game effect plays in every game; a game's
+  *Any game effects here* view can change or remove it for that game alone.
 
 ---
 
@@ -265,8 +288,9 @@ without showing a single address:
 **Settings → Overlay → Copy game effects URL** (the `/gamefx` page) → add to OBS as its
 own Browser source, over your game capture.
 
-A card per running effect — what it is, who bought it, a bar counting down — plus a short
-feed of who set off what. While the game is left alone it draws **nothing**, so it can sit
+A card per running effect — what it is, who bought it, a bar counting down — then **Up
+next**: the buys waiting in line, in order, with who bought each and how long they've
+waited — and a short feed of who set off what. While the game is left alone it draws **nothing**, so it can sit
 on top of everything.
 
 Options on the URL:
@@ -279,6 +303,7 @@ Options on the URL:
 | `feed=` | `4` | lines of feed; 0 hides it |
 | `feedsecs=` | `25` | how long a line lingers |
 | `header=` | `1` | `0` hides the "Chat vs the game" strip |
+| `queue=` | `5` | lines of Up next; 0 hides it |
 
 e.g. `http://localhost:3620/gamefx?corner=br&scale=0.8&feed=2`
 

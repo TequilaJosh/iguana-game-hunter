@@ -152,6 +152,10 @@
                 <TextBox x:Name="ConcurrentBox" Width="40" Style="{StaticResource InputBox}" Margin="0,0,18,8"
                          ToolTip="How many timed effects may run at the same time"/>
 
+                <TextBlock Text="Line" Foreground="{DynamicResource ThemeTextDim}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,8"/>
+                <TextBox x:Name="QueueBox" Width="40" Style="{StaticResource InputBox}" Margin="0,0,18,8"
+                         ToolTip="When that many are running, up to this many buys wait in line and start by themselves as room frees up (shown as Up next on the /gamefx overlay). A buy dropped from the line — Stop everything, BizHawk closed, 10 minutes waiting — is refunded. 0 = no line: turned down and refunded straight away."/>
+
                 <TextBlock Text="Rewind" Foreground="{DynamicResource ThemeTextDim}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,8"/>
                 <TextBox x:Name="RewindBox" Width="50" Style="{StaticResource InputBox}" Margin="0,0,4,8"
                          ToolTip="How far back Rewind can go. 0 turns it off — the emulator only snapshots itself when this is on."/>

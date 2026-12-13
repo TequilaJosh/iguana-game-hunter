@@ -66,14 +66,17 @@ namespace GameTracker.Services
         /// four seconds. A morph preset doesn't count — it's a voice that stays on for a minute
         /// in the background, not an alert the next one should wait for.
         /// </summary>
-        public static TimeSpan LengthOf(EffectRedeem r)
+        public static TimeSpan LengthOf(EffectRedeem r) => LengthOf(r.SoundPath, r.VideoPath);
+
+        /// <summary>The same for any sound and video (either may be empty).</summary>
+        public static TimeSpan LengthOf(string? soundPath, string? videoPath)
         {
             var len = TimeSpan.Zero;
-            if (!string.IsNullOrWhiteSpace(r.VideoPath))
-                len = MediaDuration.Of(r.VideoPath) ?? UnknownVideo;
-            if (!string.IsNullOrWhiteSpace(r.SoundPath))
+            if (!string.IsNullOrWhiteSpace(videoPath))
+                len = MediaDuration.Of(videoPath) ?? UnknownVideo;
+            if (!string.IsNullOrWhiteSpace(soundPath))
             {
-                var sound = MediaDuration.Of(r.SoundPath) ?? UnknownSound;
+                var sound = MediaDuration.Of(soundPath) ?? UnknownSound;
                 if (sound > len) len = sound;
             }
             if (len <= TimeSpan.Zero) len = EffectLength;

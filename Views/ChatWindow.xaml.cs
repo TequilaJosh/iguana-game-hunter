@@ -541,57 +541,67 @@ namespace GameTracker.Views
             // the command, even if a video is queued ahead of it.
             if (!string.IsNullOrWhiteSpace(r.GameEffect))
             {
-                var outcome = GameEffectService.Fire(r.GameEffect, user,
-                    r.GameEffectSeconds > 0 ? r.GameEffectSeconds : null,
-                    string.IsNullOrWhiteSpace(r.GameEffectArgs) ? null : r.GameEffectArgs);
+                var def = GameEffectCatalog.Find(r.GameEffect);
+                var poke = def == null ? GameEffectService.FindPoke(r.GameEffect) : null;
+                var what = def?.Label ?? poke?.Label ?? name;
+                var secs = r.GameEffectSeconds > 0 ? r.GameEffectSeconds : poke?.Seconds ?? def?.Seconds ?? 0;
+                var cost = premium ? r.PremiumCost : r.Cost;
+                var platformNow = m.Platform;
+                var cmdText = r.Command.Trim();
 
-                if (outcome == GameEffectService.FireResult.Fired)
+                // A redeem that was only ever about the game has nothing left to give, so the
+                // points go back. One that also has a video or a sound still has something to
+                // show for itself and keeps the cost.
+                var gameOnly = string.IsNullOrWhiteSpace(r.SoundPath) &&
+                               string.IsNullOrWhiteSpace(r.VideoPath) &&
+                               string.IsNullOrWhiteSpace(r.MorphPreset);
+
+                void Announce()
                 {
                     // "Say in chat what fired and who paid for it" (Game Effects editor).
                     if (GameEffectService.Settings.AnnounceInChat)
-                    {
-                        var def = GameEffectCatalog.Find(r.GameEffect);
-                        var poke = def == null ? GameEffectService.FindPoke(r.GameEffect) : null;
-                        var what = def?.Label ?? poke?.Label ?? name;
-                        var secs = r.GameEffectSeconds > 0 ? r.GameEffectSeconds
-                                 : poke?.Seconds ?? def?.Seconds ?? 0;
-                        SendChatReply(secs > 0
-                            ? $"🎮 @{user} set off {what} for {secs:0}s"
-                            : $"🎮 @{user} set off {what}", platform);
-                    }
+                        SendChatReply(secs > 0 ? $"🎮 @{user} set off {what} for {secs:0}s" : $"🎮 @{user} set off {what}", platform);
                 }
-                else
-                {
-                    var label = GameEffectCatalog.Find(r.GameEffect)?.Label
-                                ?? GameEffectService.FindPoke(r.GameEffect)?.Label ?? name;
-                    var why = GameEffectService.Explain(outcome, label,
-                                                        GameEffectService.CooldownLeft(r.GameEffect));
 
-                    // A redeem that was only ever about the game has nothing left to give, so
-                    // the points go back. One that also has a video or a sound still has
-                    // something to show for itself and keeps the cost.
-                    var gameOnly = string.IsNullOrWhiteSpace(r.SoundPath) &&
-                                   string.IsNullOrWhiteSpace(r.VideoPath) &&
-                                   string.IsNullOrWhiteSpace(r.MorphPreset);
+                // Returns true when the points went back (a game-only redeem).
+                bool Missed(GameEffectService.FireResult outcome, bool quiet)
+                {
+                    var why = GameEffectService.Explain(outcome, what, GameEffectService.CooldownLeft(r.GameEffect));
                     if (gameOnly)
                     {
                         if (premium)
                         {
-                            PremiumService.Add(m.Platform, m.User, r.PremiumCost, $"refund {r.Command.Trim()}: game effect didn't fire");
+                            PremiumService.Add(platformNow, user, cost, $"refund {cmdText}: game effect didn't fire");
                             PremiumService.Save();
                             why += $" — {_features.PremiumName} refunded";
                         }
-                        else if (_features.PointsEnabled && r.Cost > 0)
+                        else if (_features.PointsEnabled && cost > 0)
                         {
-                            PointsService.Add(m.Platform, m.User, r.Cost);
+                            PointsService.Add(platformNow, user, cost);
                             PointsService.Save();
                             why += " — points refunded";
                         }
-                        if (!midSentence) SendChatReply($"@{user} {why}", platform);
-                        return;
                     }
-                    if (!midSentence) SendChatReply($"@{user} {why}", platform);
+                    if (!quiet) SendChatReply($"@{user} {why}", platform);
+                    return gameOnly;
                 }
+
+                // Too much running: it waits in line and starts by itself; dropped from the line,
+                // it's refunded as above. Anything to watch or hear plays now either way.
+                var outcome = GameEffectService.FireOrQueue(r.GameEffect, user,
+                    r.GameEffectSeconds > 0 ? r.GameEffectSeconds : null,
+                    string.IsNullOrWhiteSpace(r.GameEffectArgs) ? null : r.GameEffectArgs, what,
+                    later => Dispatcher.BeginInvoke(() =>
+                    {
+                        if (later == GameEffectService.FireResult.Fired) Announce(); else Missed(later, quiet: false);
+                    }), out var place);
+
+                if (outcome == GameEffectService.FireResult.Fired) Announce();
+                else if (outcome == GameEffectService.FireResult.Queued)
+                {
+                    if (!midSentence) SendChatReply($"@{user} ⏳ {what} is in line — #{place}, it starts when there's room", platform);
+                }
+                else if (Missed(outcome, quiet: midSentence)) return;
             }
 
             AlertQueue.Enqueue(AlertQueue.LengthOf(r), () =>
@@ -675,13 +685,14 @@ namespace GameTracker.Views
             else OverlayServer.Toast(text);
         }
 
-        // Shared with the /menu overlay, so what it lists is what chat can actually buy.
-        private static GamePack? LivePack() => TavernMenuService.LivePack();
-
         private static string ChatLabel(string label) => TavernMenuService.ChatLabel(label);
 
-        /// <summary>Tavern Control sells something right now: this game's pack, or the any-game effects.</summary>
-        private static bool TavernLive() => LivePack() != null || TavernMenuService.AnyGameLive();
+        /// <summary>Tavern Control sells something right now: this game's own effects, or the any-game ones.</summary>
+        private static bool TavernLive()
+        {
+            var set = GameEffectService.Settings;
+            return TavernMenuService.GameSellables(set).Count > 0 || TavernMenuService.AnySellables(set).Count > 0;
+        }
 
         /// <summary>
         /// "King's Field: !fullheal (100) · !hurtthem (💎50) | Any game: !drunkmode (100) …", or null
@@ -714,28 +725,15 @@ namespace GameTracker.Views
 
         private bool TryPackCommand(ChatMessage m, string cmd)
         {
+            // This game's own effects first (its pack, then the streamer's own), then Any game —
+            // the same order the /menu overlay lists them in. An Any game effect switched off on
+            // the Game Effects page isn't in the list, so its command stays an ordinary word.
             var set = GameEffectService.Settings;
-            var pack = LivePack();
-            if (pack != null)
+            foreach (var s in TavernMenuService.GameSellables(set).Concat(TavernMenuService.AnySellables(set)))
             {
-                foreach (var poke in pack.Pokes)
-                {
-                    var c = set.ChoiceFor(poke);
-                    if (!c.Enabled || !string.Equals(c.Command, cmd, StringComparison.OrdinalIgnoreCase)) continue;
-                    BuyPackEffect(m, poke, c);
-                    return true;
-                }
-            }
-
-            // Then the any-game effects. One switched off on the Game Effects page isn't for sale,
-            // so its command stays an ordinary word instead of a refund.
-            if (!TavernMenuService.AnyGameLive()) return false;
-            foreach (var p in TavernMenuService.AnyGame.Pokes)
-            {
-                var c = set.ChoiceFor(p);
+                var c = s.Choice;
                 if (!c.Enabled || !string.Equals(c.Command, cmd, StringComparison.OrdinalIgnoreCase)) continue;
-                if (!TavernMenuService.AnyEffectAllowed(set, p.Id)) return false;
-                BuyPackEffect(m, TavernMenuService.AnyGamePoke(set, p), c);
+                BuyPackEffect(m, s.Poke, c);
                 return true;
             }
             return false;
@@ -768,33 +766,51 @@ namespace GameTracker.Views
             if (gems) PremiumService.Save();
             if (points) PointsService.Save();
 
-            var outcome = GameEffectService.Fire(poke.Id, user);
-            if (outcome != GameEffectService.FireResult.Fired)
+            var platform = m.Platform;
+
+            // Nothing happened, so nothing is kept.
+            void Refund(GameEffectService.FireResult outcome)
             {
-                // Nothing happened, so nothing is kept.
                 var why = GameEffectService.Explain(outcome, what, GameEffectService.CooldownLeft(poke.Id));
                 if (gems)
                 {
-                    PremiumService.Add(m.Platform, user, c.Price, $"refund {c.Command}: {outcome}");
+                    PremiumService.Add(platform, user, c.Price, $"refund {c.Command}: {outcome}");
                     PremiumService.Save();
                     why += $" — {_features.PremiumName} refunded";
                 }
                 else if (points)
                 {
-                    PointsService.Add(m.Platform, user, c.Price);
+                    PointsService.Add(platform, user, c.Price);
                     PointsService.Save();
                     why += " — points refunded";
                 }
-                SendChatReply($"@{user} {why}", m.Platform);
-                return;
+                SendChatReply($"@{user} {why}", platform);
             }
 
-            StreamStatsService.CountRedeem();
-            OverlayServer.Toast($"🎮 {user} set off {what}", confetti: false);
-            OverlayServer.PushActivity("redeem", user, $"{user} set off {what}", m.Platform);
-            if (GameEffectService.Settings.AnnounceInChat)
-                SendChatReply(poke.Seconds > 0 ? $"🎮 @{user} set off {what} for {poke.Seconds:0}s" : $"🎮 @{user} set off {what}",
-                              m.Platform);
+            void Started()
+            {
+                StreamStatsService.CountRedeem();
+                PackAlerts.Enqueue(c, _sound);   // its sound / video, if Tavern Control gave it one
+                OverlayServer.Toast($"🎮 {user} set off {what}", confetti: false);
+                OverlayServer.PushActivity("redeem", user, $"{user} set off {what}", platform);
+                if (GameEffectService.Settings.AnnounceInChat)
+                    SendChatReply(poke.Seconds > 0 ? $"🎮 @{user} set off {what} for {poke.Seconds:0}s" : $"🎮 @{user} set off {what}",
+                                  platform);
+            }
+
+            // Too much running: it waits in line and starts by itself; dropped from the line, it's refunded.
+            var result = GameEffectService.FireOrQueue(poke.Id, user, null, null, what,
+                later => Dispatcher.BeginInvoke(() =>
+                {
+                    if (later == GameEffectService.FireResult.Fired) Started(); else Refund(later);
+                }), out var place);
+            if (result == GameEffectService.FireResult.Fired) Started();
+            else if (result == GameEffectService.FireResult.Queued)
+            {
+                OverlayServer.Toast($"⏳ {user} queued {what} (#{place})", confetti: false);
+                SendChatReply($"@{user} ⏳ {what} is in line — #{place}, it starts when there's room", platform);
+            }
+            else Refund(result);
         }
 
         // ─── Premium coins: earned from subs, gift subs and TikTok gifts ───

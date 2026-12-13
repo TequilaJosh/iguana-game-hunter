@@ -194,7 +194,10 @@ namespace GameTracker.Services
             EffectOff,         // switched off in the editor
             NeedsDestructive,  // marked rough and rough stuff isn't allowed
             Cooldown,          // bought too recently
-            TooBusy,           // already at the concurrent-effects cap
+            TooBusy,           // already at the concurrent-effects cap (and the line is full or off)
+            Queued,            // waiting in line for room; it starts by itself (FireOrQueue)
+            Cancelled,         // dropped from the line by Stop everything
+            TimedOut,          // waited in line too long, or BizHawk went away while it waited
         }
 
         /// <summary>Human wording for a result, for a chat reply or the status line.</summary>
@@ -209,6 +212,9 @@ namespace GameTracker.Services
             FireResult.NeedsDestructive => $"{effectLabel} is too rough to be allowed right now",
             FireResult.Cooldown => $"{effectLabel} is cooling down ({cooldownLeft}s)",
             FireResult.TooBusy => "too much is already going on in the game",
+            FireResult.Queued => $"{effectLabel} is waiting its turn",
+            FireResult.Cancelled => $"{effectLabel} was cancelled before its turn",
+            FireResult.TimedOut => $"{effectLabel} couldn't start in time",
             _ => "that didn't work",
         };
 
@@ -250,7 +256,13 @@ namespace GameTracker.Services
         /// can. It works with the master switch off and on effects switched off — that's the
         /// whole point of testing first — and ignores cooldowns. Nothing else is relaxed.</param>
         public static FireResult Fire(string effectId, string? user, double? secondsOverride = null,
-                                      string? extraArgs = null, bool ignoreCooldown = false, bool test = false)
+                                      string? extraArgs = null, bool ignoreCooldown = false, bool test = false) =>
+            FireCore(effectId, user, secondsOverride, extraArgs, ignoreCooldown, test, behindLine: false);
+
+        // behindLine: someone is already waiting, so a new timed buy counts as "no room" and
+        // joins the back of the line instead of jumping it.
+        private static FireResult FireCore(string effectId, string? user, double? secondsOverride,
+                                           string? extraArgs, bool ignoreCooldown, bool test, bool behindLine)
         {
             if (test) ignoreCooldown = true;
             var set = Settings;
@@ -294,6 +306,7 @@ namespace GameTracker.Services
                 {
                     var cap = Math.Max(1, set.MaxConcurrent);
                     if (Active.Count + Pending.Count(p => p.Seconds > 0) >= cap) return FireResult.TooBusy;
+                    if (behindLine && Waiting.Count > 0) return FireResult.TooBusy;
                 }
             }
 
@@ -319,6 +332,154 @@ namespace GameTracker.Services
             return FireResult.Fired;
         }
 
+        // -----------------------------------------------------------------
+        //  The line: buys waiting for room
+        // -----------------------------------------------------------------
+
+        /// <summary>A buy waiting for room to start.</summary>
+        public sealed class QueuedBuy
+        {
+            public int Seq { get; init; }
+            public string EffectId { get; init; } = string.Empty;
+            public string User { get; init; } = string.Empty;
+            public string Label { get; init; } = string.Empty;
+            public double? Seconds { get; init; }
+            public string? Args { get; init; }
+            public DateTime QueuedUtc { get; init; }
+            /// <summary>Told how it ended: Fired when it starts; anything else means it never will (refund).</summary>
+            internal Action<FireResult>? Done { get; init; }
+        }
+
+        private static readonly List<QueuedBuy> Waiting = new();
+        private static int _nextSeq = 1;
+        private static global::System.Threading.Timer? _lineTimer;
+        private static int _pumping;
+        private static DateTime _lostUtc = DateTime.MinValue;
+
+        /// <summary>Longest a buy waits in line before it's dropped and refunded.</summary>
+        public static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(10);
+
+        /// <summary>How long BizHawk may be gone while buys wait before they're dropped and refunded.</summary>
+        public static readonly TimeSpan LostGrace = TimeSpan.FromSeconds(20);
+
+        /// <summary>The buys waiting in line, first in line first.</summary>
+        public static List<QueuedBuy> Line { get { lock (Gate) return Waiting.ToList(); } }
+
+        /// <summary>
+        /// Chat bought an effect: start it if there's room, otherwise put it in line (when the
+        /// streamer allows a line and it isn't full). <paramref name="done"/> is only called for a
+        /// buy that was queued: with Fired when it starts, or why it never will — the caller
+        /// refunds then. <paramref name="position"/> is its place in line (1 = next).
+        /// </summary>
+        public static FireResult FireOrQueue(string effectId, string? user, double? secondsOverride,
+                                             string? extraArgs, string label, Action<FireResult> done, out int position)
+        {
+            position = 0;
+            var r = FireCore(effectId, user, secondsOverride, extraArgs, ignoreCooldown: false, test: false, behindLine: true);
+            if (r != FireResult.TooBusy) return r;
+
+            var max = Math.Clamp(Settings.MaxQueue, 0, 50);
+            lock (Gate)
+            {
+                if (Waiting.Count >= max) return FireResult.TooBusy;
+                Waiting.Add(new QueuedBuy
+                {
+                    Seq = _nextSeq++, EffectId = effectId, User = Sanitize(user), Label = Sanitize(label),
+                    Seconds = secondsOverride, Args = extraArgs, QueuedUtc = DateTime.UtcNow, Done = done,
+                });
+                position = Waiting.Count;
+                _lineTimer ??= new global::System.Threading.Timer(_ => LineTick(), null, 1000, 1000);
+            }
+            Changed?.Invoke();
+            Pump();   // a slot may be free with only clashing buys ahead of this one
+            return FireResult.Queued;
+        }
+
+        /// <summary>Take a buy out of the line (the streamer's ✕): it's refunded.</summary>
+        public static bool CancelQueued(int seq)
+        {
+            QueuedBuy? q;
+            lock (Gate)
+            {
+                q = Waiting.FirstOrDefault(w => w.Seq == seq);
+                if (q == null) return false;
+                Waiting.Remove(q);
+            }
+            Tell(q, FireResult.Cancelled);
+            Changed?.Invoke();
+            return true;
+        }
+
+        private static void Tell(QueuedBuy q, FireResult r)
+        {
+            try { q.Done?.Invoke(r); }
+            catch (Exception ex) { global::System.Diagnostics.Debug.WriteLine("[GameEffects] queued buy callback: " + ex.Message); }
+        }
+
+        private static void LineTick()
+        {
+            // Too long in line, or BizHawk gone for a while: those never start, so they're refunded.
+            var drop = new List<(QueuedBuy, FireResult)>();
+            lock (Gate)
+            {
+                var now = DateTime.UtcNow;
+                bool connected = now - _lastPollUtc < ConnectionTimeout;
+                if (connected) _lostUtc = DateTime.MinValue;
+                else if (_lostUtc == DateTime.MinValue) _lostUtc = now;
+                bool lost = !connected && now - _lostUtc >= LostGrace;
+                foreach (var q in Waiting.ToList())
+                    if (lost || now - q.QueuedUtc >= MaxWait) { Waiting.Remove(q); drop.Add((q, FireResult.TimedOut)); }
+                if (Waiting.Count == 0) { _lineTimer?.Dispose(); _lineTimer = null; }
+            }
+            foreach (var (q, r) in drop) Tell(q, r);
+            if (drop.Count > 0) Changed?.Invoke();
+            Pump();
+        }
+
+        /// <summary>
+        /// Start whatever in line now has room, first come first served. A buy that would knock
+        /// out something still running in its group (two speeds, two d-pad rewrites) waits for
+        /// that to end, and the next one in line goes ahead of it.
+        /// </summary>
+        public static void Pump()
+        {
+            if (global::System.Threading.Interlocked.Exchange(ref _pumping, 1) == 1) return;
+            bool changed = false;
+            try
+            {
+                while (true)
+                {
+                    QueuedBuy? next = null;
+                    lock (Gate)
+                    {
+                        if (Waiting.Count == 0 || DateTime.UtcNow - _lastPollUtc >= ConnectionTimeout) break;
+                        var cap = Math.Max(1, Settings.MaxConcurrent);
+                        if (Active.Count + Pending.Count(p => p.Seconds > 0) >= cap) break;
+                        var busyGroups = Active.Select(a => GameEffectCatalog.Find(a.Effect)?.Group)
+                            .Concat(Pending.Select(p => GameEffectCatalog.Find(p.Effect)?.Group))
+                            .Where(g => !string.IsNullOrEmpty(g)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        next = Waiting.FirstOrDefault(w => !busyGroups.Contains(GameEffectCatalog.Find(w.EffectId)?.Group ?? ""));
+                        if (next == null) break;
+                        Waiting.Remove(next);
+                    }
+
+                    // It was bought (and paid for) when it joined the line, so its cooldown
+                    // doesn't stop it now.
+                    var r = FireCore(next.EffectId, next.User, next.Seconds, next.Args,
+                                     ignoreCooldown: true, test: false, behindLine: false);
+                    if (r == FireResult.TooBusy)
+                    {
+                        lock (Gate) Waiting.Insert(0, next);   // lost a race for the slot: keep its place
+                        break;
+                    }
+                    changed = true;
+                    Tell(next, r);
+                }
+            }
+            finally { global::System.Threading.Interlocked.Exchange(ref _pumping, 0); }
+            if (changed) Changed?.Invoke();
+        }
+
         /// <summary>Tell the emulator to end one running effect early.</summary>
         public static void Cancel(int id)
         {
@@ -335,9 +496,7 @@ namespace GameTracker.Services
         {
             var rom = RomHash;
             if (string.IsNullOrEmpty(rom) || string.IsNullOrWhiteSpace(id)) return null;
-            var profile = Settings.Profiles.FirstOrDefault(p =>
-                string.Equals(p.RomHash, rom, StringComparison.OrdinalIgnoreCase));
-            var own = profile?.Effects.FirstOrDefault(e =>
+            var own = LoadedProfiles().SelectMany(p => p.Effects).FirstOrDefault(e =>
                 string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
             if (own != null) return own;   // the streamer's own copy wins
 
@@ -351,6 +510,19 @@ namespace GameTracker.Services
                            Newtonsoft.Json.JsonConvert.SerializeObject(src))!;
             copy.Enabled = Settings.ChoiceFor(src).Enabled;
             return copy;
+        }
+
+        /// <summary>
+        /// The streamer's own pokes for the game BizHawk has open: the profile for this exact ROM
+        /// first, then any game added by name in Tavern Control whose name fits.
+        /// </summary>
+        public static List<GameRomProfile> LoadedProfiles()
+        {
+            var rom = RomHash;
+            if (string.IsNullOrEmpty(rom)) return new();
+            string game = GameName, sys = System;
+            return Settings.Profiles.Where(p => p.Matches(rom, game, sys))
+                           .OrderBy(p => p.ByName ? 1 : 0).ToList();
         }
 
         /// <summary>The ready-made pack for the game BizHawk has open, or null.</summary>
@@ -492,8 +664,10 @@ namespace GameTracker.Services
             var st = Settings;
             List<GameEffectActive> running;
             List<GameEffectFired> feed;
+            List<QueuedBuy> line;
             lock (Gate)
             {
+                line = Waiting.ToList();
                 running = Active.OrderBy(a => a.EndsUtc).ToList();
                 feed = Fired.AsEnumerable().Reverse().ToList();   // newest first, the way it reads
             }
@@ -505,6 +679,15 @@ namespace GameTracker.Services
                 connected = IsConnected,
                 game = GameName,
                 system = System,
+                // Up next: buys waiting for room, first in line first.
+                queue = line.Select((q, i) => new
+                {
+                    id = q.Seq,
+                    label = q.Label.Length > 0 ? q.Label : q.EffectId,
+                    user = q.User,
+                    pos = i + 1,
+                    waited = Math.Round((now - q.QueuedUtc).TotalSeconds, 1),
+                }).ToArray(),
                 running = running.Select(a => new
                 {
                     id = a.Id,
@@ -529,8 +712,11 @@ namespace GameTracker.Services
         /// <summary>Panic: drop everything queued and tell the emulator to end what's running.</summary>
         public static void Clear()
         {
+            List<QueuedBuy> dropped;
             lock (Gate)
             {
+                dropped = Waiting.ToList();
+                Waiting.Clear();
                 Pending.Clear();
                 Active.Clear();
                 Cancels.Clear();          // "stop everything" covers them
@@ -538,6 +724,7 @@ namespace GameTracker.Services
                 Fired.Clear();
                 _clearRequested = true;
             }
+            foreach (var q in dropped) Tell(q, FireResult.Cancelled);   // never going to happen: refund
             Changed?.Invoke();
         }
 
@@ -679,6 +866,9 @@ namespace GameTracker.Services
             }
 
             if (send.Count > 0 || clear || cancels.Length > 0 || finished.Count > 0) Changed?.Invoke();
+
+            // Room may have opened up: the next ones in line go out with the next poll.
+            if (finished.Count > 0 || cancels.Length > 0) Pump();
             return reply.ToString();
         }
 

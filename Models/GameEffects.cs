@@ -121,8 +121,22 @@ namespace GameTracker.Models
         public string Command { get; set; } = string.Empty;  // "!heal"; empty = made from the name
         public int Price { get; set; } = PackEffectChoice.DefaultPrice;
         public bool Gems { get; set; }                       // true = costs premium gems, not points
+        /// <summary>Sound to play when it starts. Empty = none ("follow ★ Any game" in a game's
+        /// own Any game settings); <see cref="NoMedia"/> = none even though ★ Any game has one.</summary>
+        public string SoundPath { get; set; } = string.Empty;
+        /// <summary>Video to play on the overlay when it starts; empty and "-" as for the sound.</summary>
+        public string VideoPath { get; set; } = string.Empty;
+        public int Volume { get; set; } = 100;               // the alert's loudness, 0–100
 
         public const int DefaultPrice = 100;
+        public const string NoMedia = "-";
+
+        /// <summary>A stored sound or video as a file to play, or null for none.</summary>
+        public static string? Media(string? path) =>
+            string.IsNullOrWhiteSpace(path) || path == NoMedia ? null : path;
+
+        [Newtonsoft.Json.JsonIgnore]
+        public bool HasAlert => Media(SoundPath) != null || Media(VideoPath) != null;
 
         /// <summary>"Full heal" → "!fullheal": letters and digits of the name, lowercased.</summary>
         public static string CommandFrom(string label)
@@ -134,13 +148,55 @@ namespace GameTracker.Models
         }
     }
 
-    /// <summary>Everything that belongs to one game, matched on the ROM hash BizHawk reports.</summary>
+    /// <summary>
+    /// Everything that belongs to one game. Usually matched on the ROM hash BizHawk reports;
+    /// a game added by name in Tavern Control has "name:" plus its normalised name instead,
+    /// and matches any ROM whose name contains it (any system unless <see cref="System"/> says).
+    /// </summary>
     public sealed class GameRomProfile
     {
         public string RomHash { get; set; } = string.Empty;
         public string GameName { get; set; } = string.Empty;
         public string System { get; set; } = string.Empty;
         public List<GameMemoryEffect> Effects { get; set; } = new();
+
+        public const string NamePrefix = "name:";
+
+        /// <summary>Added by name rather than seen in BizHawk: kept even with no pokes yet.</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool ByName => RomHash.StartsWith(NamePrefix, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The key a game typed in by name is stored under, or "" if the name has no letters or digits.</summary>
+        public static string NameKey(string? name)
+        {
+            var n = GamePack.Normalise(name);
+            return n.Length == 0 ? string.Empty : NamePrefix + n;
+        }
+
+        /// <summary>This profile is for the game BizHawk reports (hash for a played game, name for a typed one).</summary>
+        public bool Matches(string? romHash, string? gameName, string? system)
+        {
+            if (!ByName)
+                return RomHash.Length > 0 && string.Equals(RomHash, romHash, StringComparison.OrdinalIgnoreCase);
+            var want = RomHash.Substring(NamePrefix.Length);
+            if (want.Length == 0 || !GamePack.Normalise(gameName).Contains(want)) return false;
+            return string.IsNullOrWhiteSpace(System) || string.Equals(System, system, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// Tavern Control's Any game effects, set differently for one game: some switched off, a
+    /// different price or command, or none at all. Only what differs from ★ Any game is stored.
+    /// </summary>
+    public sealed class GameAnyOverride
+    {
+        /// <summary>A ready-made pack's id ("kf"), or a profile's key (its ROM hash, or "name:…").</summary>
+        public string Game { get; set; } = string.Empty;
+
+        /// <summary>No Any game effects at all while this game is open.</summary>
+        public bool Off { get; set; }
+
+        public List<PackEffectChoice> Choices { get; set; } = new();
     }
 
     /// <summary>Game-effects settings as a whole.</summary>
@@ -157,6 +213,13 @@ namespace GameTracker.Models
 
         /// <summary>How many timed effects may run at once. Keeps a spike of redeems playable.</summary>
         public int MaxConcurrent { get; set; } = 3;
+
+        /// <summary>
+        /// How many buys may wait in line while that many are running; they start by themselves
+        /// as room frees up, and a buy dropped from the line is refunded. 0 = no line: a buy is
+        /// turned down (and refunded) straight away, as before.
+        /// </summary>
+        public int MaxQueue { get; set; } = 10;
 
         /// <summary>Say in chat what fired and who paid for it.</summary>
         public bool AnnounceInChat { get; set; } = true;
@@ -208,6 +271,12 @@ namespace GameTracker.Models
         /// every game, so there's nothing to set up. This is the streamer switching them off.
         /// </summary>
         public bool AnyGameOff { get; set; }
+
+        /// <summary>Per-game changes to the Any game effects (Tavern Control, a game's "Any game effects here").</summary>
+        public List<GameAnyOverride> AnyGameOverrides { get; set; } = new();
+
+        public GameAnyOverride? OverrideFor(string game) =>
+            AnyGameOverrides.FirstOrDefault(o => string.Equals(o.Game, game, StringComparison.OrdinalIgnoreCase));
 
         public bool IsPackLive(string packId) =>
             string.Equals(packId, AnyGameId, StringComparison.OrdinalIgnoreCase)

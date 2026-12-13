@@ -49,6 +49,21 @@
   .card.ending .ct, .card.ending .bar i { animation: flash 0.5s steps(2, end) infinite; }
   @keyframes flash { 50% { opacity: 0.35; } }
 
+  /* Up next: buys waiting for room, first in line first. */
+  #next { display: none; background: var(--panel); border: 2px dashed var(--border); border-radius: 10px;
+          padding: 6px 11px 7px; box-shadow: 0 5px 18px rgba(0,0,0,0.55); }
+  #next.on { display: block; }
+  #next .h { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+             color: var(--label); margin-bottom: 3px; display: flex; }
+  #next .h .n { margin-left: auto; color: var(--accent); }
+  .ql { display: flex; align-items: baseline; gap: 7px; font-size: 14px; line-height: 1.35;
+        animation: slide 0.25s ease; }
+  .ql .p { flex: none; min-width: 1.6em; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .ql .w { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ql .u { color: var(--label); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ql .t { margin-left: auto; flex: none; color: var(--label); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .ql.more { color: var(--label); font-size: 12px; }
+
   #feed { display: flex; flex-direction: column; gap: 3px; }
   #wrap.bl #feed, #wrap.br #feed { flex-direction: column-reverse; }
   .fl { display: flex; align-items: baseline; gap: 6px; font-size: 13px; line-height: 1.3;
@@ -66,6 +81,7 @@
   <div id="wrap">
     <div id="head"><span class="dot"></span><span class="t">Chat vs the game</span><span class="g" id="game"></span></div>
     <div id="live"></div>
+    <div id="next"><div class="h"><span>Up next</span><span class="n" id="nextN"></span></div><div id="nextList"></div></div>
     <div id="feed"></div>
   </div>
 
@@ -86,12 +102,16 @@
   var FEED_MAX = num("feed", 4, 0, 8);          // 0 turns the feed off
   var FEED_AGE = num("feedsecs", 25, 3, 300);   // how long a line lingers
   var HEADER   = q.get("header") !== "0";
+  var QUEUE_MAX = num("queue", 5, 0, 12);       // lines of "Up next" (0 hides it)
 
   var wrap = document.getElementById("wrap");
   var head = document.getElementById("head");
   var gameEl = document.getElementById("game");
   var liveEl = document.getElementById("live");
   var feedEl = document.getElementById("feed");
+  var nextEl = document.getElementById("next");
+  var nextList = document.getElementById("nextList");
+  var nextN = document.getElementById("nextN");
 
   wrap.className = CORNER;
   wrap.style.width = WIDTH + "px";
@@ -100,13 +120,14 @@
   // ---- state -------------------------------------------------------------
   // Countdowns are run here, from the moment a push arrived, so the bars stay
   // smooth between pushes instead of jumping once per poll.
-  var show = false, running = [], feed = [], gotAt = 0;
+  var show = false, running = [], feed = [], line = [], gotAt = 0;
 
   function apply(fx) {
-    if (!fx) { show = false; running = []; feed = []; render(); return; }
+    if (!fx) { show = false; running = []; feed = []; line = []; render(); return; }
     show = !!fx.show && !!fx.connected;
     running = fx.running || [];
     feed = fx.feed || [];
+    line = fx.queue || [];
     gotAt = performance.now();
     render();
   }
@@ -124,6 +145,7 @@
     if (!show) {
       head.classList.remove("on");
       liveEl.textContent = ""; feedEl.textContent = ""; cards = {};
+      nextEl.classList.remove("on"); nextList.innerHTML = ""; nextList._html = "";
       return;
     }
     head.classList.toggle("on", HEADER);
@@ -156,8 +178,41 @@
       delete cards[id];
     });
 
+    renderNext();
     renderFeed();
     tick();
+  }
+
+  function clock(n) {
+    n = Math.max(0, Math.floor(n));
+    return Math.floor(n / 60) + ":" + ("0" + (n % 60)).slice(-2);
+  }
+
+  // Up next: the line, first in line first, with how long each has waited.
+  function renderNext() {
+    if (QUEUE_MAX === 0 || !line.length) {
+      nextEl.classList.remove("on"); nextList.innerHTML = ""; nextList._html = "";
+      return;
+    }
+    nextEl.classList.add("on");
+    nextN.textContent = line.length + " waiting";
+    var html = line.slice(0, QUEUE_MAX).map(function (b) {
+      return '<div class="ql" data-w="0"><span class="p">#' + b.pos + '</span>' +
+             '<span class="w">' + esc(b.label || "an effect") + '</span>' +
+             (b.user ? '<span class="u">' + esc(b.user) + '</span>' : '') +
+             '<span class="t"></span></div>';
+    }).join("");
+    if (line.length > QUEUE_MAX) html += '<div class="ql more">+' + (line.length - QUEUE_MAX) + ' more</div>';
+    if (nextList._html !== html) { nextList.innerHTML = html; nextList._html = html; }
+    // How long each has waited changes every push; set it apart so the lines don't rebuild.
+    var rows = nextList.querySelectorAll(".ql[data-w]");
+    for (var i = 0; i < rows.length; i++) rows[i].setAttribute("data-w", +(line[i] && line[i].waited) || 0);
+  }
+
+  function tickNext(age) {
+    var rows = nextList.querySelectorAll(".ql[data-w]");
+    for (var i = 0; i < rows.length; i++)
+      rows[i].querySelector(".t").textContent = clock(parseFloat(rows[i].getAttribute("data-w")) + age);
   }
 
   function renderFeed() {
@@ -182,6 +237,7 @@
       c.querySelector(".bar i").style.width = Math.max(0, Math.min(100, (left / total) * 100)) + "%";
       c.classList.toggle("ending", left > 0 && left <= 3);
     }
+    tickNext(age);
     renderFeed();
   }
   setInterval(function () { if (show) tick(); }, 100);

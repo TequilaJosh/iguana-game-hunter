@@ -1530,6 +1530,22 @@ namespace GameTracker.Services
             Broadcast(new { type = "video", url, volume, target });
         }
 
+        // Videos picked for Tavern Control effects, served as /fxvideo/p<n>. Only files the
+        // streamer picked get a number, so nothing else on the disk is reachable.
+        private static readonly Dictionary<string, string> _pickedVideos = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly object _pickedGate = new();
+
+        /// <summary>The overlay URL for a video the streamer picked (a Tavern Control effect's alert).</summary>
+        public static string PickedVideoUrl(string path)
+        {
+            lock (_pickedGate)
+            {
+                var key = _pickedVideos.FirstOrDefault(kv => string.Equals(kv.Value, path, StringComparison.OrdinalIgnoreCase)).Key;
+                if (key == null) { key = "p" + _pickedVideos.Count; _pickedVideos[key] = path; }
+                return "/fxvideo/" + key;
+            }
+        }
+
         /// <summary>The local file behind a "/fxvideo/&lt;index&gt;" URL (a redeem's video), or null.
         /// Only files the streamer picked in the redeems editor resolve.</summary>
         private static string? ResolveRedeemVideo(string url)
@@ -1538,6 +1554,12 @@ namespace GameTracker.Services
             {
                 if (!url.StartsWith("/fxvideo/", StringComparison.Ordinal)) return null;
                 var idStr = url.Substring("/fxvideo/".Length).Split('?')[0];
+                if (idStr.StartsWith("p", StringComparison.Ordinal))
+                {
+                    string? picked;
+                    lock (_pickedGate) _pickedVideos.TryGetValue(idStr, out picked);
+                    return picked != null && File.Exists(picked) ? picked : null;
+                }
                 if (!int.TryParse(idStr, out int idx)) return null;
                 var redeems = SettingsService.LoadChatFeatures().Redeems;
                 if (idx < 0 || idx >= redeems.Count) return null;

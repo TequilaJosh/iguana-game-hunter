@@ -48,6 +48,7 @@ namespace GameTracker.Views
             OverlayChk.IsChecked = _working.ShowOnOverlay;
             CooldownBox.Text = _working.CooldownSeconds.ToString();
             ConcurrentBox.Text = _working.MaxConcurrent.ToString();
+            QueueBox.Text = _working.MaxQueue.ToString();
             RewindBox.Text = _working.RewindSeconds.ToString();
             ChaosBox.Text = _working.ChaosMinutes.ToString();
             VoteChk.IsChecked = _working.ChaosVote;
@@ -148,6 +149,7 @@ namespace GameTracker.Views
             public string GameName { get; init; } = string.Empty;
             public string System { get; init; } = string.Empty;
             public bool Live { get; init; }
+            public bool ByName { get; init; }
             public GamePack? Pack { get; init; }
 
             /// <summary>Ready-made only: nothing saved, and not the game that's loaded.</summary>
@@ -158,7 +160,7 @@ namespace GameTracker.Views
                                 : "no game";
             public string Label => (Live ? "▶ " : "") + Name +
                                    (System.Length > 0 && System != "NULL" ? "  (" + System + ")" : "") +
-                                   (Browse ? "  · ready-made" : "");
+                                   (Browse ? "  · ready-made" : ByName ? "  · any ROM with this name" : "");
         }
 
         /// <summary>One ready-made poke, as the browse list shows it.</summary>
@@ -210,7 +212,13 @@ namespace GameTracker.Views
             foreach (var p in _working.Profiles.OrderBy(p => p.GameName, StringComparer.OrdinalIgnoreCase))
             {
                 if (string.Equals(p.RomHash, _liveRom, StringComparison.OrdinalIgnoreCase)) continue;
-                _pokeGames.Add(new PokeGame { RomHash = p.RomHash, GameName = p.GameName, System = p.System });
+                _pokeGames.Add(new PokeGame
+                {
+                    RomHash = p.RomHash, GameName = p.GameName, System = p.System, ByName = p.ByName,
+                    // A game added by name is "the one that's loaded" whenever the open ROM's name fits.
+                    Live = p.ByName && _liveRom.Length > 0 &&
+                           p.Matches(_liveRom, GameEffectService.GameName, GameEffectService.System),
+                });
             }
 
             // Then every game with ready-made pokes that isn't up there already, so you can
@@ -237,6 +245,9 @@ namespace GameTracker.Views
             if (pick == null) LoadPokes(null);      // nothing saved, nothing loaded, no packs
             PokeGameBox.Visibility = _pokeGames.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         }
+
+        /// <summary>Open on one game's pokes (Tavern Control's "Edit its pokes"), by its profile key.</summary>
+        public void SelectPokeGame(string key) => RefreshPokeGames(key);
 
         private void PokeGame_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
@@ -549,6 +560,7 @@ namespace GameTracker.Views
         {
             _working.CooldownSeconds = ReadInt(CooldownBox.Text, _working.CooldownSeconds, 0, 3600);
             _working.MaxConcurrent = ReadInt(ConcurrentBox.Text, _working.MaxConcurrent, 1, 12);
+            _working.MaxQueue = ReadInt(QueueBox.Text, _working.MaxQueue, 0, 50);
             _working.RewindSeconds = ReadInt(RewindBox.Text, _working.RewindSeconds, 0, 60);
             var chaos = ReadInt(ChaosBox.Text, _working.ChaosMinutes, 0, 240);
             if (chaos != _working.ChaosMinutes) { _working.ChaosMinutes = chaos; GameChaosService.Reschedule(); }
@@ -565,7 +577,8 @@ namespace GameTracker.Views
 
             // Drop empty per-game profiles rather than letting them pile up for every ROM
             // that was ever loaded while this window was open.
-            _working.Profiles.RemoveAll(p => p.Effects.Count == 0);
+            // (A game added by name in Tavern Control stays: it was added on purpose.)
+            _working.Profiles.RemoveAll(p => p.Effects.Count == 0 && !p.ByName);
 
             SettingsService.SaveGameEffects(_working);
             GameEffectService.ReloadSettings();

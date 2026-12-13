@@ -98,6 +98,17 @@
   body.editing .rz { display: block; }
   body.fitting .rz { cursor: ew-resize; }
 
+  /* Opened in a normal browser (not OBS) while the menu hides itself: say why, instead of a blank page. */
+  body.preview { background: repeating-conic-gradient(#1a1a1a 0% 25%, #242424 0% 50%) 50% / 24px 24px; }
+  #why { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40;
+         width: min(520px, calc(100vw - 32px)); background: rgba(8,16,12,0.96); color: #e8e0c4;
+         border: 1px solid #4a7c3a; border-radius: 10px; padding: 16px 18px; line-height: 1.45;
+         font: 14px 'Segoe UI', Arial, sans-serif; box-shadow: 0 8px 26px rgba(0,0,0,0.6); }
+  #why b { color: #7cc44a; }
+  #why .r { color: #ffd166; }
+  #why a { color: #7cc44a; }
+  body.preview.idle #why { display: block; }
+
   /* Editor panel */
   #editor { position: fixed; top: 12px; right: 12px; z-index: 50; width: 300px; max-height: calc(100vh - 24px);
             overflow: auto; background: var(--panel, rgba(8,16,12,0.96)); color: var(--ink);
@@ -136,12 +147,21 @@
       <div class="rz"></div>
     </div>
   </div>
+  <div id="why">
+    <b>Tavern Control menu</b> &mdash; hidden right now: <span class="r" id="whyReason"></span><br/>
+    Nothing is wrong. As an OBS Browser source it stays invisible until chat can buy something
+    (game effects on, BizHawk running a game), then it appears by itself.<br/>
+    To see it with sample items and style it, open the <a id="whyEdit" href="?edit">editor</a>.
+  </div>
 
 <script>
 (function () {
   "use strict";
   var EDIT = new URLSearchParams(location.search).has("edit");
   if (EDIT) document.body.classList.add("editing");
+  // A plain browser tab (not an OBS/Streamlabs source): explain an empty page instead of showing nothing.
+  var PREVIEW = !EDIT && !window.obsstudio && !/OBS|Streamlabs/i.test(navigator.userAgent);
+  if (PREVIEW) document.body.classList.add("preview");
 
   var CANVAS_W = 1280, CANVAS_H = 720;
   var MIN_SIZE = 9;                       // how small "shrink" may take the text
@@ -417,9 +437,10 @@
     if (first) {
       var e = document.createElement("div"); e.id = "empty";
       e.textContent = !menu ? "Connecting to Game Hunter…"
-        : !menu.open ? "Game effects are switched off."
+        : menu.status ? menu.status + "."
         : "Nothing for sale right now.";
       frag.appendChild(e);
+      statusEl.style.display = "none";    // the empty note already says it
     }
     listEl.innerHTML = "";
     listEl.appendChild(frag);
@@ -427,7 +448,13 @@
 
     // Hide the whole panel when there's nothing chat can buy (not in the editor).
     var idle = !menu || !menu.ready || first;
-    boardEl.classList.toggle("gone", c.hideIdle && idle && !sample);
+    var hidden = c.hideIdle && idle && !sample;
+    boardEl.classList.toggle("gone", hidden);
+    document.body.classList.toggle("idle", hidden);
+    if (PREVIEW) {
+      document.getElementById("whyReason").textContent =
+        !menu ? "can't reach Game Hunter." : (menu.status || "nothing is for sale.") + (menu.status ? "." : "");
+    }
 
     layoutAndRun();
   }

@@ -544,7 +544,7 @@ namespace GameTracker.Views
                 Name = pack.Name,
                 Label = pack.Id == TavernMenuService.AnyGameId
                     ? "★ Any game — works in every game"
-                    : $"{pack.Name} ({pack.System})" + (open ? "  — open now" : ""),
+                    : $"{pack.Name} ({pack.System.Replace(",", "/")})" + (open ? "  — open now" : ""),
             };
 
             public static PackItem ForProfile(GameRomProfile p, bool open)

@@ -475,6 +475,34 @@ everything in them is *(test me)*.
 
 PlayStation rows use BizHawk's `MainRAM` domain.
 
+### Ready-made: Game Boy, Game Boy Color and Game Boy Advance
+
+Fourteen packs, each built from the game's disassembly or decompilation and **tried in the
+real game** in BizHawk 2.11 (Gambatte for GB/GBC, mGBA for GBA): every row fired through
+Game Hunter from a saved state, the writes checked, and the main ones watched in RAM and
+on screen.
+
+| Game | Dump it was tried on | What's in it |
+|---|---|---|
+| Pokémon Red / Blue | Red (USA, Europe) (SGB Enhanced) | Max / take money, fill the coin case, heal / cure / poison / paralyse / sleep the party, Repel, a random badge, Rare Candies, a Master Ball, and in battle: heal or 1 HP either side, status on the foe, burn yours, Attack / Speed up, the foe's accuracy down and evasion up, drain PP |
+| Pokémon Crystal | Crystal (USA, Europe) (Rev 1) | The same but a random Johto or Kanto badge and no Master Ball, plus rain / sun / sandstorm in battle |
+| Pokémon FireRed / Emerald | FireRed (USA, Europe) (Rev 1), Emerald (USA, Europe) | Party heal / 1 HP / cure / poison / paralyse / sleep, the battle set as above, and weather. **No money or bag**: the save data moves around in memory and the money is scrambled |
+| Link's Awakening DX | (USA, Europe) (Rev 2) | Give / take rupees (they count on screen), restore / take hearts, kill, heart containers, refill bombs / arrows / powder, lend a better sword / shield / bracelet, red or blue tunic |
+| Oracle of Ages / Seasons | (USA, Australia) | Max / take rupees, health, kill (the game's own death trigger), heart containers, bombs, bombchus, seeds, gasha seeds, swords, the mirror shield; Seasons adds ore chunks and changing the season |
+| The Minish Cap | (USA) | Rupees, health (written to Link's own copy too, so a kill is a real game over), heart containers, bombs, arrows, mysterious shells |
+| Metroid Fusion | (USA) | Energy, kill, energy tanks, missiles, power bombs, lend a beam / Super Missiles / Speed Booster / Space Jump / Screw Attack / suit for a minute, disable the Morph Ball / beams / missiles for 30 s, freeze Samus |
+| Wario Land 4 | (USA, Europe) | Hearts, kill, set the coins (999,990 / 50,000 / none), flaming / zombie / snowman / bouncy / puffy Wario and back to normal |
+| Fire Emblem: The Sacred Stones | (USA, Australia) — also **Andaron Saga Rebuild** and **Rebellion Saga** | Give / take 1,000 gold, heal or 1 HP either army, poison / sleep / berserk / silence, cure, +1 Strength all round, +3 Defense for the enemy, +2 Move, nearly-broken enemy weapons, five minutes of fog of war |
+
+- One pack can fit several systems: Red / Blue is offered on GB, GBC and SGB, since
+  BizHawk may open it as any of them.
+- GB and GBC rows use the `WRAM` domain, whose offsets start at 0 for `$C000` (and run on
+  through the GBC's switchable banks), so `$D347` is written as `0x1347`. GBA rows use
+  `System Bus` with the real addresses (`0x0202BCF0`).
+- The two Fire Emblem hacks keep the original's memory layout; the pack checked out in both.
+- Wario Land 4's fat, frozen and flat forms don't show when written straight in, and the mask
+  form crashes the game, so they're left out.
+
 A poke writes a value straight into the game's RAM: 999 rupees, one life left, full
 health, no health. Every game's memory map is its own, so **pokes belong to one ROM and
 you write them yourself**. It's the one part with homework, and the part that gets the

@@ -19,8 +19,8 @@ namespace GameTracker.Models
     {
         public string Id { get; init; } = string.Empty;          // poke-id prefix, e.g. "smb3" (pokes are smb3_1, smb3_2…)
         public string Name { get; init; } = string.Empty;        // shown on the button
-        public string System { get; init; } = string.Empty;      // BizHawk's system id, e.g. "NES"
-        public string Match { get; init; } = string.Empty;       // normalised substring of the game's name
+        public string System { get; init; } = string.Empty;      // BizHawk's system id, e.g. "NES"; "GB,GBC,SGB" for several
+        public string Match { get; init; } = string.Empty;       // normalised substring of the game's name; "a|b" for either
         public string[] Avoid { get; init; } = Array.Empty<string>();   // ...unless it also has one of these (the sequels)
         public string Note { get; init; } = string.Empty;        // what to check before going live
         public List<GameMemoryEffect> Pokes { get; init; } = new();
@@ -29,10 +29,14 @@ namespace GameTracker.Models
         public static string Normalise(string? name) =>
             new string((name ?? string.Empty).Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
 
-        public bool Fits(string? gameName, string? system) =>
-            Match.Length > 0 && Normalise(gameName).Contains(Match) &&
-            !Avoid.Any(a => Normalise(gameName).Contains(a)) &&
-            (System.Length == 0 || string.Equals(System, system, StringComparison.OrdinalIgnoreCase));
+        public bool Fits(string? gameName, string? system)
+        {
+            var name = Normalise(gameName);
+            return Match.Split('|').Any(m => m.Length > 0 && name.Contains(m)) &&
+                   !Avoid.Any(a => name.Contains(a)) &&
+                   (System.Length == 0 || System.Split(',').Any(s =>
+                       string.Equals(s.Trim(), system, StringComparison.OrdinalIgnoreCase)));
+        }
     }
 
     public static partial class GamePackCatalog
@@ -49,6 +53,9 @@ namespace GameTracker.Models
             EarthBound(), SuperMarioKart(), SuperMarioRpg(), DonkeyKongCountry3(), Bubsy(), SimCity(),
             KingsField(), SymphonyOfTheNight(), MegaMan8(), MegaManX4(), MegaManLegends(), Pepsiman(),
             Rayman(), ResidentEvil(), Spyro(), TonyHawk2(),
+            FireEmblemSacredStones(),
+            PokemonRedBlue(), PokemonCrystal(), PokemonFireRed(), PokemonEmerald(),
+            LinksAwakeningDx(), OracleOfAges(), OracleOfSeasons(), MinishCap(), MetroidFusion(), WarioLand4(),
         };
 
         /// <summary>The pack a poke id belongs to ("kf_3" → King's Field), or null.</summary>

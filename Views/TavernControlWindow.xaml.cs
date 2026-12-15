@@ -28,6 +28,8 @@ namespace GameTracker.Views
         private PackItem? _current;
         private bool _currentAnyHere;     // the list shows the Any game effects for _current
         private bool _switching;
+        private bool _dirty;      // something changed since it was opened (or last saved)
+        private bool _decided;    // Save or Cancel was pressed: closing asks nothing
 
         public TavernControlWindow()
         {
@@ -35,7 +37,16 @@ namespace GameTracker.Views
             _working = SettingsService.LoadGameEffects();
             EffectList.ItemsSource = _rows;
             GameBox.ItemsSource = _packs;
+            // Every change counts the moment it's made, as on the Game Effects page: a new
+            // price is what !effects, the menu overlay and chat's buys see straight away.
+            // Save keeps it; Cancel puts back what was saved.
+            _rows.CollectionChanged += (_, e) =>
+            {
+                if (e.NewItems != null) foreach (Row r in e.NewItems) r.PropertyChanged += Row_Changed;
+            };
+            LiveChk.Click += (_, _) => Edited();
             FillGames(null);
+            GameEffectService.UseSettings(_working);
 
             var loaded = GameEffectService.LoadedPack();
             var mine = GameEffectService.LoadedProfiles();
@@ -99,6 +110,16 @@ namespace GameTracker.Views
 
         /// <summary>The settings as they'd be saved now, for tests.</summary>
         public GameEffectSettings Working { get { if (_current != null) Keep(); return _working; } }
+
+        private void Row_Changed(object? sender, PropertyChangedEventArgs e) => Edited();
+
+        /// <summary>Something on screen changed: count it now (it's live) and remember to ask before throwing it away.</summary>
+        private void Edited()
+        {
+            if (_switching || _current == null) return;
+            Keep();
+            _dirty = true;
+        }
 
         private void Game_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
@@ -259,8 +280,11 @@ namespace GameTracker.Views
                 }
                 stored.Enabled = r.Enabled;
                 stored.Command = cmd == r.DefaultCommand ? string.Empty : cmd;   // follows the name if left alone
-                stored.Price = price;
-                stored.Gems = r.PayIndex == 1;
+                // In a game's own Any game settings a price left as ★ Any game has it follows
+                // ★ Any game, so a new price set there reaches this game too.
+                bool followPrice = dropDefaults && price == r.DefaultPrice && r.PayIndex == r.DefaultPay;
+                stored.Price = followPrice ? PackEffectChoice.FollowPrice : price;
+                stored.Gems = !followPrice && r.PayIndex == 1;
                 stored.SoundPath = MediaToStore(r.SoundPath, r.DefaultSound);
                 stored.VideoPath = MediaToStore(r.VideoPath, r.DefaultVideo);
                 stored.Volume = Math.Clamp(r.Volume, 0, 100);
@@ -417,6 +441,7 @@ namespace GameTracker.Views
                 return;
             }
             if (_current != null) Keep();
+            _dirty = true;
             AddGamePanel.Visibility = Visibility.Collapsed;
             FillGames(result.RomHash);
             FooterHint.Text = $"Added {name}. Its Any game effects work already; ✎ Edit its pokes to give it effects of its own.";
@@ -448,6 +473,7 @@ namespace GameTracker.Views
                                 MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
                 return;
             RemoveGame(_working, prof.RomHash);
+            _dirty = true;
             _current = null;
             FillGames(null);
         }
@@ -502,14 +528,13 @@ namespace GameTracker.Views
             _working = fresh;
             _current = null;
             FillGames(key);
+            GameEffectService.UseSettings(_working);   // the editor put the saved ones back as it closed
         }
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
             // Two effects on one command can't both be bought; say which before saving.
-            var clash = _rows.Where(r => r.Enabled)
-                             .GroupBy(r => NormalizeCommand(r.Command, r.DefaultCommand))
-                             .FirstOrDefault(g => g.Count() > 1);
+            var clash = Clash();
             if (clash != null)
             {
                 FooterHint.Text = $"{clash.Key} is used by {string.Join(" and ", clash.Select(r => r.Label))} — give one another command.";
@@ -519,10 +544,47 @@ namespace GameTracker.Views
             if (_current != null) Keep();
             SettingsService.SaveGameEffects(_working);
             GameEffectService.ReloadSettings();
+            _decided = true;
             DialogResult = true;
         }
 
-        private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+        /// <summary>Two enabled effects on one command, or null. Save won't go ahead with one.</summary>
+        private IGrouping<string, Row>? Clash() =>
+            _rows.Where(r => r.Enabled).GroupBy(r => NormalizeCommand(r.Command, r.DefaultCommand)).FirstOrDefault(g => g.Count() > 1);
+
+        private void Cancel_Click(object sender, RoutedEventArgs e)
+        {
+            _decided = true;   // Cancel means "throw these changes away"
+            DialogResult = false;
+        }
+
+        // The title bar's ✕ (and Alt+F4) ask first if something changed.
+        private void CloseX_Click(object sender, RoutedEventArgs e) => Close();
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (e.Cancel || _decided || !_dirty || !IsVisible) return;
+            var answer = MessageBox.Show(this, "Save your Tavern Control changes?", "Tavern Control",
+                                         MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel) { e.Cancel = true; return; }
+            if (answer != MessageBoxResult.Yes) return;
+            var clash = Clash();
+            if (clash != null)
+            {
+                FooterHint.Text = $"{clash.Key} is used by {string.Join(" and ", clash.Select(r => r.Label))} — give one another command.";
+                e.Cancel = true;
+                return;
+            }
+            if (_current != null) Keep();
+            SettingsService.SaveGameEffects(_working);
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            GameEffectService.ReloadSettings();   // saved: re-read them; not saved: put the saved ones back
+            base.OnClosed(e);
+        }
 
         /// <summary>One entry in the game list: a ready-made pack, ★ Any game, or one of the streamer's own games.</summary>
         public sealed class PackItem

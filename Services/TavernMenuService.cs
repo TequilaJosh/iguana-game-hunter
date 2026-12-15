@@ -95,9 +95,13 @@ namespace GameTracker.Services
             var global = set.ChoiceFor(p);
             var hit = ov?.Choices.FirstOrDefault(c => string.Equals(c.Id, p.Id, StringComparison.OrdinalIgnoreCase));
             if (hit == null) return global;
+            // A price this game left alone follows ★ Any game, like the command and the alert.
+            bool follow = hit.Price < 0;
             return new PackEffectChoice
             {
-                Id = p.Id, Enabled = hit.Enabled, Price = hit.Price, Gems = hit.Gems,
+                Id = p.Id, Enabled = hit.Enabled,
+                Price = follow ? global.Price : hit.Price,
+                Gems = follow ? global.Gems : hit.Gems,
                 Command = string.IsNullOrWhiteSpace(hit.Command) ? global.Command : hit.Command,
                 SoundPath = Inherit(hit.SoundPath, global.SoundPath),
                 VideoPath = Inherit(hit.VideoPath, global.VideoPath),

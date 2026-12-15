@@ -129,6 +129,11 @@ namespace GameTracker.Models
         public int Volume { get; set; } = 100;               // the alert's loudness, 0–100
 
         public const int DefaultPrice = 100;
+        /// <summary>
+        /// The price in a game's own Any game settings when that game hasn't changed it: the
+        /// price and paid-in follow ★ Any game, so changing them there reaches this game too.
+        /// </summary>
+        public const int FollowPrice = -1;
         public const string NoMedia = "-";
 
         /// <summary>A stored sound or video as a file to play, or null for none.</summary>
@@ -277,6 +282,24 @@ namespace GameTracker.Models
 
         public GameAnyOverride? OverrideFor(string game) =>
             AnyGameOverrides.FirstOrDefault(o => string.Equals(o.Game, game, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// Before v1.0.103 a game that changed anything about an Any game effect (its command,
+        /// say) kept that effect's price too, so a new ★ Any game price never reached it. A
+        /// stored price that's the same as ★ Any game's is put back to following it: nothing
+        /// costs anything different today, and the next change made in ★ Any game gets there.
+        /// </summary>
+        public void FollowAnyGamePrices()
+        {
+            foreach (var ov in AnyGameOverrides)
+                foreach (var c in ov.Choices.Where(c => c.Price >= 0))
+                {
+                    var global = PackChoices.FirstOrDefault(g => string.Equals(g.Id, c.Id, StringComparison.OrdinalIgnoreCase));
+                    var price = global?.Price ?? PackEffectChoice.DefaultPrice;
+                    var gems = global?.Gems ?? false;
+                    if (c.Price == price && c.Gems == gems) { c.Price = PackEffectChoice.FollowPrice; c.Gems = false; }
+                }
+        }
 
         public bool IsPackLive(string packId) =>
             string.Equals(packId, AnyGameId, StringComparison.OrdinalIgnoreCase)

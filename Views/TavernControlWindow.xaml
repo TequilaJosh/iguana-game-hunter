@@ -96,7 +96,7 @@
                         <TextBlock Text="TAVERN CONTROL" Foreground="{DynamicResource ThemeAccent}" FontSize="11"
                                    FontWeight="Bold" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <Button Grid.Column="1" Content="&#x2715;" Click="Cancel_Click"
+                    <Button Grid.Column="1" Content="&#x2715;" Click="CloseX_Click"
                             Style="{StaticResource WindowCloseButton}" Height="32"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
                 </Grid>

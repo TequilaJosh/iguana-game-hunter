@@ -326,7 +326,12 @@ namespace GameTracker.Services
         }
 
         /// <summary>Chat-controlled game effects (the BizHawk bridge).</summary>
-        public static GameEffectSettings LoadGameEffects() => LoadAll().GameEffects ?? new GameEffectSettings();
+        public static GameEffectSettings LoadGameEffects()
+        {
+            var set = LoadAll().GameEffects ?? new GameEffectSettings();
+            set.FollowAnyGamePrices();
+            return set;
+        }
 
         public static void SaveGameEffects(GameEffectSettings effects)
         {

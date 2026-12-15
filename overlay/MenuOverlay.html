@@ -93,10 +93,15 @@
   body.editing #board { cursor: move; outline: 2px dashed rgba(124,196,74,0.8); }
   body.editing #board.gone { opacity: 0.35; }
   body.editing { background: repeating-conic-gradient(#1a1a1a 0% 25%, #242424 0% 50%) 50% / 24px 24px; }
-  .rz { display: none; position: absolute; right: -8px; bottom: -8px; width: 16px; height: 16px;
-        border-radius: 3px; background: #7cc44a; border: 2px solid #0a1410; cursor: nwse-resize; z-index: 5; }
-  body.editing .rz { display: block; }
-  body.fitting .rz { cursor: ew-resize; }
+  /* The green corner resizes both ways; the right and bottom edges one way each. All of them sit
+     inside the panel: it clips what's outside its rounded edge, which used to hide the corner. */
+  .rz { display: none; position: absolute; right: 4px; bottom: 4px; width: 18px; height: 18px;
+        border-radius: 4px; background: #7cc44a; border: 2px solid #0a1410; cursor: nwse-resize; z-index: 6;
+        box-sizing: border-box; }
+  .rz-r { display: none; position: absolute; top: 0; bottom: 24px; right: 0; width: 8px; cursor: ew-resize; z-index: 5; }
+  .rz-b { display: none; position: absolute; left: 0; right: 24px; bottom: 0; height: 8px; cursor: ns-resize; z-index: 5; }
+  body.editing .rz-r:hover, body.editing .rz-b:hover { background: rgba(124,196,74,0.35); }
+  body.editing .rz, body.editing .rz-r, body.editing .rz-b { display: block; }
 
   /* Opened in a normal browser (not OBS) while the menu hides itself: say why, instead of a blank page. */
   body.preview { background: repeating-conic-gradient(#1a1a1a 0% 25%, #242424 0% 50%) 50% / 24px 24px; }
@@ -144,7 +149,7 @@
       <div id="hdr"><span id="title"></span><span id="game"></span><span id="page"></span></div>
       <div id="status"></div>
       <div id="view"><div id="list"></div></div>
-      <div class="rz"></div>
+      <div class="rz-r"></div><div class="rz-b"></div><div class="rz"></div>
     </div>
   </div>
   <div id="why">
@@ -605,9 +610,9 @@
 
   // ---- drag + resize (edit mode) ----
   function attachDragResize() {
-    var rz = boardEl.querySelector(".rz");
+    var handles = [boardEl.querySelector(".rz"), boardEl.querySelector(".rz-r"), boardEl.querySelector(".rz-b")];
     boardEl.addEventListener("pointerdown", function (e) {
-      if (e.target === rz) return;
+      if (handles.indexOf(e.target) >= 0) return;
       var sx = e.clientX, sy = e.clientY, ox = config.x, oy = config.y;
       boardEl.setPointerCapture(e.pointerId);
       function move(ev) {
@@ -624,26 +629,46 @@
       boardEl.addEventListener("pointermove", move);
       boardEl.addEventListener("pointerup", up);
     });
-    rz.addEventListener("pointerdown", function (e) {
-      e.stopPropagation();
-      var sx = e.clientX, sy = e.clientY, ow = config.w, oh = config.h;
-      rz.setPointerCapture(e.pointerId);
-      function move(ev) {
-        config.w = clampNum(ow + (ev.clientX - sx) / stageScale, 120, 1280, ow);
-        boardEl.style.width = config.w + "px";
-        if (config.fit || config.layout === "bar") return;      // the height looks after itself
-        config.h = clampNum(oh + (ev.clientY - sy) / stageScale, 40, 720, oh);
-        boardEl.style.height = config.h + "px";
-      }
-      function up() {
-        try { rz.releasePointerCapture(e.pointerId); } catch (x) {}
-        rz.removeEventListener("pointermove", move);
-        rz.removeEventListener("pointerup", up);
-        render(); scheduleSave();
-      }
-      rz.addEventListener("pointermove", move);
-      rz.addEventListener("pointerup", up);
-    });
+    // Width from the side, height from the bottom. A one-line bar is as tall as its text, so
+    // making it taller makes the text bigger. A list whose height follows the list gets the
+    // height it's dragged to, and "Height follows the list" goes off.
+    function startResize(handle, wide, tall) {
+      handle.addEventListener("pointerdown", function (e) {
+        e.stopPropagation(); e.preventDefault();
+        var sx = e.clientX, sy = e.clientY, ow = config.w, oh = boardEl.offsetHeight, osize = config.size;
+        var pending = 0;
+        handle.setPointerCapture(e.pointerId);
+        function move(ev) {
+          if (wide) {
+            config.w = clampNum(ow + (ev.clientX - sx) / stageScale, 120, 1280, ow);
+            boardEl.style.width = config.w + "px";
+          }
+          if (tall) {
+            var nh = oh + (ev.clientY - sy) / stageScale;
+            if (config.layout === "bar") {
+              config.size = clampNum(Math.round(osize * nh / Math.max(1, oh)), 9, 48, osize);
+            } else {
+              config.fit = false;
+              config.h = clampNum(nh, 40, 720, oh);
+              boardEl.style.height = config.h + "px";
+            }
+          }
+          if (!pending) pending = requestAnimationFrame(function () { pending = 0; render(); });
+        }
+        function up() {
+          try { handle.releasePointerCapture(e.pointerId); } catch (x) {}
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", up);
+          if (pending) { cancelAnimationFrame(pending); pending = 0; }
+          render(); syncControls(); scheduleSave();
+        }
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+      });
+    }
+    startResize(handles[0], true, true);
+    startResize(handles[1], true, false);
+    startResize(handles[2], false, true);
   }
 
   // ---- editor panel ----
@@ -658,7 +683,8 @@
     e.innerHTML =
       '<h3>&#128377; Tavern Control menu</h3>' +
       '<div class="hint">What chat can buy for the game that\'s open, plus the effects that work in any game. ' +
-      'Drag the panel to move it, drag the green corner for the width. Everything saves by itself and ' +
+      'Drag the panel to move it; drag the green corner or the right or bottom edge to resize it ' +
+      '(on the one-line bar, taller means bigger text). Everything saves by itself and ' +
       'updates OBS at once; in OBS use the plain /menu URL.</div>' +
 
       '<div class="g"><label class="h">Layout</label>' +

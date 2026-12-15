@@ -40,7 +40,8 @@
 
   /* Edit mode: selectable, draggable, resizable. */
   body.editing #bar { cursor: move; outline: 2px dashed rgba(124,196,74,0.8); }
-  .rz { display: none; position: absolute; right: -8px; bottom: -8px; width: 16px; height: 16px;
+  /* Inside the panel: it clips whatever hangs outside its rounded edge. */
+  .rz { display: none; position: absolute; right: 4px; bottom: 4px; width: 16px; height: 16px; box-sizing: border-box;
         border-radius: 3px; background: #7cc44a; border: 2px solid #0a1410; cursor: nwse-resize; z-index: 5; }
   body.editing .rz { display: block; }
 

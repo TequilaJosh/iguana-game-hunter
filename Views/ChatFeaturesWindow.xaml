@@ -133,7 +133,8 @@
                     <CheckBox x:Name="CountOverlayCb" Content="Also show the count on the OBS overlay" Style="{StaticResource Chk}"/>
 
                     <TextBlock Text="ACTIVE CHATTERS LIST" Style="{StaticResource SecHdr}"/>
-                    <CheckBox x:Name="ChattersOverlayCb" Content="Show the chatters list on the OBS overlay" Style="{StaticResource Chk}"/>
+                    <CheckBox x:Name="ChattersOverlayCb" Content="Show the chatters list on the OBS overlay (names show points + &#128142;)" Style="{StaticResource Chk}"
+                              ToolTip="Each viewer's points and gems are always shown beside their name, so they know what they can spend without typing a command."/>
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                         <TextBlock Text="Lurking after" Style="{StaticResource Lbl}"/>
                         <TextBox x:Name="LurkBox" Style="{StaticResource Num}"/>

@@ -47,9 +47,9 @@ namespace GameTracker.Views
                     Points = features.PointsEnabled
                         ? PointsService.Get(c.Platform, c.User).ToString()
                         : string.Empty,
-                    // Premium coins only show for viewers who have some, so the list stays quiet.
-                    Premium = features.PremiumEnabled && PremiumService.Get(c.Platform, c.User) is var g && g > 0
-                        ? $"💎{g}" : string.Empty,
+                    // Always shown (0 too), the same as on the overlay's chatters list.
+                    Premium = features.PremiumEnabled
+                        ? $"💎{PremiumService.Get(c.Platform, c.User)}" : string.Empty,
                 });
             }
             TitleText.Text = $"CHATTERS ({chatters.Count})";

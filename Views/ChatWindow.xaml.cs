@@ -139,9 +139,11 @@ namespace GameTracker.Views
             {
                 var (changed, awards) = _chattersSvc.Tick(3, _features);
                 if (awards > 0) StreamStatsService.CountPoints(awards * _features.PointsPerInterval);
-                if (changed || awards > 0 || _chattersDirty)
+                var key = BalanceKey();
+                if (changed || awards > 0 || _chattersDirty || key != _balanceKey)
                 {
                     _chattersDirty = false;
+                    _balanceKey = key;
                     UpdateChattersUi();
                 }
             };
@@ -1380,8 +1382,31 @@ namespace GameTracker.Views
                 s = c.State == ChatterState.Lurking ? "l" : "a",
                 symbol = OverlayService.ChatSymbol(c.Platform),
                 symbolColor = OverlayService.ChatColorHex(c.Platform),
+                // Balances always ride along, so viewers see them without typing a command.
+                // Null when that currency is turned off.
+                p = _features.PointsEnabled ? PointsService.Get(c.Platform, c.User) : (long?)null,
+                g = _features.PremiumEnabled ? PremiumService.Get(c.Platform, c.User) : (long?)null,
             }).ToArray(),
+            pName = _features.PointsName,
+            gName = _features.PremiumName,
         };
+
+        /// <summary>Every shown balance in one string, so the 3-second tick can tell when a
+        /// buy, gift or payout changed one and redraw the chatters list.</summary>
+        private string BalanceKey()
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var c in _chattersSvc.Snapshot())
+            {
+                sb.Append(c.Platform).Append(':').Append(c.User).Append('=');
+                if (_features.PointsEnabled) sb.Append(PointsService.Get(c.Platform, c.User));
+                sb.Append('/');
+                if (_features.PremiumEnabled) sb.Append(PremiumService.Get(c.Platform, c.User));
+                sb.Append(';');
+            }
+            return sb.ToString();
+        }
+        private string _balanceKey = string.Empty;
 
         private PollWindow? _pollWindow;
 

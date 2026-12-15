@@ -504,6 +504,12 @@
   .cl-dot { width: 0.55em; height: 0.55em; border-radius: 50%; flex: 0 0 auto; }
   .cl-dot.a { background: #35d13a; box-shadow: 0 0 5px #35d13a; }
   .cl-dot.l { background: #e0c341; box-shadow: 0 0 5px #e0c341; }
+  /* Names keep at least ~6em; when the box is too narrow the balances drop under the name. */
+  .cl-row.bal { flex-wrap: wrap; row-gap: 0; }
+  .cl-name { min-width: 0; flex: 1 1 6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cl-bal { flex: 0 0 auto; margin-left: auto; display: flex; gap: 0.4em; font-size: 0.92em; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cl-pts { color: #d4a437; }
+  .cl-gem { color: #7fd3ff; }
   #chatCount { margin-left: auto; color: #a8c488; font-weight: 600; }
 
   /* Goal bars + poll results */
@@ -1413,6 +1419,16 @@
   }
 
   // ---- Chatter counts + list ----
+  // 950 → "950", 12345 → "12.3k", 2500000 → "2.5M": keeps balances short in a narrow box.
+  function shortNum(n) {
+    n = Number(n) || 0;
+    const a = Math.abs(n);
+    const fmt = (v, u) => (v >= 100 ? Math.floor(v) : Math.floor(v * 10) / 10) + u;
+    if (a >= 1e9) return fmt(n / 1e9, "B");
+    if (a >= 1e6) return fmt(n / 1e6, "M");
+    if (a >= 1e4) return fmt(n / 1e3, "k");
+    return String(Math.floor(n));
+  }
   function renderChatters(d) {
     try {
       if (!d || typeof d !== "object") return;
@@ -1458,8 +1474,30 @@
           sym.textContent = c.symbol || "●";
           row.appendChild(sym);
           const nm = document.createElement("span");
+          nm.className = "cl-name";
           nm.textContent = c.u || "";
           row.appendChild(nm);
+          // Balances: always shown, so viewers know what they can spend without a command.
+          if (c.p != null || c.g != null) {
+            const bal = document.createElement("span");
+            bal.className = "cl-bal";
+            if (c.p != null) {
+              const pt = document.createElement("span");
+              pt.className = "cl-pts";
+              pt.textContent = "🪙" + shortNum(c.p);
+              pt.title = (d.pName || "Points") + ": " + c.p;
+              bal.appendChild(pt);
+            }
+            if (c.g != null) {
+              const gm = document.createElement("span");
+              gm.className = "cl-gem";
+              gm.textContent = "💎" + shortNum(c.g);
+              gm.title = (d.gName || "Gems") + ": " + c.g;
+              bal.appendChild(gm);
+            }
+            row.appendChild(bal);
+            row.classList.add("bal");
+          }
           rowsEl.appendChild(row);
         }
       }
@@ -2260,9 +2298,9 @@
     document.getElementById("ch").hidden = false;
     document.getElementById("cl").hidden = false;
     document.getElementById("clRows").innerHTML =
-      '<div class="cl-row"><span class="cl-dot a"></span><span style="color:#9146FF">♥</span><span>shroud</span></div>' +
-      '<div class="cl-row"><span class="cl-dot a"></span><span style="color:#FF0000">▶</span><span>viewer22</span></div>' +
-      '<div class="cl-row"><span class="cl-dot l"></span><span style="color:#25F4EE">♪</span><span>kayla</span></div>';
+      '<div class="cl-row bal"><span class="cl-dot a"></span><span style="color:#9146FF">♥</span><span class="cl-name">shroud</span><span class="cl-bal"><span class="cl-pts">🪙1250</span><span class="cl-gem">💎12</span></span></div>' +
+      '<div class="cl-row bal"><span class="cl-dot a"></span><span style="color:#FF0000">▶</span><span class="cl-name">viewer22</span><span class="cl-bal"><span class="cl-pts">🪙340</span><span class="cl-gem">💎0</span></span></div>' +
+      '<div class="cl-row bal"><span class="cl-dot l"></span><span style="color:#25F4EE">♪</span><span class="cl-name">kayla</span><span class="cl-bal"><span class="cl-pts">🪙15.2k</span><span class="cl-gem">💎3</span></span></div>';
     document.getElementById("clCount").textContent = "(3)";
     document.getElementById("gl").hidden = false;
     renderGoals([{ name: "Follower goal", current: 64, target: 100, color: "#7cc44a" },

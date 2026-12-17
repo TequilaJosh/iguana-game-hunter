@@ -268,6 +268,17 @@ namespace GameTracker.Views
 
                 bool atBottom = MsgScroll.VerticalOffset >= MsgScroll.ScrollableHeight - 4;
 
+                // SSN relays every Twitch chat open in the browser. A line from someone else's
+                // channel shows here, dimmed and marked with its channel, but it isn't this
+                // stream's: no overlay, read-aloud, points, chatters, stats or commands.
+                if (IsElsewhere(m))
+                {
+                    _rows.Add(ToRow(m));
+                    while (_rows.Count > MaxMessages) _rows.RemoveAt(0);
+                    if (atBottom) MsgScroll.ScrollToEnd();
+                    return;
+                }
+
                 _rows.Add(ToRow(m));
                 while (_rows.Count > MaxMessages) _rows.RemoveAt(0);
 
@@ -310,6 +321,7 @@ namespace GameTracker.Views
             {
                 if (m == null || m.IsEvent || IsDuplicateChat(m)) continue;
                 _rows.Add(ToRow(m));
+                if (IsElsewhere(m)) continue;   // another channel's line: shown here, never on the overlay
                 _recent.Add(m);
                 _spoken[ChatKey(m)] = DateTime.UtcNow;   // was read before the update — don't re-read it on an SSN replay
             }
@@ -628,6 +640,9 @@ namespace GameTracker.Views
         // ─── Stream events: gifts (tiered alerts), follows, subs → feed + toast + recap ───
         private void HandleEvent(ChatMessage m)
         {
+            // Bits, raids, follows and subs in someone else's channel (SSN relays every Twitch
+            // chat open in the browser) aren't this stream's: no alert, feed row, stats or gems.
+            if (IsElsewhere(m)) return;
             var user = string.IsNullOrWhiteSpace(m.User) ? "Someone" : m.User;
             switch (m.EventKind)
             {
@@ -657,6 +672,26 @@ namespace GameTracker.Views
                     break;
                 // Likes and unclassified events are too frequent/ambiguous to surface.
             }
+        }
+
+        /// <summary>A Twitch line or event from a channel other than the streamer's.</summary>
+        private bool IsElsewhere(ChatMessage m) =>
+            string.Equals(m.Platform, "twitch", StringComparison.OrdinalIgnoreCase) && !IsOwnTwitchChannel(m.Channel);
+
+        // The streamer's channel is the one in the Twitch box. Unknown (box empty, or the
+        // source doesn't say where it happened) counts as this stream.
+        private bool IsOwnTwitchChannel(string channel)
+        {
+            static string Norm(string? v)
+            {
+                v = (v ?? string.Empty).Trim().TrimEnd('/');
+                int slash = v.LastIndexOf('/');
+                if (slash >= 0) v = v[(slash + 1)..];
+                return v.TrimStart('#', '@').ToLowerInvariant();
+            }
+            var own = Norm(TwitchBox.Text);
+            var where = Norm(channel);
+            return own.Length == 0 || where.Length == 0 || own == where;
         }
 
         private void HandleGiftAlert(ChatMessage m, string user, long premium = 0)
@@ -828,7 +863,7 @@ namespace GameTracker.Views
         /// <summary>Pay the subscriber, or the gifter (per sub gifted). Returns what was credited.</summary>
         private long CreditPremiumForSub(ChatMessage m)
         {
-            if (!_features.PremiumEnabled || string.IsNullOrWhiteSpace(m.User)) return 0;   // anonymous gifts pay nobody
+            if (!_features.PremiumEnabled || string.IsNullOrWhiteSpace(m.User) || m.PaysNoPremium) return 0;   // anonymous gifts pay nobody
             if (!PremiumService.TryClaim(m.Platform, m.User, m.SourceId, $"sub{m.SubTier}x{m.GiftSubCount}")) return 0;   // a replay, already paid
             long each = Math.Max(0, PremiumForTier(m.SubTier));
             long amount = each * Math.Max(1, m.GiftSubCount);
@@ -1297,9 +1332,11 @@ namespace GameTracker.Views
                 catch { }
             }
 
+            bool elsewhere = IsElsewhere(m);
             return new ChatRow
             {
-                Symbol = OverlayService.ChatSymbol(m.Platform),
+                Symbol = OverlayService.ChatSymbol(m.Platform) + (elsewhere ? " #" + m.Channel.Trim().TrimStart('#') : ""),
+                Opacity = elsewhere ? 0.5 : 1.0,
                 SymbolBrush = symbolBrush,
                 User = m.User,
                 Segments = m.Segments,
@@ -1819,6 +1856,8 @@ namespace GameTracker.Views
             public string PlainText => string.Concat(Segments.Select(s => s.Text)).Trim();
             public Brush RowBrush { get; set; } = Brushes.Transparent;
             public Brush BoxBrush { get; set; } = Brushes.DarkOliveGreen;
+            /// <summary>Dimmed for a line from another streamer's channel.</summary>
+            public double Opacity { get; set; } = 1.0;
             /// <summary>The message this row shows — kept so the chat can be saved across an update restart.</summary>
             public ChatMessage? Source { get; set; }
         }

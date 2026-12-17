@@ -116,6 +116,19 @@ namespace GameTracker.Services.Chat
             var name = ChatText.Plain((string?)msg["chatname"]);
             var segments = ChatText.Parse((string?)msg["chatmessage"]);
 
+            // Twitch subs and gift subs first: SSN names a gift pack "giftpurchase" or
+            // "subscription_gift", and the gift check below would take it for a TikTok-style
+            // gift worth nothing.
+            List<TwitchSub>? subs;
+            lock (_gifts) subs = _gifts.Feed(msg, name, ChatText.Plain((string?)msg["chatmessage"]), DateTime.UtcNow);
+            if (subs != null)
+            {
+                EventDebug(msg, ChatEventKind.Subscribe, subs.Count == 0 ? "waits for its pack line" : string.Join("; ", subs.ConvertAll(Describe)));
+                foreach (var s in subs) if (!s.Drop) RaiseSub(s);
+                if (subs.Count == 0) _giftTimer ??= new Timer(_ => FlushGifts(false), null, 1000, 1000);
+                return;
+            }
+
             // Classify gifts / follows / subs / likes / shares before the chat-only early-return,
             // so event frames (which often carry no chatmessage) still come through.
             var evt = Classify(msg, name, ChatText.Plain((string?)msg["chatmessage"]));
@@ -138,7 +151,265 @@ namespace GameTracker.Services.Chat
                 CoinValue = evt.Coins,
                 Repeat = evt.Repeat,
                 EventText = evt.Text,
+                Channel = Str(msg, "sourceName") ?? string.Empty,
             });
+        }
+
+        private readonly TwitchGifts _gifts = new();
+        private Timer? _giftTimer;
+
+        private static string Describe(TwitchSub s) => s.Drop ? "dropped"
+            : s.Pays && s.Gifts > 0 ? $"pays {(s.User.Length > 0 ? s.User : "nobody")} for {s.Gifts} gift(s), tier {Math.Max(1, s.Tier)}"
+            : s.Gifts == 0 && s.Pays ? $"sub by {s.User}, tier {Math.Max(1, s.Tier)}" : "shown, pays nothing";
+
+        private void FlushGifts(bool all)
+        {
+            List<TwitchSub> due;
+            lock (_gifts) due = _gifts.Flush(DateTime.UtcNow, all);
+            foreach (var s in due)
+            {
+                if (s.Frame != null) EventDebug(s.Frame, ChatEventKind.Subscribe, "no pack line came: " + Describe(s));
+                RaiseSub(s);
+            }
+        }
+
+        private void RaiseSub(TwitchSub sub)
+        {
+            var f = sub.Frame ?? new JObject();
+            MessageReceived?.Invoke(new ChatMessage
+            {
+                Platform = "twitch",
+                User = sub.User,
+                Segments = ChatText.Parse((string?)f["chatmessage"]),
+                UserColor = (string?)f["nameColor"] ?? string.Empty,
+                AvatarUrl = (string?)f["chatimg"] ?? string.Empty,
+                Badges = ParseBadges(f["chatbadges"]),
+                SourceId = Str(f, "id") ?? string.Empty,
+                Channel = Str(f, "sourceName") ?? string.Empty,
+                EventKind = ChatEventKind.Subscribe,
+                SubTier = sub.Tier,
+                GiftSubCount = sub.Gifts,
+                Recipient = sub.Recipient,
+                PaysNoPremium = !sub.Pays,
+                EventText = sub.Text,
+            });
+        }
+
+        // ── Twitch subs and gift subs, as SSN relays them ──────────────────────────────
+        // A gift pack is one "X is gifting 10 Tier 1 Subs to Y's community!" line and one
+        // "X gifted a Tier 1 Sub to Z!" line per recipient, in either order: the recipient
+        // lines often arrive first. The pack line pays the gifter for every sub, and its
+        // recipient lines are not paid again. A recipient line with no pack line yet waits a
+        // few seconds for one; if none comes it's paid as a gift of its own. A gift that really
+        // is on its own says so ("They've given 5 Gift Subs in the channel!") and pays straight
+        // away. Read from the Twitch API instead, SSN says "X has gifted 10 tier 1000 subs!"
+        // with a total, and each recipient comes as a new subscriber marked isGift, which
+        // pays nobody: the gifter is the one who paid.
+
+        public sealed class TwitchSub
+        {
+            /// <summary>Not an event of its own: a recipient of a gift already counted, or a repeat.</summary>
+            public bool Drop { get; init; }
+            /// <summary>Who to pay: the subscriber, or the gifter. Empty for an anonymous gift.</summary>
+            public string User { get; init; } = string.Empty;
+            public int Tier { get; init; }
+            /// <summary>Subs to pay the gifter for; 0 for someone's own sub.</summary>
+            public int Gifts { get; init; }
+            public string Recipient { get; init; } = string.Empty;
+            public string Text { get; init; } = string.Empty;
+            /// <summary>False for a gift line that pays nothing itself (a pack of unknown size,
+            /// or one whose subs were already paid as they arrived).</summary>
+            public bool Pays { get; init; } = true;
+            /// <summary>The SSN frame it came from (name, badges, avatar, channel).</summary>
+            public JObject? Frame { get; init; }
+        }
+
+        /// <summary>
+        /// Twitch sub and gift-sub lines from SSN, turned into what to pay. Keeps the gift-pack
+        /// state between lines; not thread-safe (the connector locks around it). Public so the
+        /// test suite can feed it real lines and its own clock.
+        /// </summary>
+        public sealed class TwitchGifts
+        {
+            public static readonly TimeSpan PackWindow = TimeSpan.FromSeconds(90);
+            // The same pack told twice (once from chat, once from the API) within this long is one pack.
+            public static readonly TimeSpan SamePackWindow = TimeSpan.FromSeconds(20);
+            // How long a recipient line waits for its pack line.
+            public static readonly TimeSpan HoldFor = TimeSpan.FromSeconds(5);
+
+            private sealed class Held { public string User = ""; public int Tier; public readonly List<string> To = new(); public DateTime At; public JObject? Frame; }
+
+            private readonly Dictionary<string, (int Left, DateTime At)> _open = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, (int Count, DateTime At)> _told = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, (int Count, DateTime At)> _loose = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, Held> _held = new(StringComparer.OrdinalIgnoreCase);
+
+            public bool HasHeld => _held.Count > 0;
+
+            private static readonly System.Text.RegularExpressions.RegexOptions I = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+            // The name can run straight into "is gifting" ("tequilajoshis gifting 10 …"), and a
+            // tier can run into the next number ("Tier 1159 / 1.6K"), so only its first digit counts.
+            private static readonly System.Text.RegularExpressions.Regex PackLine = new(
+                @"^\s*(?<g>.*?)\s*(?:is\s+gifting|has\s+gifted)\s+(?<n>\d[\d,]*)\s+(?:tier\s+(?<t>[1-3])\d*\s+)?subs?\b", I);
+            private static readonly System.Text.RegularExpressions.Regex GiftLine = new(
+                @"^\s*(?<g>.*?)\s*\bgifted\s+an?\s+(?:tier\s+(?<t>[1-3])\d*\s+)?sub(?:scription)?\b(?:\s+to\s+(?<r>[^\s!.,]+))?", I);
+            private static readonly System.Text.RegularExpressions.Regex TierIn = new(@"\btier\s+(?<t>[1-3])", I);
+            private static readonly System.Text.RegularExpressions.Regex OnItsOwn = new(
+                @"\b(?:they'?ve\s+given|they\s+have\s+given|this\s+is\s+their\s+first)\b", I);
+            private static readonly System.Text.RegularExpressions.Regex Subbed = new(@"\bsubscribed\b", I);
+            private static readonly System.Text.RegularExpressions.Regex Resubbed = new(@"\bsubscribed\s+for\s+\d|\bmonths?\b", I);
+
+            private static readonly HashSet<string> SubEvents = new(StringComparer.OrdinalIgnoreCase)
+            {
+                "subscription_gift", "giftpurchase", "subgift", "anonsubgift", "submysterygift", "anonsubmysterygift",
+                "new_subscriber", "resub", "sub", "giftpaidupgrade", "anongiftpaidupgrade", "primepaidupgrade",
+            };
+
+            /// <summary>
+            /// One SSN frame. Null: not a Twitch sub line (it goes through the ordinary event
+            /// check). Empty: taken, with nothing to show yet (a recipient line waiting for its
+            /// pack). Otherwise what to show and pay.
+            /// </summary>
+            public List<TwitchSub>? Feed(JObject msg, string name, string plain, DateTime nowUtc)
+            {
+                if (!string.Equals(Str(msg, "type"), "twitch", StringComparison.OrdinalIgnoreCase)) return null;
+                var evt = msg["event"] is { Type: JTokenType.String } e ? ((string?)e ?? "").Trim() : string.Empty;
+                plain = (plain ?? string.Empty).Trim();
+                name = (name ?? string.Empty).Trim();
+                var pack = PackLine.Match(plain);
+                var gift = pack.Success ? System.Text.RegularExpressions.Match.Empty : GiftLine.Match(plain);
+                bool known = SubEvents.Contains(evt);
+                // A notice SSN only flagged as "an event" counts when its words say it's a sub.
+                if (!known && !(IsTruthy(msg["event"]) && (pack.Success || gift.Success || Subbed.IsMatch(plain)))) return null;
+
+                Expire(nowUtc);
+                JObject? meta = msg["meta"] as JObject;
+                int tier = TierOf(msg["tier"]) is int ft and > 0 ? ft
+                         : meta != null && TierOf(meta["tier"]) is int mt and > 0 ? mt
+                         : TierOf(pack.Success ? pack.Groups["t"].Value : gift.Success ? gift.Groups["t"].Value : TierIn.Match(plain).Groups["t"].Value);
+                if (tier == 0 && plain.Contains("Prime", StringComparison.OrdinalIgnoreCase)) tier = 1;
+                string tierText = tier > 1 ? $" (Tier {tier})" : "";
+                List<TwitchSub> One(TwitchSub s) => new() { s };
+
+                // A recipient's own "new subscriber" line for a gifted sub: the gift line pays the gifter.
+                if (IsTruthy(msg["isGift"]) || (meta != null && IsTruthy(meta["isGift"])))
+                    return One(new TwitchSub { Drop = true });
+
+                bool upgrade = evt.Contains("paidupgrade", StringComparison.OrdinalIgnoreCase);
+                bool isGift = (evt.Contains("gift", StringComparison.OrdinalIgnoreCase) && !upgrade) || pack.Success || gift.Success;
+                if (!isGift)
+                {
+                    bool resub = evt.Equals("resub", StringComparison.OrdinalIgnoreCase) || Resubbed.IsMatch(plain);
+                    return One(new TwitchSub
+                    {
+                        User = name, Frame = msg,
+                        Tier = upgrade && tier == 0 ? 1 : tier,
+                        Text = upgrade ? "continued their sub" + tierText : resub ? "resubscribed" + tierText : "subscribed" + tierText,
+                    });
+                }
+
+                string gifter = name.Length > 0 ? name
+                              : pack.Success ? pack.Groups["g"].Value.Trim() : gift.Success ? gift.Groups["g"].Value.Trim() : string.Empty;
+                bool anon = evt.StartsWith("anon", StringComparison.OrdinalIgnoreCase) ||
+                            gifter.Contains("anonymous", StringComparison.OrdinalIgnoreCase);
+                if (anon) gifter = string.Empty;
+                string key = gifter.Length > 0 ? gifter : "~anonymous";
+
+                int count = FirstInt(msg, "total") ?? (meta != null ? FirstInt(meta, "total") : null) ?? 0;
+                if (count <= 0 && pack.Success && int.TryParse(pack.Groups["n"].Value.Replace(",", ""), out var n)) count = n;
+                string recipient = gift.Success ? gift.Groups["r"].Value.Trim() : string.Empty;
+
+                if (count > 0)
+                {
+                    // The same pack again (chat and the API both told it): already counted.
+                    if (_told.TryGetValue(key, out var seen) && seen.Count == count && nowUtc - seen.At <= SamePackWindow)
+                        return One(new TwitchSub { Drop = true });
+                    _told[key] = (count, nowUtc);
+                    // Its recipient lines that came first are part of it, not gifts of their own.
+                    int early = _held.Remove(key, out var h) ? h.To.Count : 0;
+                    // Ones that waited too long were already paid as gifts of their own.
+                    int paid = _loose.Remove(key, out var l) ? l.Count : 0;
+                    int left = count - early - paid;
+                    if (left > 0) _open[key] = (left, nowUtc); else _open.Remove(key);
+                    int owed = Math.Max(0, count - paid);
+                    return One(new TwitchSub
+                    {
+                        User = gifter, Tier = tier, Gifts = owed, Pays = owed > 0, Frame = msg,
+                        Text = (count == 1 ? "gifted a sub" : $"gifted {count} subs") + tierText,
+                    });
+                }
+
+                if (recipient.Length > 0)
+                {
+                    if (_open.TryGetValue(key, out var open) && open.Left > 0)
+                    {
+                        if (open.Left <= 1) _open.Remove(key); else _open[key] = (open.Left - 1, open.At);
+                        return One(new TwitchSub { Drop = true });   // one recipient of a pack already counted
+                    }
+                    if (OnItsOwn.IsMatch(plain))
+                    {
+                        _told[key] = (1, nowUtc);
+                        return One(new TwitchSub
+                        {
+                            User = gifter, Tier = tier, Gifts = 1, Recipient = recipient, Frame = msg,
+                            Text = $"gifted a sub to {recipient}{tierText}",
+                        });
+                    }
+                    if (!_held.TryGetValue(key, out var held))
+                        _held[key] = held = new Held { User = gifter, Tier = tier, At = nowUtc, Frame = msg };
+                    held.To.Add(recipient);
+                    return new List<TwitchSub>();   // waits for its pack line
+                }
+
+                // "X gifted a sub" with no recipient and no count: a pack of unknown size. Shown,
+                // but its recipients, which follow one line each, are what pays.
+                return One(new TwitchSub { User = gifter, Tier = tier, Text = "is gifting subs" + tierText, Pays = false, Frame = msg });
+            }
+
+            /// <summary>Recipient lines whose pack line never came, paid as gifts of their own
+            /// (all of them with <paramref name="all"/>, when the connection closes).</summary>
+            public List<TwitchSub> Flush(DateTime nowUtc, bool all = false)
+            {
+                var due = new List<TwitchSub>();
+                foreach (var key in new List<string>(_held.Keys))
+                {
+                    var h = _held[key];
+                    if (!all && nowUtc - h.At < HoldFor) continue;
+                    _held.Remove(key);
+                    int n = h.To.Count;
+                    _loose[key] = ((_loose.TryGetValue(key, out var l) ? l.Count : 0) + n, nowUtc);
+                    string tierText = h.Tier > 1 ? $" (Tier {h.Tier})" : "";
+                    due.Add(new TwitchSub
+                    {
+                        User = h.User, Tier = h.Tier, Gifts = n, Recipient = n == 1 ? h.To[0] : string.Empty, Frame = h.Frame,
+                        Text = (n == 1 ? $"gifted a sub to {h.To[0]}" : $"gifted {n} subs") + tierText,
+                    });
+                }
+                return due;
+            }
+
+            private void Expire(DateTime nowUtc)
+            {
+                foreach (var k in new List<string>(_open.Keys)) if (nowUtc - _open[k].At > PackWindow) _open.Remove(k);
+                foreach (var k in new List<string>(_told.Keys)) if (nowUtc - _told[k].At > PackWindow) _told.Remove(k);
+                foreach (var k in new List<string>(_loose.Keys)) if (nowUtc - _loose[k].At > PackWindow) _loose.Remove(k);
+            }
+        }
+
+        // "1000"/"2000"/"3000" (Twitch's plan codes), 1-3, "Prime" → 1. 0 = unknown.
+        private static int TierOf(JToken? t)
+        {
+            if (t == null || t.Type == JTokenType.Null) return 0;
+            return TierOf(t.Type == JTokenType.String ? (string?)t ?? "" : t.ToString());
+        }
+
+        private static int TierOf(string s)
+        {
+            s = (s ?? string.Empty).Trim();
+            if (s.Equals("prime", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (!int.TryParse(s, out var v) || v <= 0) return 0;
+            if (v >= 1000) v /= 1000;
+            return v is >= 1 and <= 3 ? v : 0;
         }
 
         private readonly record struct EventInfo(ChatEventKind Kind, string GiftName, int Coins, int Repeat, string Text);
@@ -252,7 +523,7 @@ namespace GameTracker.Services.Chat
 
         // Append raw event JSON to a capped debug log so real gift/follow/sub shapes can be verified.
         private static readonly object _dbgLock = new();
-        private static void EventDebug(JObject msg, ChatEventKind kind)
+        private static void EventDebug(JObject msg, ChatEventKind kind, string? note = null)
         {
             try
             {
@@ -264,7 +535,7 @@ namespace GameTracker.Services.Chat
                 {
                     try { if (new System.IO.FileInfo(path).Exists && new System.IO.FileInfo(path).Length > 256_000) System.IO.File.Delete(path); }
                     catch { }
-                    System.IO.File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss} [{kind}] {msg.ToString(Newtonsoft.Json.Formatting.None)}{Environment.NewLine}");
+                    System.IO.File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss} [{kind}{(note != null ? ": " + note : "")}] {msg.ToString(Newtonsoft.Json.Formatting.None)}{Environment.NewLine}");
                 }
             }
             catch { /* diagnostics only — never disrupt chat */ }
@@ -365,6 +636,9 @@ namespace GameTracker.Services.Chat
         public Task DisconnectAsync()
         {
             _want = false;
+            try { _giftTimer?.Dispose(); } catch { }
+            _giftTimer = null;
+            FlushGifts(true);   // gifts still waiting for a pack line are paid, not lost
             try { _cts?.Cancel(); } catch { }
             try { _sendWs?.Dispose(); } catch { }
             _sendWs = null;

@@ -68,6 +68,12 @@ namespace GameTracker.Models
         /// <summary>True when the platform said exactly what kind of sub this was (Twitch's own
         /// sub notices). A bare "subscribed" relayed by SSN leaves it false.</summary>
         public bool HasSubDetails { get; set; }
+        /// <summary>Shown, but pays no premium coins: a gift pack SSN didn't give the size of,
+        /// whose recipients are paid one by one instead.</summary>
+        public bool PaysNoPremium { get; set; }
+        /// <summary>The channel it happened in, when the source says (SSN's sourceName). SSN
+        /// relays every Twitch chat open in the browser, not just the streamer's own.</summary>
+        public string Channel { get; set; } = string.Empty;
         /// <summary>The source's own id for this message/event, if it gives one (Twitch "id"
         /// tag, SSN "id"). Lets a replayed event be recognised so it isn't paid twice.</summary>
         public string SourceId { get; set; } = string.Empty;

@@ -240,7 +240,7 @@
                         </ContextMenu>
                         <DataTemplate x:Key="LogRow">
                             <Border Margin="0,1" Padding="4,2" CornerRadius="4" Background="{Binding RowBrush}"
-                                    ContextMenu="{StaticResource RowMenu}">
+                                    Opacity="{Binding Opacity}" ContextMenu="{StaticResource RowMenu}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -259,7 +259,7 @@
                         </DataTemplate>
                         <DataTemplate x:Key="BoxRow">
                             <Border Margin="0,3" CornerRadius="8" Background="{Binding BoxBrush}"
-                                    ContextMenu="{StaticResource RowMenu}">
+                                    Opacity="{Binding Opacity}" ContextMenu="{StaticResource RowMenu}">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="7,3,7,2">
                                         <Border Width="18" Height="18" CornerRadius="9"

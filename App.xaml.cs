@@ -21,6 +21,33 @@ namespace GameTracker
         private const string ReminderMutexName = "Local\\LazerGuanasGameHunter.Reminders";
         private Mutex? _reminderMutex;
 
+        // A closed drop-down leaves the mouse wheel alone. WPF's own ComboBox steps to the
+        // next choice when the wheel turns over it while it has focus, so scrolling a list
+        // of them (Tavern Control's PAID IN column, say) quietly switched effects from points
+        // to gems. The wheel scrolls whatever the box sits in instead; an open drop-down still
+        // scrolls its own list.
+        static App()
+        {
+            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.ComboBox),
+                UIElement.PreviewMouseWheelEvent,
+                new System.Windows.Input.MouseWheelEventHandler(ClosedComboWheel));
+        }
+
+        private static void ClosedComboWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            if (e.Handled || sender is not System.Windows.Controls.ComboBox box || box.IsDropDownOpen) return;
+            e.Handled = true;
+            // The nearest list around it that can scroll moves as the wheel would have moved it.
+            for (DependencyObject? d = System.Windows.Media.VisualTreeHelper.GetParent(box); d != null;
+                 d = System.Windows.Media.VisualTreeHelper.GetParent(d))
+            {
+                if (d is not System.Windows.Controls.ScrollViewer sv || sv.ScrollableHeight <= 0) continue;
+                var lines = SystemParameters.WheelScrollLines > 0 ? SystemParameters.WheelScrollLines : 3;
+                sv.ScrollToVerticalOffset(sv.VerticalOffset - e.Delta / 120.0 * lines * 16);
+                return;
+            }
+        }
+
         protected override void OnStartup(StartupEventArgs e)
         {
             // Woken by the scheduled task to show game reminders while the app is closed.

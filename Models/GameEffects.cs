@@ -276,12 +276,12 @@ namespace GameTracker.Models
 
         /// <summary>
         /// When the chaos timer comes round, put three effects up for a vote instead of
-        /// firing one at random. Chat votes with "!vote 1-3" and the winner happens.
+        /// firing one at random. Chat votes with "1"-"3" (or "!vote 1-3") and the winner happens.
         /// </summary>
         public bool ChaosVote { get; set; }
 
         /// <summary>How long a chaos vote stays open.</summary>
-        public int VoteSeconds { get; set; } = 25;
+        public int VoteSeconds { get; set; } = 30;
 
         /// <summary>
         /// How far back "Rewind" can go, in seconds (0 = off). The emulator has to snapshot

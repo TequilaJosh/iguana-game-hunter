@@ -1573,7 +1573,7 @@
       while (rows.firstChild) rows.removeChild(rows.firstChild);
       if (!lastPoll) { if (q) q.textContent = ""; if (st) st.textContent = ""; return; }
       if (q) q.textContent = lastPoll.question;
-      if (st) st.textContent = lastPoll.open ? "vote with !vote #" : "FINAL";
+      if (st) st.textContent = lastPoll.open ? "type the number to vote" : "FINAL";
       const opts = Array.isArray(lastPoll.options) ? lastPoll.options : [];
       let total = 0;
       for (let i = 0; i < opts.length; i++) total += (opts[i].votes || 0);

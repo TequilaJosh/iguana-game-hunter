@@ -208,7 +208,7 @@
                                     ToolTip="This stream's numbers: messages, top chatters, redeems — with a copyable recap"/>
                             <Button Content="&#128499; Poll" Click="Poll_Click"
                                     Style="{StaticResource ConnectBtn}" Margin="6,0,0,0"
-                                    ToolTip="Run a chat poll — viewers vote with !vote 1/2/3, results live on the overlay"/>
+                                    ToolTip="Run a chat poll — viewers vote by typing 1/2/3 (or !vote 1), results live on the overlay"/>
                             <Button x:Name="RaidBtn" Content="&#9876; Raid" Click="Raid_Click"
                                     Style="{StaticResource ConnectBtn}" Margin="6,0,0,0"
                                     ToolTip="Spawn a Tavern Tales raid with a 5-minute join timer — viewers join with 'tt raid join'"/>

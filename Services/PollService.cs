@@ -30,7 +30,7 @@ namespace GameTracker.Services
             }
             Push();
             if (IsOpen)
-                OverlayServer.Toast("📊 New poll! Vote with !vote 1-" + CountOptions());
+                OverlayServer.Toast("📊 New poll! Vote by typing 1-" + CountOptions());
         }
 
         private static int CountOptions() { lock (Gate) return _options.Count; }

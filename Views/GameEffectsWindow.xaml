@@ -167,7 +167,7 @@
                 <TextBlock Text="min" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" VerticalAlignment="Center" Margin="0,0,18,8"/>
 
                 <CheckBox x:Name="VoteChk" Content="chat votes" Style="{StaticResource Chk}" Margin="0,0,6,8"
-                          ToolTip="When the timer comes round, offer three effects and let chat pick with !vote 1-3"/>
+                          ToolTip="When the timer comes round, offer three effects and let chat pick by typing 1-3"/>
                 <TextBox x:Name="VoteBox" Width="40" Style="{StaticResource InputBox}" Margin="0,0,4,8"
                          ToolTip="How long a vote stays open"/>
                 <TextBlock Text="s" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" VerticalAlignment="Center" Margin="0,0,0,8"/>

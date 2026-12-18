@@ -411,7 +411,7 @@ namespace GameTracker.Views
             Section("Polls (!vote)");
             Img("poll.png");
             Step(1, "Chat window → 🗳 Poll. Type a question and 2–6 options, then ▶ Start poll.");
-            Step(2, "Viewers vote with !vote 1, !vote 2 … one vote each; revoting switches their vote.");
+            Step(2, "Viewers vote by typing the number on its own (1, 2 …) or with !vote 1 — one vote each; revoting switches their vote.");
             Step(3, "Results show as live bars in the overlay's Poll block (enable it in the layout editor).");
             Step(4, "■ End voting closes the poll, highlights the winner in gold, and announces it with a toast. ✕ Clear removes it from the overlay.");
 
@@ -486,8 +486,8 @@ namespace GameTracker.Views
             Step(1, "\"Chaos every N min\" in the editor sets something off on its own every N minutes, free, with nobody buying anything. 0 turns it off.");
             Step(2, "It only picks effects that need no setting up and no aim: the controller, the speed, the sound, the window, the view. Memory pokes, banners, images, savestates and resets are never chosen at random — those stay for chat to buy on purpose.");
             Step(3, "Nothing happens while BizHawk has no game open. The wait restarts instead of banking up, so you don't get four effects at once the moment a ROM loads.");
-            Step(4, "Tick \"chat votes\" and the timer offers three effects instead of firing one. Chat votes with !vote 1, !vote 2, !vote 3 and the winner happens when the seconds box runs out. A tie is settled by a coin toss; if nobody votes at all, the timer picks for itself.");
-            Step(5, "The vote is an ordinary poll, so !vote works as it always does and it draws in the overlay's Poll block. The result sits there about twelve seconds, then clears itself. A poll you started yourself is never pushed aside — chaos just fires something instead.");
+            Step(4, "Tick \"chat votes\" and the timer offers three effects instead of firing one. Chat votes by typing 1, 2 or 3 (or !vote 1) and the winner happens when the seconds box runs out. A tie is settled by a coin toss; if nobody votes at all, the timer picks for itself.");
+            Step(5, "The vote is an ordinary poll, so a bare number and !vote both work and it draws in the overlay's Poll block. The result sits there about twelve seconds, then clears itself. A poll you started yourself is never pushed aside — chaos just fires something instead.");
             Step(6, "🎲 Chaos now (next to \"Stop everything\") does one immediately, or opens the vote if votes are ticked.");
 
             Section("Chat plays the game — the countdown overlay");

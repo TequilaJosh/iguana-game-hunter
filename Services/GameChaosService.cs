@@ -205,8 +205,8 @@ namespace GameTracker.Services
             }
 
             PollService.Start("What happens to the game?", picks.Select(p => p.Label).ToList());
-            Announce("🗳️ Chaos vote! " +
-                     string.Join("  ", picks.Select((p, i) => $"!vote {i + 1} = {p.Label}")) +
+            Announce("🗳️ Chaos vote! Type the number: " +
+                     string.Join("  ", picks.Select((p, i) => $"{i + 1} = {p.Label}")) +
                      $"  ({seconds}s)");
             Changed?.Invoke();
         }

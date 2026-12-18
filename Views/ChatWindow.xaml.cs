@@ -416,6 +416,15 @@ namespace GameTracker.Views
                 return;
             }
 
+            // A bare number ("2", "#2") while a poll is open is a vote too, same as "!vote 2".
+            // Only the whole message counts, so "2 more minutes" is still just chat.
+            if (PollService.IsOpen && (parts.Length == 1 || parts[1].Trim().Length == 0) &&
+                int.TryParse(cmd.TrimStart('#'), out int bare))
+            {
+                PollService.Vote(m.Platform, m.User, bare);
+                return;
+            }
+
             // "!vote N" -> poll vote (one per person; revoting switches).
             if (string.Equals(cmd, "!vote", StringComparison.OrdinalIgnoreCase))
             {
@@ -1003,7 +1012,7 @@ namespace GameTracker.Views
                            (_features.PremiumEnabled ? $"{PremiumBalanceCommand()} = your {_features.PremiumName} · " : "") +
                            (TavernLive() ? "!effects = what you can do to the game · " : "") +
                            "!request <game> = suggest a game · " +
-                           "!vote <#> = vote in the poll · !roll 3d6 = roll dice · !ghhelp redeems = spendable rewards";
+                           "type the number (or !vote <#>) = vote in the poll · !roll 3d6 = roll dice · !ghhelp redeems = spendable rewards";
                     break;
 
                 case "redeems":

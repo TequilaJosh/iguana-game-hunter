@@ -293,7 +293,7 @@ namespace GameTracker.Services
         public static void RunMigrations()
         {
             var s = LoadAll();
-            if (s.MigrationRev >= 3) return;
+            if (s.MigrationRev >= 4) return;
 
             if (s.MigrationRev < 1)
             {
@@ -318,10 +318,17 @@ namespace GameTracker.Services
             // Rev 3: redeem video sound through Game Hunter became on-by-default. v1.0.85
             // shipped it off (and saved that), so anyone with it off is on the old default —
             // turn it on once; it stays whatever the streamer picks after this.
-            s.Features ??= new ChatFeatureSettings();
-            s.Features.VideoAudioThroughApp = true;
+            if (s.MigrationRev < 3)
+            {
+                s.Features ??= new ChatFeatureSettings();
+                s.Features.VideoAudioThroughApp = true;
+            }
 
-            s.MigrationRev = 3;
+            // Rev 4: the chaos vote's default went 25 -> 30 seconds. Only the old shipped
+            // default moves; a time the streamer picked themselves stays.
+            if (s.MigrationRev < 4 && s.GameEffects is { VoteSeconds: 25 }) s.GameEffects.VoteSeconds = 30;
+
+            s.MigrationRev = 4;
             SaveAll(s);
         }
 

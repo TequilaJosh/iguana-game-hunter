@@ -280,8 +280,10 @@ namespace GameTracker.Models
         // -----------------------------------------------------------------
         //  Andaron Saga and Rebellion Saga (Mangs's FE8 hacks)
         // -----------------------------------------------------------------
-        // Both keep FE8's unit tables, so they get every Sacred Stones effect, under the same
-        // ids (fe8_1 and on) so prices and commands set for those carry over. On top of that,
+        // Both keep FE8's unit tables, so they get every Sacred Stones effect, each under an id
+        // of its own (andaron_fe8_1, rebellion_fe8_1 …), so its price is apart from Sacred
+        // Stones'. GameEffectSettings.SplitFe8HackChoices carries over, once, what a streamer
+        // had set under the fe8_ ids when the hacks shared them. On top of that,
         // what the hacks have that FE8 doesn't, checked in "Andaron Saga Rebuild" and
         // "Rebellion Saga" from saves on their first maps:
         //  - Magic is a stat of its own (the strength/magic split), at byte 0x3A of each unit;
@@ -408,7 +410,8 @@ namespace GameTracker.Models
             own.AddRange(picked);
             for (int i = 0; i < own.Count; i++) own[i].Id = id + "_" + (i + 1);
 
-            var shared = FireEmblemSacredStones().Pokes;   // fe8_ ids kept on purpose
+            var shared = FireEmblemSacredStones().Pokes;
+            foreach (var p in shared) p.Id = id + "_" + p.Id;   // andaron_fe8_1: priced apart from Sacred Stones
             var str = shared.First(p => p.Label.StartsWith("+1 Strength"));
             str.Note = "Permanent: strength one higher for every unit of yours (magic is its own stat here).";
             return new GamePack

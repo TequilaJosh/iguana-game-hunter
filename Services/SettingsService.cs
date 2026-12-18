@@ -330,6 +330,7 @@ namespace GameTracker.Services
         {
             var set = LoadAll().GameEffects ?? new GameEffectSettings();
             set.FollowAnyGamePrices();
+            set.SplitFe8HackChoices();
             return set;
         }
 

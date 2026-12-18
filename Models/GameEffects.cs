@@ -340,6 +340,36 @@ namespace GameTracker.Models
                 }
         }
 
+        /// <summary>The Sacred Stones hacks whose copies of its effects were split off.</summary>
+        public static readonly string[] Fe8Hacks = { "andaron", "rebellion" };
+
+        /// <summary>Set once the hacks' copies of the Sacred Stones effects have their own choices.</summary>
+        public bool Fe8HacksSplit { get; set; }
+
+        /// <summary>
+        /// Andaron Saga and Rebellion Saga used to share the Sacred Stones effects' ids (fe8_1 …),
+        /// so a price set in one was the price in all three. Their copies now have ids of their
+        /// own (andaron_fe8_1 …). Once, each hack's copy gets what was set under the shared id
+        /// (price, gems, command, on/off, alert), so nothing costs anything different today;
+        /// from then on each game keeps its own.
+        /// </summary>
+        public void SplitFe8HackChoices()
+        {
+            if (Fe8HacksSplit) return;
+            foreach (var old in PackChoices.Where(c => c.Id.StartsWith("fe8_", StringComparison.OrdinalIgnoreCase)).ToList())
+                foreach (var hack in Fe8Hacks)
+                {
+                    var id = hack + "_" + old.Id;
+                    if (PackChoices.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase))) continue;
+                    PackChoices.Add(new PackEffectChoice
+                    {
+                        Id = id, Enabled = old.Enabled, Command = old.Command, Price = old.Price, Gems = old.Gems,
+                        SoundPath = old.SoundPath, VideoPath = old.VideoPath, Volume = old.Volume,
+                    });
+                }
+            Fe8HacksSplit = true;
+        }
+
         public bool IsPackLive(string packId) =>
             string.Equals(packId, AnyGameId, StringComparison.OrdinalIgnoreCase)
                 ? !AnyGameOff

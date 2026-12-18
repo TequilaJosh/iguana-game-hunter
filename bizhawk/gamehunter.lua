@@ -17,7 +17,7 @@
 -- Windows, and Game Hunter's server listens on IPv4 only -- so every single
 -- poll would pay for a failed connection first, and the game would stutter.
 local HOST = "http://127.0.0.1:3620"     -- change if you moved the overlay port
-local SCRIPT_VERSION = 1
+local SCRIPT_VERSION = 2
 local PROTOCOL = 1
 
 local URL = HOST .. "/game/poll"
@@ -1027,8 +1027,10 @@ local function parse_more(text)
   if not text then return list end
   for pair in string.gmatch(text, "[^;]+") do
     local a, v = string.match(pair, "^%s*([^:]+):(.+)%s*$")
-    local addr = a and parse_address(a)
-    if addr and v then
+    -- The address may be worked out when the effect fires ("$+0x13", see eval_address),
+    -- so only its text is kept here; resolve_more turns it into a number.
+    local addr = a and string.match(a, "^%s*(.-)%s*$")
+    if addr and addr ~= "" and v then
       local src, sign, offset = string.match(v, "^%s*@([%w%x]+)%s*([%+%-]?)%s*(%d*)%s*$")
       if src then
         local from = parse_address(src)
@@ -1051,6 +1053,180 @@ end
 
 local function ceiling_for(size)
   return (size == 1 and 255) or (size == 2 and 65535) or 4294967295
+end
+
+-- An address worked out when the effect fires, for the games where what to write moves
+-- about: "a random unit", "the first free spot in the bag", "this unit's character data".
+--   $       the slot that was picked (see pick_slot), or the free spot "into" found
+--   [x]     the four bytes at x, read as a pointer
+--   {x}     the byte at x
+--   ( ) + - *  and hex (0x..) or plain numbers
+-- "[$]+0x1C" is "0x1C into whatever the picked unit points at"; "{[$]+4}*16+0x0203E885"
+-- is a table indexed by the byte that pointer leads to.
+local function eval_address(text, base, domain)
+  local s, pos = text, 1
+  local function skip() pos = string.find(s, "%S", pos) or (#s + 1) end
+  local function bad() error("bad address: " .. tostring(text)) end
+  local expr
+  local function factor()
+    skip()
+    local c = string.sub(s, pos, pos)
+    if c == "$" then
+      if base == nil then error("this poke needs a slot picked first: " .. text) end
+      pos = pos + 1
+      return base
+    elseif c == "(" or c == "[" or c == "{" then
+      local close = (c == "(" and ")") or (c == "[" and "]") or "}"
+      pos = pos + 1
+      local v = expr()
+      skip()
+      if string.sub(s, pos, pos) ~= close then bad() end
+      pos = pos + 1
+      if c == "[" then return memory.read_u32_le(v, domain) end
+      if c == "{" then return memory.read_u8(v, domain) end
+      return v
+    end
+    local hex = string.match(s, "^0[xX](%x+)", pos)
+    if hex then pos = pos + 2 + #hex; return tonumber(hex, 16) end
+    local dec = string.match(s, "^%d+", pos)
+    if dec then pos = pos + #dec; return tonumber(dec) end
+    bad()
+  end
+  local function term()
+    local v = factor()
+    while true do
+      skip()
+      if string.sub(s, pos, pos) ~= "*" then return v end
+      pos = pos + 1
+      v = v * factor()
+    end
+  end
+  expr = function()
+    local v = term()
+    while true do
+      skip()
+      local c = string.sub(s, pos, pos)
+      if c == "+" then pos = pos + 1; v = v + term()
+      elseif c == "-" then pos = pos + 1; v = v - term()
+      else return v end
+    end
+  end
+  local v = expr()
+  skip()
+  if pos <= #s then bad() end
+  return math.floor(v)
+end
+
+local function resolve_address(text, base, domain)
+  return parse_address(text) or eval_address(tostring(text), base, domain)
+end
+
+-- Extra writes whose address can't be read are left out, as they always were.
+local function resolve_more(list, base, domain)
+  local kept = {}
+  for _, m in ipairs(list) do
+    local ok, a = pcall(resolve_address, m.addr, base, domain)
+    if ok and a then m.addr = a; table.insert(kept, m) end
+  end
+  for i = #list, 1, -1 do list[i] = nil end
+  for i, m in ipairs(kept) do list[i] = m end
+end
+
+local function three(spec, what)
+  local a, b, c = string.match(spec or "", "^%s*(.-)%s*:%s*([^:]-)%s*:%s*([^:]-)%s*$")
+  if not a then error("bad " .. what .. ": " .. tostring(spec)) end
+  return a, b, c
+end
+
+local function two_numbers(spec, fallback_b)
+  if not spec or spec == "" then return nil end
+  local a, b = string.match(spec, "^%s*([^:]+):([^:]+)%s*$")
+  return parse_address(a or spec), parse_address(b or "") or fallback_b
+end
+
+-- "into": the first spot in a short list that holds nothing yet, starting at an
+-- address worked out from the picked slot ("$+0x1E:2:5" is a unit's five items).
+-- Returns nil when there's no room, or when the value is already in the list and
+-- st.unique says it mustn't be twice (a skill a unit already has).
+local function free_spot(st, base)
+  local e, s2, n2 = three(st.args.into, "into")
+  local start = resolve_address(e, base, st.domain)
+  local stride, count = parse_address(s2), parse_address(n2)
+  if not (stride and count) then error("bad into: " .. tostring(st.args.into)) end
+  if st.inside_lo and (start < st.inside_lo or start >= st.inside_hi) then return nil end
+  local found = nil
+  for k = 0, count - 1 do
+    local a = start + k * stride
+    local ok, v = pcall(mem_read, a, st.size, st.domain, st.be)
+    if not ok then return nil end
+    if st.unique and v == st.want then return nil end
+    if v == 0 and not found then found = a end
+  end
+  return found
+end
+
+-- "pick": choose one slot of a table ("FIRST:STRIDE:COUNT") when the effect fires.
+--   pickmode=random  a random slot that's in use (the default)
+--   pickmode=empty   the first slot that isn't
+--   pickmode=remove  take a random slot's entry out and close the gap behind it, for
+--                    lists the game expects to stay packed (an inventory, a supply)
+-- A slot is in use when the "need" field ("OFFSET:SIZE", default the start of the slot
+-- at the poke's size) isn't zero, and it is passed over when "skip" ("OFFSET:MASK")
+-- finds any of those bits set (a fallen unit, one left out of the battle).
+-- Returns the address $ stands for, or nil when the work is already done (remove).
+local function pick_slot(st)
+  local f, s, n = three(st.args.pick, "pick")
+  local first, stride, count = parse_address(f), parse_address(s), parse_address(n)
+  if not (first and stride and count) then error("bad pick: " .. tostring(st.args.pick)) end
+  local need_off, need_size = two_numbers(st.args.need, st.size)
+  need_off = need_off or 0
+  need_size = need_size or st.size
+  local skip_off, skip_mask = two_numbers(st.args.skip, 0)
+  local mode = string.lower(st.args.pickmode or "random")
+
+  local used = {}
+  for i = 0, count - 1 do
+    local b = first + i * stride
+    local ok, v = pcall(mem_read, b + need_off, need_size, st.domain, st.be)
+    local filled = ok and v ~= 0
+    if mode == "empty" then
+      if ok and not filled then return b end
+    elseif filled then
+      local keep = true
+      if skip_off and skip_mask and skip_mask ~= 0 then
+        local ok2, flags = pcall(mem_read, b + skip_off, 4, st.domain, st.be)
+        keep = ok2 and (flags & skip_mask) == 0
+      end
+      if keep then table.insert(used, b) end
+    end
+  end
+  if mode == "empty" then error("there's no room left") end
+  if #used == 0 then error("there's nothing to pick from") end
+
+  -- Shuffled, so "into" can move on to the next one when this one has no room.
+  for i = #used, 2, -1 do
+    local j = math.random(i)
+    used[i], used[j] = used[j], used[i]
+  end
+
+  if mode == "remove" then
+    local b = used[1]
+    local last = first + (count - 1) * stride
+    for a = b, last - 1 do
+      memory.write_u8(a, memory.read_u8(a + stride, st.domain), st.domain)
+    end
+    for a = last, last + stride - 1 do memory.write_u8(a, 0, st.domain) end
+    return nil
+  end
+
+  if st.args.into and st.args.into ~= "" then
+    for _, b in ipairs(used) do
+      local spot = free_spot(st, b)
+      if spot then return spot end
+    end
+    error(st.unique and "everyone who could take it has it already, or no room" or "nobody has room for it")
+  end
+  return used[1]
 end
 
 -- Switching bits on or off: "or" and "clear".
@@ -1078,8 +1254,6 @@ end
 
 effects.write_mem = {
   start = function(st)
-    st.addr = parse_address(st.args.addr)
-    if not st.addr then error("bad address: " .. tostring(st.args.addr)) end
     st.size = math.floor(arg_num(st.args, "size", 1))
     if st.size ~= 1 and st.size ~= 2 and st.size ~= 4 then st.size = 1 end
     st.domain = st.args.domain
@@ -1090,6 +1264,20 @@ effects.write_mem = {
 
     local amount = math.floor(arg_num(st.args, "value", 0))
     local op = st.args.op or "set"
+
+    -- A slot picked now ("a random unit", "the next free spot in the supply") is what $
+    -- stands for in the addresses below. A remove has done all its work once picked.
+    local base = nil
+    if st.args.pick and st.args.pick ~= "" then
+      st.unique = st.args.unique == "1"
+      st.want = amount
+      st.inside_lo, st.inside_hi = two_numbers(st.args.inside, nil)
+      base = pick_slot(st)
+      if base == nil then return end
+    end
+    st.addr = resolve_address(st.args.addr, base, st.domain)
+    if not st.addr then error("bad address: " .. tostring(st.args.addr)) end
+    resolve_more(st.more, base, st.domain)
 
     -- The old value is read before anything is written, so "put it back" means the
     -- value the game had, not one of our own.

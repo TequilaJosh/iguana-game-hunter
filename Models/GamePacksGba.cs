@@ -110,9 +110,10 @@ namespace GameTracker.Models
         }
 
         private static GamePack PokemonFireRed() =>
-            GbaPack("pkfr", "Pokémon FireRed", "pokemonfireredversion",
-                "Taken from pret's pokefirered symbol file and tried in \"Pokemon - FireRed Version (USA, Europe) (Rev 1)\". " +
-                "The first release may differ — try ▶ first. Money and the bag move around in memory, so they aren't here. " +
+            GbaPack("pkfr", "Pokémon FireRed / LeafGreen", "pokemonfireredversion|pokemonleafgreenversion",
+                "Taken from pret's pokefirered symbol files (LeafGreen's addresses are the same) and tried in " +
+                "\"Pokemon - FireRed Version (USA, Europe) (Rev 1)\" and \"Pokemon - LeafGreen Version (USA, Europe) (Rev 1)\" " +
+                "(the first releases use the same addresses). Money and the bag move around in memory, so they aren't here. " +
                 "The battle ones only do something in a battle.",
                 Gen3Pokes(party: 0x02024284, battlers: 0x02023BE4, weather: 0x02023F1C));
 
@@ -267,15 +268,164 @@ namespace GameTracker.Models
         // notes, checked in "Fire Emblem - The Sacred Stones (USA, Australia)": on the
         // Prologue map Seth reads 30/13 HP, 14 Str, 13 Skl, and Eirika 16 HP with a Rapier.
         //
-        // Hacks made from FE8 almost always keep these tables where they are, so the pack
-        // also answers to the ones it was tried in (Andaron Saga Rebuild, Rebellion Saga).
-        private static GamePack FireEmblemSacredStones()
+        // Hacks made from FE8 almost always keep these tables where they are. Andaron Saga and
+        // Rebellion Saga have packs of their own (below), built on this one.
+        private static GamePack FireEmblemSacredStones() =>
+            GbaPack("fe8", "Fire Emblem: The Sacred Stones", "fireemblemthesacredstones",
+                "Taken from the FE8 decompilation and checked in \"Fire Emblem - The Sacred Stones (USA, Australia)\". " +
+                "The army effects reach all 62 of your unit slots and all 50 enemy ones. " +
+                "Other hacks built on FE8 usually keep the same tables: add the game by name and try ▶ first.",
+                FireEmblemPokes(play: 0x0202BCF0, blue: 0x0202BE4C, red: 0x0202CFBC));
+
+        // -----------------------------------------------------------------
+        //  Andaron Saga and Rebellion Saga (Mangs's FE8 hacks)
+        // -----------------------------------------------------------------
+        // Both keep FE8's unit tables, so they get every Sacred Stones effect, under the same
+        // ids (fe8_1 and on) so prices and commands set for those carry over. On top of that,
+        // what the hacks have that FE8 doesn't, checked in "Andaron Saga Rebuild" and
+        // "Rebellion Saga" from saves on their first maps:
+        //  - Magic is a stat of its own (the strength/magic split), at byte 0x3A of each unit;
+        //    the stat screen's Mag line reads it. Strength no longer feeds spells.
+        //  - The lords: Andaron Saga loads Jakka then Baudimon in the prologue, so Baudimon is
+        //    the second unit slot; Rebellion Saga's Gideon is the first. Units keep the slot
+        //    they joined in for the whole game, and a lord can't leave, so these follow him.
+        //  - The Skill System. A unit's own and its class's skills sit in tables in the ROM, but
+        //    the ones it learns (from a level-up or a scroll) are kept per character, four of
+        //    them, in bytes 1-4 of the character's record at 0x0203E884 + 16 x its number
+        //    (the number is byte 4 of the character data the unit points at). The list ends
+        //    at the first empty byte. Found by having Gideon read a Discipline scroll, and
+        //    checked on the stat screen.
+        //  - The supply is bigger and moved: 200 items at 0x0203B200, kept packed (a gap there
+        //    and the Take list shows nothing), each "id | uses << 8".
+        //  - Rebellion Saga's skill scroll is item 0xFF, the skill riding in its uses byte
+        //    (its events give "0x12FF" for Discipline). Andaron Saga has no scroll item.
+        //  - Growth rates aren't in memory at all: each level-up reads them from the
+        //    character's entry in the ROM (0x1C-0x22: HP, Str, Skl, Spd, Def, Res, Lck).
+        //    BizHawk lets a script change its running copy of the ROM, so the growth effects
+        //    do that, which lasts until BizHawk loads the game again.
+        // The "random unit" effects pick one of your units that is on the map and alive.
+        private static GamePack AndaronSaga() =>
+            Fe8Hack("andaron", "Andaron Saga", "andaronsaga",
+                "Built on the Sacred Stones pack and tried in \"Andaron Saga Rebuild\". Adds effects on Baudimon " +
+                "(the unit slot he takes in the prologue), on the Mag stat the hack adds, and random gifts, " +
+                "skills and growth changes for your units.",
+                lord: "Baudimon", lordSlot: 1, lordBoost: ("Strength", 0x14),
+                devil: "Devil's Whim", boosters: AndaronBoosters, weapons: AndaronWeapons, skills: AndaronSkills,
+                scrolls: false);
+
+        private static GamePack RebellionSaga() =>
+            Fe8Hack("rebellion", "Rebellion Saga", "rebellionsaga",
+                "Built on the Sacred Stones pack and tried in \"Rebellion Saga\". Adds effects on Gideon " +
+                "(the first unit slot, his from chapter 1), on the Mag stat the hack adds, and random gifts, " +
+                "skills, scrolls and growth changes for your units.",
+                lord: "Gideon", lordSlot: 0, lordBoost: ("Magic", 0x3A),
+                devil: "Devil's Curse", boosters: RebellionBoosters, weapons: RebellionWeapons, skills: RebellionSkills,
+                scrolls: true);
+
+        private static GamePack Fe8Hack(string id, string name, string match, string note,
+                                        string lord, int lordSlot, (string Name, int Field) lordBoost,
+                                        string devil, (int Value, string Name)[] boosters,
+                                        (int Value, string Name)[] weapons, (int Value, string Name)[] skills,
+                                        bool scrolls)
         {
-            const long Play = 0x0202BCF0;            // the chapter's state
-            const long Gold = Play + 0x08;           // u32
-            const long Vision = Play + 0x0D;         // fog of war: 0 = none, else how far units see
             const long Blue = 0x0202BE4C, Red = 0x0202CFBC;
-            const int Unit = 0x48, Army = 30, Foes = 40;
+            const int Unit = 0x48, Army = 62, Foes = 50;
+            const int MaxHp = 0x12, Hp = 0x13, Def = 0x17, Move = 0x1D, Status = 0x30, Mag = 0x3A;
+            const int Poison = 0x31;
+            long L = Blue + lordSlot * Unit;
+            string All(long table, int count, int field, string v) => EachSlot(table, Unit, count, field, _ => v);
+            string Rest(long table, int count, int field, string v) => EachSlot(table, Unit, count, field, _ => v, skip: 1);
+
+            var own = new List<GameMemoryEffect>
+            {
+                Gba("Heal " + lord, L + Hp, 0, op: "or", extra: To(L + Hp, At(L + MaxHp)),
+                    note: lord + " back to full HP."),
+                Gba(lord + " down to 1 HP", L + Hp, 1,
+                    note: "One hit and he falls, and with him the game. Heal him or keep him out of reach."),
+                Gba("Poison " + lord, L + Status, Poison, note: "A little HP lost each turn until it wears off."),
+                Gba("+5 " + lordBoost.Name + " for " + lord + " (5 min)", L + lordBoost.Field, 5, op: "add", max: 255, seconds: 300,
+                    note: "Back to what it was after five minutes (a level-up in between is undone too)."),
+                Gba("+5 Defense for " + lord + " (5 min)", L + Def, 5, op: "add", max: 255, seconds: 300,
+                    note: "Back to what it was after five minutes."),
+                Gba("+3 Move for " + lord + " (2 min)", L + Move, 3, op: "add", max: 255, seconds: 120),
+                Gba("+2 Magic for everyone", Blue + Mag, 2, op: "add", max: 255, extra: Rest(Blue, Army, Mag, "+2"),
+                    note: "Permanent: the Mag stat two higher for every unit of yours."),
+                Gba("+3 Magic for the enemies", Red + Mag, 3, op: "add", max: 255, extra: Rest(Red, Foes, Mag, "+3"),
+                    note: "For the rest of the chapter: enemy spells and staves hit harder."),
+                Gba("Enemies lose their magic", Red + Mag, 0, extra: All(Red, Foes, Mag, "0"),
+                    note: "For the rest of the chapter enemy spells only do the tome's own might."),
+                Gba("Army's magic to 0 (2 min)", Blue + Mag, 0, seconds: 120, extra: All(Blue, Army, Mag, "0"),
+                    note: "Your spells only do the tome's own might for two minutes, then Mag comes back."),
+            };
+
+            // ---- picked when it fires (script version 2) ----
+            const string Units = "0x0202BE4C:0x48:62";      // your army
+            const string Alive = "0x0C:0x0C";               // passed over: fallen (4), not on the map (8)
+            const string Supply = "0x0203B200:2:200";
+            const string Learned = "{[$]+4}*16+0x0203E885:1:4";
+            const string Records = "0x0203E895:0x0203ECE5"; // characters 1 to 0x45 have a record
+            GameMemoryEffect OnUnit(string label, string address, long value, int size, string note, string op = "set",
+                                    int min = 0, int max = 0, string extra = "", string values = "",
+                                    string into = "", bool unique = false, string inside = "") => new()
+            {
+                Label = label, Domain = Bus, Address = address, Value = value, Size = size, Op = op,
+                Min = min, Max = max, Extra = extra, Values = values, Note = note,
+                Pick = Units, PickNeed = "0:4", PickSkip = Alive, Into = into, IntoUnique = unique, IntoInside = inside,
+            };
+            GameMemoryEffect OnSupply(string label, string mode, string values, string note) => new()
+            {
+                Label = label, Domain = Bus, Address = "$", Value = 0, Size = 2, Values = values, Note = note,
+                Pick = Supply, PickMode = mode,
+            };
+            string Growths(string by) => string.Join(";", Enumerable.Range(1, 6).Select(k => $"[$]+0x{0x1C + k:X}:{by}"));
+            const string GrowthNote = "Changes BizHawk's running copy of the game, so it lasts until BizHawk loads the game again " +
+                                      "(closing it, or reopening the ROM). Stats gained on level-ups before then are kept.";
+
+            var picked = new List<GameMemoryEffect>();
+            if (scrolls)
+                picked.Add(OnSupply("Random skill scroll (to the supply)", "empty",
+                    string.Join(",", skills.Select(x => "0x" + ((x.Value << 8) | 0xFF).ToString("X"))),
+                    "A scroll for one of the hack's skills goes into the supply, for a unit to read."));
+            picked.AddRange(new[]
+            {
+                OnSupply("Random stat booster (to the supply)", "empty", ValueList(boosters),
+                    "One of the hack's stat boosters goes into the supply."),
+                OnSupply("Lose a supply item (random)", "remove", "",
+                    "Something from the supply is gone for good (it does nothing if the supply is empty)."),
+                OnUnit(devil + " (random unit)", "$", 0xB7, 1, into: Learned, unique: true, inside: Records,
+                    note: "One of your units learns " + devil + ": cursed with Devil Reversal, and the curse spreads to whoever " +
+                          "it fights. Passes over a unit that has it already or has four learned skills."),
+                OnUnit("Random skill (random unit)", "$", 0, 1, values: ValueList(skills),
+                    into: Learned, unique: true, inside: Records,
+                    note: "Any of the hack's skills, for one of your units with a learned-skill slot free."),
+                OnUnit("Better growths (+20, random unit)", "[$]+0x1C", 20, 1, op: "add", max: 255, extra: Growths("+20"),
+                    note: "Every growth rate 20 points higher (Magic's is kept elsewhere). " + GrowthNote),
+                OnUnit("Worse growths (-20, random unit)", "[$]+0x1C", 20, 1, op: "sub", extra: Growths("-20"),
+                    note: "Every growth rate 20 points lower, not below 0 (Magic's is kept elsewhere). " + GrowthNote),
+                OnUnit("Random weapon (random unit)", "$", 0, 2, values: ValueList(weapons), into: "$+0x1E:2:5",
+                    note: "Any of the hack's weapons, new, for one of your units with room in their bag."),
+            });
+            own.AddRange(picked);
+            for (int i = 0; i < own.Count; i++) own[i].Id = id + "_" + (i + 1);
+
+            var shared = FireEmblemSacredStones().Pokes;   // fe8_ ids kept on purpose
+            var str = shared.First(p => p.Label.StartsWith("+1 Strength"));
+            str.Note = "Permanent: strength one higher for every unit of yours (magic is its own stat here).";
+            return new GamePack
+            {
+                Id = id, Name = name, System = "GBA", Match = match, Note = note,
+                Pokes = own.Concat(shared).ToList(),
+            };
+        }
+
+        // FE7 and FE8 share the chapter state and unit layouts; only where they sit differs.
+        private static List<GameMemoryEffect> FireEmblemPokes(long play, long blue, long red)
+        {
+            long Play = play;                        // the chapter's state
+            long Gold = Play + 0x08;                 // u32
+            long Vision = Play + 0x0D;               // fog of war: 0 = none, else how far units see
+            long Blue = blue, Red = red;
+            const int Unit = 0x48, Army = 62, Foes = 50;   // every slot of each table
             const int MaxHp = 0x12, Hp = 0x13, Pow = 0x14, Def = 0x17, Move = 0x1D, Uses1 = 0x1F, Status = 0x30;
 
             string All(long table, int count, int field, Func<long, string> v) => EachSlot(table, Unit, count, field, v);
@@ -319,11 +469,7 @@ namespace GameTracker.Models
                 Gba("Fog of war (5 min)", Vision, 3, seconds: 300,
                     note: "From the next turn the map is dark beyond three squares of your units; it clears the turn after it ends."),
             };
-            return GbaPack("fe8", "Fire Emblem: The Sacred Stones", "fireemblemthesacredstones|andaronsaga|rebellionsaga",
-                "Taken from the FE8 decompilation and checked in \"Fire Emblem - The Sacred Stones (USA, Australia)\", " +
-                "Andaron Saga Rebuild and Rebellion Saga. Your units are the first 30 slots, enemies the first 40. " +
-                "Other hacks built on FE8 usually keep the same tables: add the game by name and try ▶ first.",
-                pokes);
+            return pokes;
         }
     }
 }

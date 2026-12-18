@@ -53,9 +53,16 @@ namespace GameTracker.Models
             EarthBound(), SuperMarioKart(), SuperMarioRpg(), DonkeyKongCountry3(), Bubsy(), SimCity(),
             KingsField(), SymphonyOfTheNight(), MegaMan8(), MegaManX4(), MegaManLegends(), Pepsiman(),
             Rayman(), ResidentEvil(), Spyro(), TonyHawk2(),
-            FireEmblemSacredStones(),
+            AndaronSaga(), RebellionSaga(), FireEmblemSacredStones(),
             PokemonRedBlue(), PokemonCrystal(), PokemonFireRed(), PokemonEmerald(),
             LinksAwakeningDx(), OracleOfAges(), OracleOfSeasons(), MinishCap(), MetroidFusion(), WarioLand4(),
+            MetroidZeroMission(), AriaOfSorrow(), HarmonyOfDissonance(), CircleOfTheMoon(),
+            SuperMarioAdvance2(), SuperMarioAdvance4(), KirbyAmazingMirror(), KirbyNightmareInDreamLand(),
+            SonicAdvance(), SonicAdvance2(), SonicAdvance3(), LinkToThePastGba(), ClassicZelda(), ClassicZelda2(),
+            MegaManZero2(), MegaManZero3(), MegaManZero4(),
+            FireEmblemBlazingBlade(), FinalFantasy4Advance(), GoldenSun(), PokemonRubySapphire(),
+            FinalFantasy6Advance(), FinalFantasy5Advance(), MarioLuigiSuperstarSaga(), AdvanceWars(), AdvanceWars2(),
+            GoldenSunLostAge(), FinalFantasyTacticsAdvance(),
         };
 
         /// <summary>The pack a poke id belongs to ("kf_3" → King's Field), or null.</summary>

@@ -198,6 +198,7 @@ namespace GameTracker.Services
             Queued,            // waiting in line for room; it starts by itself (FireOrQueue)
             Cancelled,         // dropped from the line by Stop everything
             TimedOut,          // waited in line too long, or BizHawk went away while it waited
+            ScriptTooOld,      // needs a newer gamehunter.lua than the one BizHawk is running
         }
 
         /// <summary>Human wording for a result, for a chat reply or the status line.</summary>
@@ -215,6 +216,7 @@ namespace GameTracker.Services
             FireResult.Queued => $"{effectLabel} is waiting its turn",
             FireResult.Cancelled => $"{effectLabel} was cancelled before its turn",
             FireResult.TimedOut => $"{effectLabel} couldn't start in time",
+            FireResult.ScriptTooOld => $"{effectLabel} needs the newer BizHawk script (reopen BizHawk from Game Hunter)",
             _ => "that didn't work",
         };
 
@@ -283,6 +285,10 @@ namespace GameTracker.Services
                 var choice = StoredPackChoice(effectId);
                 var on = choice?.Enabled ?? poke.Enabled;
                 if (!on && !test) return FireResult.EffectOff;
+
+                // Picking a slot came with script version 2. An older copy would only fail on
+                // the "$" address once chat had paid, so it's refused here instead.
+                if (poke.PicksSlot && ScriptVersion is > 0 and < 2) return FireResult.ScriptTooOld;
             }
             if (!HasGame) return FireResult.NoGame;
 
@@ -597,6 +603,19 @@ namespace GameTracker.Services
             // argument list itself.
             var more = (p.Extra ?? string.Empty).Replace(",", ";").Trim(' ', ';');
             if (more.Length > 0) parts.Add("more=" + more);
+
+            // A slot picked when it fires (GameMemoryEffect.Pick). None of these hold commas.
+            static string Clean(string? t) => (t ?? string.Empty).Replace(",", "").Trim();
+            if (p.PicksSlot)
+            {
+                parts.Add("pick=" + Clean(p.Pick));
+                if (!string.IsNullOrWhiteSpace(p.PickMode)) parts.Add("pickmode=" + Clean(p.PickMode).ToLowerInvariant());
+                if (!string.IsNullOrWhiteSpace(p.PickNeed)) parts.Add("need=" + Clean(p.PickNeed));
+                if (!string.IsNullOrWhiteSpace(p.PickSkip)) parts.Add("skip=" + Clean(p.PickSkip));
+                if (!string.IsNullOrWhiteSpace(p.Into)) parts.Add("into=" + Clean(p.Into));
+                if (p.IntoUnique) parts.Add("unique=1");
+                if (!string.IsNullOrWhiteSpace(p.IntoInside)) parts.Add("inside=" + Clean(p.IntoInside));
+            }
             return string.Join(",", parts);
         }
 

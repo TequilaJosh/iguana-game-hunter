@@ -477,31 +477,70 @@ PlayStation rows use BizHawk's `MainRAM` domain.
 
 ### Ready-made: Game Boy, Game Boy Color and Game Boy Advance
 
-Fourteen packs, each built from the game's disassembly or decompilation and **tried in the
-real game** in BizHawk 2.11 (Gambatte for GB/GBC, mGBA for GBA): every row fired through
-Game Hunter from a saved state, the writes checked, and the main ones watched in RAM and
-on screen.
+Packs for forty-four games (the two Fire Emblem hacks with packs of their own), each built from the game's disassembly or decompilation, its
+CodeBreaker codes or a search of its memory, and **tried in the real game** in BizHawk 2.11
+(Gambatte for GB/GBC, mGBA for GBA): every row fired through Game Hunter from a saved state,
+the writes checked, and the main ones watched in RAM and on screen.
 
 | Game | Dump it was tried on | What's in it |
 |---|---|---|
 | Pokémon Red / Blue | Red (USA, Europe) (SGB Enhanced) | Max / take money, fill the coin case, heal / cure / poison / paralyse / sleep the party, Repel, a random badge, Rare Candies, a Master Ball, and in battle: heal or 1 HP either side, status on the foe, burn yours, Attack / Speed up, the foe's accuracy down and evasion up, drain PP |
 | Pokémon Crystal | Crystal (USA, Europe) (Rev 1) | The same but a random Johto or Kanto badge and no Master Ball, plus rain / sun / sandstorm in battle |
-| Pokémon FireRed / Emerald | FireRed (USA, Europe) (Rev 1), Emerald (USA, Europe) | Party heal / 1 HP / cure / poison / paralyse / sleep, the battle set as above, and weather. **No money or bag**: the save data moves around in memory and the money is scrambled |
+| Pokémon FireRed / LeafGreen / Emerald / Ruby / Sapphire | FireRed and LeafGreen (USA, Europe) (Rev 1), Emerald (USA, Europe), Ruby and Sapphire (USA, Europe) (Rev 2) | Party heal / 1 HP / cure / poison / paralyse / sleep, the battle set as above, and weather. **No money or bag**: the save data moves around in memory and the money is scrambled |
 | Link's Awakening DX | (USA, Europe) (Rev 2) | Give / take rupees (they count on screen), restore / take hearts, kill, heart containers, refill bombs / arrows / powder, lend a better sword / shield / bracelet, red or blue tunic |
 | Oracle of Ages / Seasons | (USA, Australia) | Max / take rupees, health, kill (the game's own death trigger), heart containers, bombs, bombchus, seeds, gasha seeds, swords, the mirror shield; Seasons adds ore chunks and changing the season |
 | The Minish Cap | (USA) | Rupees, health (written to Link's own copy too, so a kill is a real game over), heart containers, bombs, arrows, mysterious shells |
 | Metroid Fusion | (USA) | Energy, kill, energy tanks, missiles, power bombs, lend a beam / Super Missiles / Speed Booster / Space Jump / Screw Attack / suit for a minute, disable the Morph Ball / beams / missiles for 30 s, freeze Samus |
 | Wario Land 4 | (USA, Europe) | Hearts, kill, set the coins (999,990 / 50,000 / none), flaming / zombie / snowman / bouncy / puffy Wario and back to normal |
-| Fire Emblem: The Sacred Stones | (USA, Australia) — also **Andaron Saga Rebuild** and **Rebellion Saga** | Give / take 1,000 gold, heal or 1 HP either army, poison / sleep / berserk / silence, cure, +1 Strength all round, +3 Defense for the enemy, +2 Move, nearly-broken enemy weapons, five minutes of fog of war |
+| Fire Emblem: The Sacred Stones | (USA, Australia) | Give / take 1,000 gold, heal or 1 HP either army, poison / sleep / berserk / silence, cure, +1 Strength all round, +3 Defense for the enemy, +2 Move, nearly-broken enemy weapons, five minutes of fog of war |
+| Andaron Saga / Rebellion Saga | Andaron Saga Rebuild, Rebellion Saga | Everything in The Sacred Stones, plus: heal / 1 HP / poison the lord (Baudimon, Gideon) and five minutes of +5 Strength or Magic and +5 Defense for him, +3 Move; Magic up for either side, enemies' or your army's Magic to 0; a random stat booster into the supply, a random item out of it, and (Rebellion) a random skill scroll; Devil's Whim / Devil's Curse or a random skill for a random unit; a random unit's growth rates up or down 20; a random weapon for a random unit |
+| Fire Emblem (Blazing Blade) | (USA, Australia) | The same set as The Sacred Stones |
+| Metroid: Zero Mission | (USA) | Energy, kill, energy tanks, missiles, Super Missiles, power bombs, lend a beam or a suit upgrade for a minute, disable the Morph Ball / bombs / beams for 30 s |
+| Castlevania: Aria of Sorrow | (USA) | HP, MP, max HP, gold, Strength / Constitution / Luck. No kill: HP 0 doesn't end Soma |
+| Castlevania: Harmony of Dissonance | (USA) | HP, kill, MP, max HP, hearts, gold, Strength |
+| Castlevania: Circle of the Moon | (USA) | HP, MP, max HP, hearts, set or take the sub-weapon. No kill |
+| Super Mario Advance 2 | (USA, Australia) | Lives, kill, coins, small / Super / cape / fire Mario, the reserve box, a star |
+| Super Mario Advance 4 | (USA, Australia) (Rev 1) | Lives, coins, every suit (Super, Fire, Raccoon, Frog, Tanooki, Hammer, Cape) or a random one, a star, a P-switch |
+| Kirby & The Amazing Mirror | (USA) | Heal, take HP, lives, the phone's battery. No kill or abilities (writing them garbles Kirby) |
+| Kirby: Nightmare in Dream Land | (USA) | Heal, down to one bar, lives |
+| Sonic Advance 1, 2 and 3 | (USA) | Give / set / lose rings, give and take lives |
+| A Link to the Past (GBA) | & Four Swords (USA) | Heal (filling up like a pickup), take hearts, heart containers, magic, rupees, bombs, arrows, swords, armor, a fairy / bee / red potion in a bottle |
+| Classic NES Series: The Legend of Zelda | (USA, Europe) | Kill, half a heart, heart containers, potions, rupees (counted on screen), bombs, keys, the three swords, the rings |
+| Classic NES Series: Zelda II | (USA, Europe) | Lives, take life, a sliver of life, drain magic, keys, levels, lend a spell or the thrusts for a minute |
+| Mega Man Zero 2, 3 and 4 | (USA) | Take health, 1 health, kill, 15 s of invincibility, lives, E-crystals (2 and 3), refill (2) |
+| Final Fantasy IV Advance | (USA) | Gil; between fights heal / 1 HP / drain MP; in battle heal, 1 HP, wipe out the party, heal / 1 HP / toughen the monsters |
+| Final Fantasy V Advance | (USA) | Between fights only: heal, restore MP, 1 HP, drain MP |
+| Final Fantasy VI Advance | (USA) | Gil, heal everyone; in battle heal, MP, 1 HP, drain MP, heal / 1 HP / toughen the monsters |
+| Final Fantasy Tactics Advance | (USA) | Gil and Marche's HP / MP — all **(test me)**: the game wasn't played far enough to watch them |
+| Golden Sun / The Lost Age | (USA, Europe) | Coins, heal, restore PP, 1 HP, drain PP |
+| Mario & Luigi: Superstar Saga | (USA) | Coins, heal the brothers, 1 HP (either or both), drain BP, +3 POW / DEF for both |
+| Advance Wars | (USA) (Rev 1) | Funds either side, fill or empty either CO meter, two minutes of fog of war |
+| Advance Wars 2: Black Hole Rising | (USA) | Your funds |
 
 - One pack can fit several systems: Red / Blue is offered on GB, GBC and SGB, since
   BizHawk may open it as any of them.
 - GB and GBC rows use the `WRAM` domain, whose offsets start at 0 for `$C000` (and run on
   through the GBC's switchable banks), so `$D347` is written as `0x1347`. GBA rows use
   `System Bus` with the real addresses (`0x0202BCF0`).
-- The two Fire Emblem hacks keep the original's memory layout; the pack checked out in both.
+- The two Fire Emblem hacks keep the original's memory layout, so their packs carry every
+  Sacred Stones effect under the same ids (prices and commands set for those carry over).
+  Their own effects use what the hacks add: a separate Magic stat, a 200-item supply, the
+  Skill System's learned skills (four per character), Rebellion Saga's skill scrolls.
+- The "random unit" effects pick one of your units that is on the map and alive, when the
+  effect fires; that needs the version 2 BizHawk script, which Game Hunter writes each time
+  it opens BizHawk (a BizHawk you start your own way needs "Save script…" again, and an
+  effect that needs it is refused, not charged, until then).
+- Growth rates aren't in memory: each level-up reads them from the ROM. The growth effects
+  change BizHawk's running copy of the game, which lasts until BizHawk loads the game again;
+  stats already gained are kept. Magic's growth is kept elsewhere and isn't changed.
+- Andaron Saga has no skill scroll item, so it gets "a random unit learns a random skill"
+  instead (Rebellion Saga has both).
 - Wario Land 4's fat, frozen and flat forms don't show when written straight in, and the mask
   form crashes the game, so they're left out.
+- The RPGs keep a separate copy while a battle runs: effects marked (battle) write that copy
+  and only work in a fight; the others are for between fights.
+- Not covered: Mega Man Zero 1 (its codes are scrambled and its health couldn't be found),
+  Pokémon Mystery Dungeon (its dungeon data is allocated as it goes) and Four Swords.
 
 A poke writes a value straight into the game's RAM: 999 rupees, one life left, full
 health, no health. Every game's memory map is its own, so **pokes belong to one ROM and

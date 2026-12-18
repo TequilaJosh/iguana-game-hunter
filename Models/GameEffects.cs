@@ -103,6 +103,45 @@ namespace GameTracker.Models
         /// </summary>
         public string Extra { get; set; } = string.Empty;
 
+        // ---- Picking a slot when it fires (needs the version 2 script) -------------------
+        // For games where what to write moves about: "a random unit", "the next free spot in
+        // the supply". The script picks one slot of a table, and "$" in Address and in the
+        // extras' addresses stands for it. Addresses may then be worked out too: [x] reads a
+        // pointer at x, {x} a byte, with + - * between ("[$]+0x1C" is 0x1C into the data the
+        // picked unit points at). Empty Pick = none of this, the poke writes where it says.
+
+        /// <summary>The table to pick from, "FIRST:STRIDE:COUNT" ("0x0202BE4C:0x48:62").</summary>
+        public string Pick { get; set; } = string.Empty;
+
+        /// <summary>"random" (a random slot in use, the default), "empty" (the first free one)
+        /// or "remove" (take a random slot's entry out and close the gap, for packed lists).</summary>
+        public string PickMode { get; set; } = string.Empty;
+
+        /// <summary>The field that says a slot is in use, "OFFSET:SIZE" within it (not zero = in use).
+        /// Empty = the slot's first bytes, at the poke's size.</summary>
+        public string PickNeed { get; set; } = string.Empty;
+
+        /// <summary>Slots to pass over, "OFFSET:MASK": any of those bits set in the four bytes there
+        /// (a fallen unit, one left out of the battle).</summary>
+        public string PickSkip { get; set; } = string.Empty;
+
+        /// <summary>A short list inside the picked slot to put the value in, "EXPR:STRIDE:COUNT":
+        /// the first spot holding zero becomes "$" ("$+0x1E:2:5" is a unit's five items). A slot
+        /// with no room is passed over for another.</summary>
+        public string Into { get; set; } = string.Empty;
+
+        /// <summary>With Into: a slot whose list already holds the value is passed over too
+        /// (no unit learns the same skill twice).</summary>
+        public bool IntoUnique { get; set; }
+
+        /// <summary>With Into: "LOW:HIGH", where the list may start; outside it the slot is passed
+        /// over (a unit with no entry in a table indexed by its character).</summary>
+        public string IntoInside { get; set; } = string.Empty;
+
+        /// <summary>True when the script must pick a slot, which version 1 scripts can't.</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool PicksSlot => !string.IsNullOrWhiteSpace(Pick);
+
         /// <summary>A line about what it does or what to watch for. Ready-made packs fill it in.</summary>
         public string Note { get; set; } = string.Empty;
 

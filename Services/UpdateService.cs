@@ -159,8 +159,16 @@ namespace GameTracker.Services
 
         private static Version CurrentVersion()
         {
-            var v = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
-            return new Version(v.Major, v.Minor, Math.Max(0, v.Build));
+            var asm = Assembly.GetExecutingAssembly();
+            var v = asm.GetName().Version ?? new Version(0, 0, 0);
+            var assemblyVer = new Version(v.Major, v.Minor, Math.Max(0, v.Build));
+
+            // The product version comes straight from <Version> / -p:Version, the same number the
+            // release tag uses. Prefer it, so a stale AssemblyVersion can't make an installed
+            // update look old and offer itself again. (.NET may append "+commit", ParseVersion drops it.)
+            var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            var productVer = string.IsNullOrWhiteSpace(info) ? null : ParseVersion(info);
+            return productVer != null && productVer > assemblyVer ? productVer : assemblyVer;
         }
 
         private static Version? ParseVersion(string tag)

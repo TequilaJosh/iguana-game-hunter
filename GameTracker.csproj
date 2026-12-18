@@ -9,8 +9,9 @@
     <Nullable>enable</Nullable>
     <ApplicationIcon>iguana-eye.ico</ApplicationIcon>
     <Version>1.0.105</Version>
-    <AssemblyVersion>1.0.104.0</AssemblyVersion>
-    <FileVersion>1.0.104.0</FileVersion>
+    <!-- AssemblyVersion and FileVersion are left unset on purpose so they always follow
+         <Version> (and -p:Version in the release build). A hard-coded AssemblyVersion that
+         lagged behind made v1.0.105 report itself as 1.0.104 and loop on the update prompt. -->
     <!-- The Node.js Discord bot lives alongside the app but is not part of the .NET build. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);discord-bot\**</DefaultItemExcludes>
   </PropertyGroup>

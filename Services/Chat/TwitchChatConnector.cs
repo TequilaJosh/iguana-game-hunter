@@ -157,6 +157,7 @@ namespace GameTracker.Services.Chat
                 UserColor = color,
                 Badges = ParseBadges(badges),
                 IsMod = IsModBadges(badges),
+                Channel = _channel,   // the one channel this connection joined
             });
         }
 

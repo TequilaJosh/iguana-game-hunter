@@ -152,6 +152,7 @@ namespace GameTracker.Services.Chat
                 Repeat = evt.Repeat,
                 EventText = evt.Text,
                 Channel = Str(msg, "sourceName") ?? string.Empty,
+                Via = "ssn",
             });
         }
 
@@ -186,6 +187,7 @@ namespace GameTracker.Services.Chat
                 Badges = ParseBadges(f["chatbadges"]),
                 SourceId = Str(f, "id") ?? string.Empty,
                 Channel = Str(f, "sourceName") ?? string.Empty,
+                Via = "ssn",
                 EventKind = ChatEventKind.Subscribe,
                 SubTier = sub.Tier,
                 GiftSubCount = sub.Gifts,

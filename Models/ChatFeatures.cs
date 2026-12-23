@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace GameTracker.Models
 {
@@ -73,10 +75,32 @@ namespace GameTracker.Models
         // turn off only if OBS captures neither and you rely on the browser source's own audio.
         public bool VideoAudioThroughApp { get; set; } = true;
 
+        // Alert spacing: how long the stage stays quiet after one alert ends before the next one
+        // in line starts (redeems, Tavern Control alerts, gift alerts and sound alerts all share
+        // the line). 0 = straight after each other, with only a short breath between.
+        public double AlertGapSeconds { get; set; } = 0;
+
+        // Global redeem cooldown: after any redeem (point or premium redeem, Tavern Control
+        // effect, sound alert) nobody can redeem anything for this many seconds. 0 = off.
+        public int RedeemCooldownSeconds { get; set; } = 0;
+
         // Points (on by default: 25 points every 5 minutes)
         public bool PointsEnabled { get; set; } = true;
         public string PointsName { get; set; } = "Points";
         public string BalanceCommand { get; set; } = "!points"; // change if it collides with another bot
+
+        // Chatters who are never charged points or gems for redeems and Tavern Control effects.
+        // Shown (and editable) in Chat Features, so every streamer can see who's on it. Starts with
+        // TequilaJosh, Game Hunter's maker, for testing in streams; anyone can take the name off.
+        public List<string> FreeUsers { get; set; } = new() { "TequilaJosh" };
+
+        /// <summary>This chatter is on the never-charge list (any platform, case and a leading @ ignored).</summary>
+        public bool IsFreeUser(string? user)
+        {
+            var name = (user ?? string.Empty).Trim().TrimStart('@');
+            return name.Length > 0 && FreeUsers.Any(u =>
+                string.Equals((u ?? string.Empty).Trim().TrimStart('@'), name, StringComparison.OrdinalIgnoreCase));
+        }
         public int PointsIntervalMinutes { get; set; } = 5;
         public int PointsPerInterval { get; set; } = 25;
 
@@ -104,6 +128,16 @@ namespace GameTracker.Models
         // Premium coins per TikTok coin (1 = a 100-coin gift pays 100). Fractions carry
         // over per viewer, so a rate under 1 still lets small gifts add up.
         public double PremiumPerTikTokCoin { get; set; } = 1.0;
+
+        // Chat levels: a viewer goes up a level by sending enough messages or by being active in
+        // chat long enough, whichever counter fills first, and each level pays premium coins
+        // (while those are switched on). 0 on a counter switches that way up off.
+        public bool LevelsEnabled { get; set; } = false;
+        public int LevelStart { get; set; } = 1;        // the level everyone begins at
+        public int LevelMessages { get; set; } = 50;    // messages per level
+        public int LevelMinutes { get; set; } = 60;     // minutes active in chat per level
+        public int LevelGems { get; set; } = 10;        // premium coins per level up
+        public string LevelCommand { get; set; } = "!level";
 
         // Point redeems
         public List<EffectRedeem> Redeems { get; set; } = new();

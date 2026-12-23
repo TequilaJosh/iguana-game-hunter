@@ -250,6 +250,11 @@
                                  ToolTip="The command viewers use to check their balance. Change it (e.g. !gh) if another bot like StreamElements also answers !points with its own numbers."/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <TextBlock Text="Never charge" Style="{StaticResource Lbl}"/>
+                        <TextBox x:Name="FreeUsersBox" Style="{StaticResource Txt}" Width="300"
+                                 ToolTip="Chatters who never pay points or gems for redeems and Tavern Control effects. Names separated by commas. TequilaJosh (Game Hunter's maker) is on it to start, for testing; take the name off if you'd rather he paid."/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                         <TextBlock Text="First-chatter bonus" Style="{StaticResource Lbl}"/>
                         <TextBox x:Name="FirstBonusBox" Style="{StaticResource Num}" Margin="4,0,14,0"
                                  ToolTip="Points for the very first person to chat each stream (0 = off)"/>
@@ -261,7 +266,7 @@
                                Text="Viewers check their balance with !points (or !&lt;points name&gt;). Balance shows as a big toast on the overlay."/>
 
                     <TextBlock Text="PREMIUM COINS" Style="{StaticResource SecHdr}"/>
-                    <CheckBox x:Name="PremiumCb" Content="Give premium coins for subs, gift subs and TikTok gifts" Style="{StaticResource Chk}"/>
+                    <CheckBox x:Name="PremiumCb" Click="LevelsOrPremium_Click" Content="Give premium coins for subs, gift subs and TikTok gifts" Style="{StaticResource Chk}"/>
                     <WrapPanel Margin="0,4,0,0">
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
                             <TextBlock Text="Name" Style="{StaticResource Lbl}"/>
@@ -302,6 +307,47 @@
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"
                                Text="Gift subs pay the gifter the tier's value for every sub gifted; anonymous gifts pay nobody. Give a redeem a 💎 price below and it costs premium coins instead of points, and only fires when the command is typed. Every coin in and out is written to premium-ledger.log in the Game Hunter data folder."/>
 
+                    <TextBlock Text="CHAT LEVELS" Style="{StaticResource SecHdr}"/>
+                    <CheckBox x:Name="LevelsCb" Content="Viewers level up by chatting and by staying active in chat" Style="{StaticResource Chk}"
+                              Click="LevelsOrPremium_Click"/>
+                    <WrapPanel Margin="0,4,0,0">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                            <TextBlock Text="Start at level" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="LevelStartBox" Style="{StaticResource Num}"
+                                     ToolTip="The level everyone begins at. Changing it later moves everybody up or down with it; nobody is paid for that."/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                            <TextBlock Text="Level up pays" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="LevelGemsBox" Style="{StaticResource Num}"
+                                     ToolTip="Premium coins for each level up (0 = none)."/>
+                            <TextBlock Text="💎" Style="{StaticResource Lbl}" Margin="6,0,0,0"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBlock Text="level cmd" Style="{StaticResource Lbl}" Margin="0,0,4,0"/>
+                            <TextBox x:Name="LevelCmdBox" Style="{StaticResource Txt}" Width="90"
+                                     ToolTip="Viewers type this to see their level and what the next one takes. Change it if another bot already answers !level."/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                            <TextBlock Text="A level every" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="LevelMessagesBox" Style="{StaticResource Num}"
+                                     ToolTip="Messages for a level up (0 = messages don't count). A viewer's messages count at most once every 5 seconds, so flooding chat doesn't help."/>
+                            <TextBlock Text="messages" Style="{StaticResource Lbl}" Margin="6,0,0,0"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBlock Text="and every" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="LevelMinutesBox" Style="{StaticResource Num}"
+                                     ToolTip="Minutes active in chat for a level up (0 = time doesn't count). The clock stops when a viewer goes quiet long enough to count as lurking."/>
+                            <TextBlock Text="minutes active in chat" Style="{StaticResource Lbl}" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock x:Name="LevelsNeedPremium" Foreground="{DynamicResource ThemeAccent2}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"
+                               Visibility="Collapsed"
+                               Text="Level ups won't pay anything until PREMIUM COINS above is ticked. To pay for levels only, tick it and set the sub and gift amounts to 0."/>
+                    <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Text="Two separate counters: each one gives a level when it fills, then starts over. 0 switches a counter off. How long someone counts as active after their last message is the lurking time on the Chat tab."/>
+
                     <TextBlock Text="POINT REDEEMS (STREAM EFFECTS)" Style="{StaticResource SecHdr}"/>
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,0,0,6" TextWrapping="Wrap"
                                Text="Chat commands that spend points to fire an effect on the overlay. Custom = your own sound and/or image. ▶ tests the effect (no points needed). Tick &quot;mid-sentence&quot; to let a redeem — a video one included — fire on its word anywhere in a message, the way sound alerts do; set the cost to 0 to make it free."/>
@@ -309,6 +355,22 @@
                               Content="Play redeem video sound through Game Hunter"/>
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,2,0,8" TextWrapping="Wrap"
                                Text="On by default. Videos show muted on the overlay and Game Hunter plays their sound, in sync — it reaches the stream through Desktop Audio or an OBS capture of Game Hunter (e.g. the 'Voice Morpher' Application Audio Capture), so the browser source doesn't need 'Control audio via OBS'. Turn off only if OBS captures neither and you use 'Control audio via OBS' on the browser source instead."/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                        <TextBlock Text="Wait" Style="{StaticResource Lbl}"/>
+                        <TextBox x:Name="AlertGapBox" Style="{StaticResource Num}"
+                                 ToolTip="Seconds of quiet after one alert ends before the next one starts. 0 = straight after each other."/>
+                        <TextBlock Text="seconds between alerts" Style="{StaticResource Lbl}" Margin="6,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"
+                               Text="Redeems, Tavern Control alerts, gift alerts and sound alerts play one at a time. After one finishes, the next waits this long. 0 = straight after each other. The game effects themselves still happen the moment they're bought."/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                        <TextBlock Text="Global cooldown" Style="{StaticResource Lbl}"/>
+                        <TextBox x:Name="RedeemCooldownBox" Style="{StaticResource Num}"
+                                 ToolTip="Seconds after any redeem before anyone can redeem anything again. 0 = off."/>
+                        <TextBlock Text="seconds between redeems" Style="{StaticResource Lbl}" Margin="6,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"
+                               Text="One cooldown for every kind of redeem: point and 💎 redeems, Tavern Control effects and sound alerts. After any of them goes through, nobody can redeem anything until this many seconds have passed. Someone who tries is told how long is left and isn't charged; a redeem that gets refunded doesn't start the cooldown. People on the never-charge list skip it. 0 = off."/>
                     <ItemsControl x:Name="RedeemList">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

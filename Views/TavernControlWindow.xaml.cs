@@ -50,7 +50,11 @@ namespace GameTracker.Views
 
             var loaded = GameEffectService.LoadedPack();
             var mine = GameEffectService.LoadedProfiles();
-            LoadedText.Text = !GameEffectService.IsConnected
+            LoadedText.Text = Services.Native.NativeGameHost.Waiting
+                ? $"{Services.Native.NativeGameHost.Status}. {Services.Native.NativeGameHost.Hint}"
+                : GameEffectService.IsPcGame
+                    ? $"{GameEffectService.GameName} is running, in a game: its effects are live."
+                : !GameEffectService.IsConnected
                 ? "BizHawk isn't connected — you can still set everything up ahead of time."
                 : loaded != null
                     ? $"BizHawk has {loaded.Name} open."
@@ -170,7 +174,7 @@ namespace GameTracker.Views
                     {
                         var global = _working.ChoiceFor(p);
                         var c = TavernMenuService.AnyChoiceFor(_working, p, ov);
-                        _rows.Add(MakeRow(p, c, global.Enabled, global.Command, global.Price, global.Gems, global));
+                        _rows.Add(MakeRow(p, c, global.Enabled, global.Command, global.Price, global.Gems, global, timed: false));
                     }
                     return;
                 }
@@ -186,19 +190,27 @@ namespace GameTracker.Views
                       (pokes.Count == 0
                           ? "No pokes yet — press ✎ Edit its pokes to make some. Its Any game effects work already."
                           : "✎ Edit its pokes to change what each one does.");
+                // ★ Any game's lengths are set on the Game Effects page, so only a game's own
+                // effects get the TIME box here.
                 foreach (var poke in pokes)
                 {
                     var c = _working.ChoiceFor(poke);
                     _rows.Add(MakeRow(poke, c, poke.Enabled, PackEffectChoice.CommandFrom(poke.Label),
-                                      PackEffectChoice.DefaultPrice, false));
+                                      PackEffectChoice.DefaultPrice, false, timed: !item.IsAnyGame));
                 }
             }
             finally { _switching = false; }
         }
 
         private static Row MakeRow(GameMemoryEffect p, PackEffectChoice c, bool defOn, string defCmd, int defPrice, bool defGems,
-                                   PackEffectChoice? defAlert = null) => new()
+                                   PackEffectChoice? defAlert = null, bool timed = true) => new()
         {
+            Timed = timed && p.HasDuration,
+            DefaultSeconds = p.DurationSeconds,
+            MaxSeconds = p.MaxDurationSeconds,
+            IsGameTimer = p.IsTimer,
+            Duration = !(timed && p.HasDuration) ? string.Empty
+                     : Row.SecondsText(c.Seconds > 0 ? c.Seconds : p.DurationSeconds),
             DefaultSound = PackEffectChoice.Media(defAlert?.SoundPath) ?? string.Empty,
             DefaultVideo = PackEffectChoice.Media(defAlert?.VideoPath) ?? string.Empty,
             DefaultVolume = defAlert?.Volume ?? 100,
@@ -263,10 +275,11 @@ namespace GameTracker.Views
                 var price = int.TryParse((r.Price ?? "").Trim(), out var n) ? Math.Clamp(n, 0, 1_000_000) : r.DefaultPrice;
                 var cmd = NormalizeCommand(r.Command, r.DefaultCommand);
                 var stored = store.FirstOrDefault(c => string.Equals(c.Id, r.Id, StringComparison.OrdinalIgnoreCase));
+                var seconds = r.SecondsToStore();   // 0 = the pack's own length
                 bool isDefault = r.Enabled == r.DefaultOn && cmd == r.DefaultCommand &&
                                  price == r.DefaultPrice && r.PayIndex == r.DefaultPay &&
                                  SamePath(r.SoundPath, r.DefaultSound) && SamePath(r.VideoPath, r.DefaultVideo) &&
-                                 r.Volume == r.DefaultVolume;
+                                 r.Volume == r.DefaultVolume && seconds == 0;
                 if (isDefault && dropDefaults)
                 {
                     if (stored != null) store.Remove(stored);
@@ -288,6 +301,7 @@ namespace GameTracker.Views
                 stored.SoundPath = MediaToStore(r.SoundPath, r.DefaultSound);
                 stored.VideoPath = MediaToStore(r.VideoPath, r.DefaultVideo);
                 stored.Volume = Math.Clamp(r.Volume, 0, 100);
+                stored.Seconds = seconds;
             }
         }
 
@@ -561,6 +575,8 @@ namespace GameTracker.Views
         // The title bar's ✕ (and Alt+F4) ask first if something changed.
         private void CloseX_Click(object sender, RoutedEventArgs e) => Close();
 
+        private void Tester_Click(object sender, RoutedEventArgs e) => PokeTesterWindow.ShowTester();
+
         protected override void OnClosing(CancelEventArgs e)
         {
             base.OnClosing(e);
@@ -639,6 +655,38 @@ namespace GameTracker.Views
             public int DefaultPay { get; set; }
 
             public bool Enabled { get => _enabled; set { _enabled = value; Raise(nameof(Enabled)); } }
+
+            // ---- how long it lasts (only for effects that last a while) ----
+            private string _duration = string.Empty;
+            /// <summary>It lasts a while, so the TIME box shows.</summary>
+            public bool Timed { get; set; }
+            /// <summary>The pack's (or poke's) own length, in seconds.</summary>
+            public double DefaultSeconds { get; set; }
+            public double MaxSeconds { get; set; } = 3600;
+            /// <summary>A timer the game counts itself (King's Field's poison): the length becomes the number written.</summary>
+            public bool IsGameTimer { get; set; }
+            /// <summary>The TIME box, in seconds. Empty = the pack's own length.</summary>
+            public string Duration { get => _duration; set { _duration = value ?? string.Empty; Raise(nameof(Duration)); } }
+            public Visibility DurationVisibility => Timed ? Visibility.Visible : Visibility.Hidden;
+            public string DurationTip =>
+                $"How long it lasts, in seconds. Empty = the pack's own {SecondsText(DefaultSeconds)} s." +
+                (IsGameTimer ? $" The game counts this one down itself; up to {SecondsText(Math.Floor(MaxSeconds))} s." : "");
+
+            /// <summary>What to keep from the TIME box: 0 when it's empty, not a number, or the pack's own length.</summary>
+            public double SecondsToStore()
+            {
+                if (!Timed) return 0;
+                var text = (_duration ?? string.Empty).Trim().TrimEnd('s', 'S').Trim();
+                if (!double.TryParse(text, System.Globalization.NumberStyles.Float,
+                                     System.Globalization.CultureInfo.InvariantCulture, out var secs) &&
+                    !double.TryParse(text, out secs)) return 0;
+                if (secs <= 0 || double.IsNaN(secs)) return 0;
+                secs = Math.Round(Math.Clamp(secs, 0.1, MaxSeconds), 1);
+                return Math.Abs(secs - DefaultSeconds) < 0.05 ? 0 : secs;
+            }
+
+            public static string SecondsText(double secs) =>
+                Math.Round(secs, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
             public string Command { get => _command; set { _command = value ?? string.Empty; Raise(nameof(Command)); } }
             public string Price { get => _price; set { _price = value ?? string.Empty; Raise(nameof(Price)); } }
             /// <summary>0 = points, 1 = premium gems.</summary>

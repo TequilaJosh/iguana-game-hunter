@@ -47,6 +47,7 @@ namespace GameTracker.Views
                     Points = features.PointsEnabled
                         ? PointsService.Get(c.Platform, c.User).ToString()
                         : string.Empty,
+                    Level = features.LevelsEnabled ? $"⭐{LevelService.Get(c.Platform, c.User, features)}" : string.Empty,
                     // Always shown (0 too), the same as on the overlay's chatters list.
                     Premium = features.PremiumEnabled
                         ? $"💎{PremiumService.Get(c.Platform, c.User)}" : string.Empty,
@@ -74,6 +75,7 @@ namespace GameTracker.Views
             public Brush SymbolBrush { get; set; } = Brushes.Gray;
             public Brush DotBrush { get; set; } = Brushes.Gray;
             public string Points { get; set; } = string.Empty;
+            public string Level { get; set; } = string.Empty;
             public string Premium { get; set; } = string.Empty;
         }
     }

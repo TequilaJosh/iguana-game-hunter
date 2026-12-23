@@ -44,6 +44,11 @@ namespace GameTracker.Models
         // straight back to 0); it is a timer stored negative that counts up to 0 at 20 a second,
         // flickering the screen dark until it gets there. Poison, by contrast, counts down.
         //
+        // The condition timers are marked as timers (TimerRate), so Tavern Control's TIME box can
+        // set how long each lasts and the number written follows. Only blind's 20 a second has
+        // been seen; poison, curse, slow and paralyse are taken to count at the same speed until
+        // someone times them, which is why they're still "(test me)".
+        //
         // The player record (all 16-bit):
         //   $199426 max HP   $199428 HP   $19942A max MP   $19942C MP
         //   $19942E weapon-power gauge   $199432 magic-power gauge   $199440 gold
@@ -64,6 +69,15 @@ namespace GameTracker.Models
                                string note = "", bool enabled = true) =>
                 Poke(label, addr, value, size, op: op, min: min, max: max, extra: extra, seconds: seconds,
                      hold: hold, note: note, enabled: enabled, domain: Ram);
+
+            // A condition timer the game counts itself, at 20 ticks a second (blind's, measured).
+            const double TickRate = 20;
+            GameMemoryEffect Timer(GameMemoryEffect p, bool negative = false)
+            {
+                p.TimerRate = TickRate;
+                p.TimerNegative = negative;
+                return p;
+            }
 
             var pokes = new List<GameMemoryEffect>
             {
@@ -89,14 +103,15 @@ namespace GameTracker.Models
                 W("No magic power (15 s) (test me)", Spell, 0, seconds: 15, hold: true, enabled: false,
                   note: "The magic gauge never fills"),
 
-                // ---- conditions. The code list sets each to 50000; nothing says how fast
-                // the game counts them down, so they're off until seen.
-                W("Poison them (test me)", Poison, 50000, enabled: false, note: "Drains HP as they walk"),
-                W("Curse them (test me)", Curse, 50000, enabled: false),
+                // ---- conditions: timers the game counts itself. The code list set each to
+                // 50000; they start at 30 seconds here (600 ticks at blind's 20 a second) and
+                // the TIME box in Tavern Control changes that. Off until seen.
+                Timer(W("Poison them (30 s) (test me)", Poison, 30 * 20, enabled: false, note: "Drains HP as they walk")),
+                Timer(W("Curse them (30 s) (test me)", Curse, 30 * 20, enabled: false)),
                 // Stored negative: 65536 - 600 is 600 ticks, 30 seconds of it.
-                W("Blind them (30 s)", Dark, 65536 - 600, note: "The screen flickers dark for 30 seconds"),
-                W("Slow them (test me)", Slow, 50000, enabled: false),
-                W("Paralyse them (test me)", Paralyse, 50000, enabled: false),
+                Timer(W("Blind them (30 s)", Dark, 65536 - 30 * 20, note: "The screen flickers dark"), negative: true),
+                Timer(W("Slow them (30 s) (test me)", Slow, 30 * 20, enabled: false)),
+                Timer(W("Paralyse them (30 s) (test me)", Paralyse, 30 * 20, enabled: false)),
                 W("Cure everything (test me)", Poison, 0, enabled: false,
                   extra: Also((Curse, "0"), (0x19946C, "0"), (Dark, "0"), (0x199470, "0"), (Slow, "0"), (Paralyse, "0")),
                   note: "Clears poison, curse, dark, slow and paralysis"),

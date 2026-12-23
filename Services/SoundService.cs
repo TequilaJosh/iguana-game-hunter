@@ -136,6 +136,19 @@ namespace GameTracker.Services
         /// </summary>
         public string? CheckAndPlay(string? message)
         {
+            var hit = Match(message);
+            if (hit == null) return null;
+            Play(hit.FilePath, hit.Volume);
+            return hit.Command;
+        }
+
+        /// <summary>
+        /// The alert this message triggers, by the same rules as <see cref="CheckAndPlay"/>, without
+        /// playing it, so the chat window can put it in line with the other alerts. Null when
+        /// muted or nothing matches.
+        /// </summary>
+        public SoundAlert? Match(string? message)
+        {
             if (Muted || string.IsNullOrWhiteSpace(message) || _alerts.Count == 0) return null;
 
             var first = message.TrimStart().Split(new[] { ' ', '\t', '\r', '\n' }, 2)[0];
@@ -143,10 +156,7 @@ namespace GameTracker.Services
                 string.Equals(e.Alert.Command.Trim(), first, StringComparison.OrdinalIgnoreCase));
 
             hit ??= _alerts.FirstOrDefault(e => e.Word != null && e.Word.IsMatch(message));
-            if (hit == null) return null;
-
-            Play(hit.Alert.FilePath, hit.Alert.Volume);
-            return hit.Alert.Command;
+            return hit?.Alert;
         }
 
         public void Play(string filePath) => Play(filePath, 1.0, null);

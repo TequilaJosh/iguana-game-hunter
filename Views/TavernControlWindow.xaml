@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="Tavern Control"
-        Width="760" Height="640"
+        Width="820" Height="640"
         MinWidth="660" MinHeight="480"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None" ResizeMode="CanResize"
@@ -177,6 +177,7 @@
                         <ColumnDefinition Width="126"/>
                         <ColumnDefinition Width="66"/>
                         <ColumnDefinition Width="96"/>
+                        <ColumnDefinition Width="58"/>
                         <ColumnDefinition Width="40"/>
                         <ColumnDefinition Width="40"/>
                         <ColumnDefinition Width="17"/>
@@ -186,7 +187,9 @@
                     <TextBlock Grid.Column="2" Text="COMMAND" Style="{StaticResource ColHdr}"/>
                     <TextBlock Grid.Column="3" Text="PRICE" Style="{StaticResource ColHdr}"/>
                     <TextBlock Grid.Column="4" Text="PAID IN" Style="{StaticResource ColHdr}"/>
-                    <TextBlock Grid.Column="5" Text="ALERT" Style="{StaticResource ColHdr}"/>
+                    <TextBlock Grid.Column="5" Text="TIME (S)" Style="{StaticResource ColHdr}"
+                               ToolTip="How long effects that last a while go on for. Empty = the pack's own length."/>
+                    <TextBlock Grid.Column="6" Text="ALERT" Style="{StaticResource ColHdr}"/>
                 </Grid>
                 <ScrollViewer VerticalScrollBarVisibility="Visible">
                     <ItemsControl x:Name="EffectList">
@@ -199,6 +202,7 @@
                                         <ColumnDefinition Width="126"/>
                                         <ColumnDefinition Width="66"/>
                                         <ColumnDefinition Width="96"/>
+                                        <ColumnDefinition Width="58"/>
                                         <ColumnDefinition Width="40"/>
                                         <ColumnDefinition Width="40"/>
                                     </Grid.ColumnDefinitions>
@@ -222,10 +226,13 @@
                                         <ComboBoxItem Content="points"/>
                                         <ComboBoxItem Content="&#128142; gems"/>
                                     </ComboBox>
-                                    <Button Grid.Column="5" Content="&#128276;" Tag="{Binding}" Click="Alert_Click"
+                                    <TextBox Grid.Column="5" Text="{Binding Duration, UpdateSourceTrigger=PropertyChanged}"
+                                             Visibility="{Binding DurationVisibility}" ToolTip="{Binding DurationTip}"
+                                             Style="{StaticResource InputBox}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="6" Content="&#128276;" Tag="{Binding}" Click="Alert_Click"
                                             Opacity="{Binding AlertOpacity}" ToolTip="{Binding AlertTip}"
                                             Style="{StaticResource SmallBtn}" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                    <Button Grid.Column="6" Content="&#9654;" Tag="{Binding}" Click="Test_Click"
+                                    <Button Grid.Column="7" Content="&#9654;" Tag="{Binding}" Click="Test_Click"
                                             Style="{StaticResource SmallBtn}" Margin="0" VerticalAlignment="Center"
                                             ToolTip="Try it in the game right now (free, on or off)"/>
                                 </Grid>
@@ -245,6 +252,8 @@
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="All on" Click="AllOn_Click" Style="{StaticResource SmallBtn}"/>
                     <Button Content="All off" Click="AllOff_Click" Style="{StaticResource SmallBtn}"/>
+                    <Button Content="&#129514; Tester" Click="Tester_Click" Style="{StaticResource SmallBtn}"
+                            ToolTip="A small always-on-top list of the open game's pokes with a &#9654; each. It sits over the game without bringing Game Hunter forward or taking the focus off what you're doing."/>
                 </StackPanel>
                 <TextBlock Grid.Column="1" x:Name="FooterHint" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11"
                            VerticalAlignment="Center" TextWrapping="Wrap" Margin="6,0,10,0"

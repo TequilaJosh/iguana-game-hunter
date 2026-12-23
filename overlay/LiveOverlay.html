@@ -1479,9 +1479,16 @@
           nm.textContent = c.u || "";
           row.appendChild(nm);
           // Balances: always shown, so viewers know what they can spend without a command.
-          if (c.p != null || c.g != null) {
+          if (c.p != null || c.g != null || c.l != null) {
             const bal = document.createElement("span");
             bal.className = "cl-bal";
+            if (c.l != null) {
+              const lv = document.createElement("span");
+              lv.className = "cl-pts";
+              lv.textContent = "⭐" + shortNum(c.l);
+              lv.title = "Level " + c.l;
+              bal.appendChild(lv);
+            }
             if (c.p != null) {
               const pt = document.createElement("span");
               pt.className = "cl-pts";

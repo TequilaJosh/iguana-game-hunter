@@ -63,6 +63,7 @@ namespace GameTracker.Models
             FireEmblemBlazingBlade(), FinalFantasy4Advance(), GoldenSun(), PokemonRubySapphire(),
             FinalFantasy6Advance(), FinalFantasy5Advance(), MarioLuigiSuperstarSaga(), AdvanceWars(), AdvanceWars2(),
             GoldenSunLostAge(), FinalFantasyTacticsAdvance(),
+            Warcraft2(), DragonQuest12(),
         };
 
         /// <summary>The pack a poke id belongs to ("kf_3" → King's Field), or null.</summary>

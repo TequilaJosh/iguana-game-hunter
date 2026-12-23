@@ -127,6 +127,10 @@ namespace GameTracker
             // streamer sets a number of minutes and BizHawk has a game open).
             try { Services.GameChaosService.Start(); } catch { }
 
+            // Tavern Control for PC games that aren't in BizHawk (Warcraft II): it hooks the game
+            // by itself whenever one it knows is running, and does nothing otherwise.
+            try { Services.Native.NativeGameHost.Start(); } catch { }
+
             var win = new MainWindow();
             MainWindow = win;
             win.Show();

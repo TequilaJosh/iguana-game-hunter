@@ -59,6 +59,7 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <Ellipse Grid.Column="0" Width="9" Height="9" Fill="{Binding DotBrush}"
                                              VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -68,10 +69,12 @@
                                     <TextBlock Grid.Column="2" Text="{Binding User}" Foreground="{DynamicResource ThemeText}"
                                                FontSize="13" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Grid.Column="3" Text="{Binding Points}" Foreground="{DynamicResource ThemeAccent2}"
+                                    <TextBlock Grid.Column="3" Text="{Binding Level}" Foreground="{DynamicResource ThemeTextDim}"
+                                               FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="Chat level"/>
+                                    <TextBlock Grid.Column="4" Text="{Binding Points}" Foreground="{DynamicResource ThemeAccent2}"
                                                FontSize="12" FontWeight="Bold" VerticalAlignment="Center"
                                                Margin="6,0,0,0" ToolTip="Points"/>
-                                    <TextBlock Grid.Column="4" Text="{Binding Premium}" Foreground="{DynamicResource ThemeAccent}"
+                                    <TextBlock Grid.Column="5" Text="{Binding Premium}" Foreground="{DynamicResource ThemeAccent}"
                                                FontSize="12" FontWeight="Bold" VerticalAlignment="Center"
                                                Margin="8,0,0,0" ToolTip="Premium coins"/>
                                 </Grid>

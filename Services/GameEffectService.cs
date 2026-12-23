@@ -124,6 +124,9 @@ namespace GameTracker.Services
         /// <summary>True when a ROM is actually loaded in the emulator (not just the script running).</summary>
         public static bool HasGame => IsConnected && System.Length > 0 && System != "NULL";
 
+        /// <summary>The game up is a PC game Game Hunter drives itself (Warcraft II), not one in BizHawk.</summary>
+        public static bool IsPcGame => HasGame && System == Native.NativeGameHost.PcSystem;
+
         /// <summary>Effects running in the emulator right now, soonest to end first.</summary>
         public static List<GameEffectActive> Running
         {
@@ -199,6 +202,7 @@ namespace GameTracker.Services
             Cancelled,         // dropped from the line by Stop everything
             TimedOut,          // waited in line too long, or BizHawk went away while it waited
             ScriptTooOld,      // needs a newer gamehunter.lua than the one BizHawk is running
+            WrongKind,         // a BizHawk effect in a PC game, or a PC game's effect in BizHawk
         }
 
         /// <summary>Human wording for a result, for a chat reply or the status line.</summary>
@@ -217,6 +221,7 @@ namespace GameTracker.Services
             FireResult.Cancelled => $"{effectLabel} was cancelled before its turn",
             FireResult.TimedOut => $"{effectLabel} couldn't start in time",
             FireResult.ScriptTooOld => $"{effectLabel} needs the newer BizHawk script (reopen BizHawk from Game Hunter)",
+            FireResult.WrongKind => $"{effectLabel} doesn't work in the game being played",
             _ => "that didn't work",
         };
 
@@ -289,8 +294,20 @@ namespace GameTracker.Services
                 // Picking a slot came with script version 2. An older copy would only fail on
                 // the "$" address once chat had paid, so it's refused here instead.
                 if (poke.PicksSlot && ScriptVersion is > 0 and < 2) return FireResult.ScriptTooOld;
+
+                // A timer the game runs itself (King's Field's poison) lasts as long as the number
+                // written says, so a redeem's own length goes into that number instead.
+                if (poke.IsTimer && secondsOverride is > 0)
+                {
+                    poke = poke.WithDuration(secondsOverride.Value);
+                    secondsOverride = null;
+                }
             }
             if (!HasGame) return FireResult.NoGame;
+
+            // A PC game Game Hunter drives itself only takes its own effects: there's no emulator
+            // under it to slow down, rewind or press buttons on. And those effects mean nothing in BizHawk.
+            if (IsPcGame != poke is { Native.Length: > 0 }) return FireResult.WrongKind;
 
             var opt = set.Options.FirstOrDefault(o =>
                 string.Equals(o.Id, effectId, StringComparison.OrdinalIgnoreCase));
@@ -327,9 +344,11 @@ namespace GameTracker.Services
                     Cancel(running.Id);
             }
 
-            var args = poke != null ? PokeArgs(poke) : JoinArgs(def!.ArgsHint, opt?.Args, extraArgs);
+            bool native = poke is { Native.Length: > 0 };
+            var args = native ? JoinArgs(poke!.Native, extraArgs)
+                     : poke != null ? PokeArgs(poke) : JoinArgs(def!.ArgsHint, opt?.Args, extraArgs);
             var label = poke?.Label ?? def!.Label;
-            var effect = poke != null ? "write_mem" : def!.Id;
+            var effect = native ? "native" : poke != null ? "write_mem" : def!.Id;
 
             var cmd = Send(effect, seconds, args, user, label);
             if (cmd == null) return FireResult.NotConnected;
@@ -504,7 +523,7 @@ namespace GameTracker.Services
             if (string.IsNullOrEmpty(rom) || string.IsNullOrWhiteSpace(id)) return null;
             var own = LoadedProfiles().SelectMany(p => p.Effects).FirstOrDefault(e =>
                 string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
-            if (own != null) return own;   // the streamer's own copy wins
+            if (own != null) return Settings.Effective(own);   // the streamer's own copy wins (with Tavern Control's length)
 
             // A ready-made pack effect straight from the catalog, for the game that's loaded.
             // Its on/off lives in Tavern Control, so it comes back switched on and Fire asks
@@ -515,7 +534,7 @@ namespace GameTracker.Services
             var copy = Newtonsoft.Json.JsonConvert.DeserializeObject<GameMemoryEffect>(
                            Newtonsoft.Json.JsonConvert.SerializeObject(src))!;
             copy.Enabled = Settings.ChoiceFor(src).Enabled;
-            return copy;
+            return Settings.Effective(copy);   // with the length set in Tavern Control, if any
         }
 
         /// <summary>

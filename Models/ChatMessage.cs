@@ -74,6 +74,9 @@ namespace GameTracker.Models
         /// <summary>The channel it happened in, when the source says (SSN's sourceName). SSN
         /// relays every Twitch chat open in the browser, not just the streamer's own.</summary>
         public string Channel { get; set; } = string.Empty;
+        /// <summary>Which connection brought it in: "ssn", or empty for the direct Twitch and
+        /// Restream connections (which only ever carry the streamer's own chat).</summary>
+        public string Via { get; set; } = string.Empty;
         /// <summary>The source's own id for this message/event, if it gives one (Twitch "id"
         /// tag, SSN "id"). Lets a replayed event be recognised so it isn't paid twice.</summary>
         public string SourceId { get; set; } = string.Empty;

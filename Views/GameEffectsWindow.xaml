@@ -126,6 +126,8 @@
                                 ToolTip="Write gamehunter.lua somewhere you can find it, for starting BizHawk yourself (its shortcut needs the --url_post flag; see the guide)"/>
                         <Button Content="&#127922; Chaos now" Click="ChaosNow_Click" Style="{StaticResource SmallBtn}"
                                 ToolTip="Don't wait for the timer — set one off now (a vote, if chat votes is ticked)"/>
+                        <Button Content="&#129514; Tester" Click="Tester_Click" Style="{StaticResource SmallBtn}"
+                                ToolTip="A small always-on-top list of the open game's pokes with a &#9654; each. It sits over the game without bringing Game Hunter forward or taking the focus off what you're doing."/>
                         <Button Content="Stop everything" Click="PanicEffects_Click" Style="{StaticResource SmallBtn}" Margin="0"
                                 ToolTip="End every running effect and empty the queue"/>
                     </StackPanel>

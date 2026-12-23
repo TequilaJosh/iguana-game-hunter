@@ -90,6 +90,9 @@ namespace GameTracker.Views
             RemoveBox.Text = f.RemoveMinutes.ToString();
             PointsCb.IsChecked = f.PointsEnabled;
             VideoAudioAppCb.IsChecked = f.VideoAudioThroughApp;
+            FreeUsersBox.Text = string.Join(", ", f.FreeUsers);
+            AlertGapBox.Text = f.AlertGapSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            RedeemCooldownBox.Text = f.RedeemCooldownSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             PointsNameBox.Text = f.PointsName;
             PointsIntervalBox.Text = f.PointsIntervalMinutes.ToString();
             PointsAmountBox.Text = f.PointsPerInterval.ToString();
@@ -104,6 +107,13 @@ namespace GameTracker.Views
             PremiumTier2Box.Text = f.PremiumTier2.ToString();
             PremiumTier3Box.Text = f.PremiumTier3.ToString();
             PremiumRateBox.Text = f.PremiumPerTikTokCoin.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            LevelsCb.IsChecked = f.LevelsEnabled;
+            LevelStartBox.Text = f.LevelStart.ToString();
+            LevelMessagesBox.Text = f.LevelMessages.ToString();
+            LevelMinutesBox.Text = f.LevelMinutes.ToString();
+            LevelGemsBox.Text = f.LevelGems.ToString();
+            LevelCmdBox.Text = string.IsNullOrWhiteSpace(f.LevelCommand) ? "!level" : f.LevelCommand;
+            ShowLevelsNeedPremium();
             SelectStyle(f.ChatStyle);
 
             foreach (var c in f.BoxColors) _colors.Add(new ColorItem { Hex = c });
@@ -531,10 +541,24 @@ namespace GameTracker.Views
             f.PremiumPerTikTokCoin = double.TryParse((PremiumRateBox.Text ?? "").Trim().Replace(',', '.'),
                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate)
                 ? Math.Clamp(rate, 0, 1000) : 1.0;
+            f.LevelsEnabled = LevelsCb.IsChecked == true;
+            f.LevelStart = ParseInt(LevelStartBox.Text, 1, 1, 100000);
+            f.LevelMessages = ParseInt(LevelMessagesBox.Text, 50, 0, 1000000);
+            f.LevelMinutes = ParseInt(LevelMinutesBox.Text, 60, 0, 100000);
+            f.LevelGems = ParseInt(LevelGemsBox.Text, 10, 0, 1000000);
+            f.LevelCommand = NormalizeCommand(LevelCmdBox.Text, "!level");
             f.ChatStyle = (StyleCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "log";
             f.BoxColors = _colors.Select(c => c.Hex.Trim()).Where(IsHex).Take(10).ToList();
             f.Redeems = BuildRedeems();
             f.VideoAudioThroughApp = VideoAudioAppCb.IsChecked == true;
+            f.FreeUsers = (FreeUsersBox.Text ?? string.Empty)
+                .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(u => u.Trim().TrimStart('@')).Where(u => u.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            f.AlertGapSeconds = double.TryParse((AlertGapBox.Text ?? "").Trim().Replace(',', '.'),
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gap)
+                ? Math.Round(Math.Clamp(gap, 0, 600), 1) : 0;
+            f.RedeemCooldownSeconds = int.TryParse((RedeemCooldownBox.Text ?? "").Trim(), out var cd) ? Math.Clamp(cd, 0, 3600) : 0;
             if (f.BoxColors.Count == 0) f.BoxColors = new ChatFeatureSettings().BoxColors;
 
             SettingsService.SaveChatFeatures(f);
@@ -571,6 +595,12 @@ namespace GameTracker.Views
             }
             finally { TestBotBtn.IsEnabled = true; }
         }
+
+        private void LevelsOrPremium_Click(object sender, RoutedEventArgs e) => ShowLevelsNeedPremium();
+
+        private void ShowLevelsNeedPremium() =>
+            LevelsNeedPremium.Visibility = LevelsCb.IsChecked == true && PremiumCb.IsChecked != true
+                ? Visibility.Visible : Visibility.Collapsed;
 
         private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
 

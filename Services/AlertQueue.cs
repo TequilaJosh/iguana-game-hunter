@@ -29,8 +29,16 @@ namespace GameTracker.Services
         // A word someone can spam shouldn't book the next five minutes of stream.
         private const int MaxQueued = 12;
 
-        // Breath between alerts, so two clips don't run into each other.
-        private static readonly TimeSpan Gap = TimeSpan.FromMilliseconds(400);
+        // Breath between alerts, so two clips don't run into each other. The streamer can ask for
+        // a longer wait (GapSeconds, from Chat Features), but never less than this.
+        private static readonly TimeSpan Breath = TimeSpan.FromMilliseconds(400);
+
+        /// <summary>Seconds to wait after an alert ends before the next starts (Chat Features →
+        /// "seconds between alerts"). Set by the chat window. 0 = just the short breath.</summary>
+        public static double GapSeconds { get; set; }
+
+        private static TimeSpan Gap =>
+            GapSeconds > 0 ? TimeSpan.FromSeconds(Math.Min(GapSeconds, 600)) : Breath;
 
         // What a plain effect (confetti/fireworks/shake/image) occupies — OverlayServer.TriggerEffect's
         // own default duration.
@@ -129,13 +137,14 @@ namespace GameTracker.Services
                 if (DateTime.UtcNow >= _freeAtUtc && !yieldToVoice)
                 {
                     next = Waiting.Dequeue();
+                    // The next alert waits out the gap; the chat voice only waits for this one to finish.
                     _freeAtUtc = DateTime.UtcNow + next.Length + Gap;
                 }
             }
 
             if (next != null)
             {
-                if (next.Audible) HoldSpeech?.Invoke(next.Length + Gap);
+                if (next.Audible) HoldSpeech?.Invoke(next.Length + Breath);
                 try { next.Fire(); } catch { }
             }
 

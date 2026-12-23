@@ -62,7 +62,8 @@ namespace GameTracker.Services
         public static bool AnyGameLive()
         {
             var set = GameEffectService.Settings;
-            return set.Enabled && set.IsPackLive(AnyGameId) && LoadedOverride(set) is not { Off: true };
+            return set.Enabled && set.IsPackLive(AnyGameId) && LoadedOverride(set) is not { Off: true } &&
+                   !GameEffectService.IsPcGame;   // they all work on the emulator, and a PC game has none
         }
 
         /// <summary>One thing chat can buy with a Tavern Control command, before the price and command checks.</summary>
@@ -123,17 +124,17 @@ namespace GameTracker.Services
             if (!set.Enabled || !GameEffectService.HasGame) return list;
             var pack = GameEffectService.LoadedPack();
             if (pack != null && set.IsPackLive(pack.Id))
-                list.AddRange(pack.Pokes.Select(p => new Sellable(p, set.ChoiceFor(p), pack.Name)));
+                list.AddRange(pack.Pokes.Select(p => new Sellable(set.Effective(p), set.ChoiceFor(p), pack.Name)));
             foreach (var prof in GameEffectService.LoadedProfiles())
                 if (set.IsPackLive(prof.RomHash))
-                    list.AddRange(prof.Effects.Select(p => new Sellable(p, set.ChoiceFor(p), ProfileName(prof))));
+                    list.AddRange(prof.Effects.Select(p => new Sellable(set.Effective(p), set.ChoiceFor(p), ProfileName(prof))));
             return list;
         }
 
         /// <summary>The Any game effects for sale in the open game, with its own changes, leaving out what can't fire.</summary>
         public static List<Sellable> AnySellables(GameEffectSettings set)
         {
-            if (!set.Enabled || !set.IsPackLive(AnyGameId)) return new();
+            if (!set.Enabled || !set.IsPackLive(AnyGameId) || GameEffectService.IsPcGame) return new();
             var ov = LoadedOverride(set);
             if (ov is { Off: true }) return new();
             return AnyGame.Pokes.Where(p => AnyEffectAllowed(set, p.Id))
@@ -209,6 +210,7 @@ namespace GameTracker.Services
             bool hasGame = GameEffectService.HasGame;
             menu.game = pack?.Name ?? mine.FirstOrDefault()?.Game ?? (hasGame ? GameEffectService.GameName : string.Empty);
             menu.status = !set.Enabled ? "Game effects are switched off"
+                        : Native.NativeGameHost.Waiting ? Native.NativeGameHost.Status   // Warcraft II in its menus
                         : !GameEffectService.IsConnected ? "Waiting for BizHawk"
                         : !hasGame ? "No game loaded"
                         : string.Empty;
@@ -242,7 +244,7 @@ namespace GameTracker.Services
                 var poke = GameEffectService.FindPoke(r.GameEffect);
                 if (poke == null || !poke.Enabled) continue;
                 redeemPokes.Add(Make(cmd, ChatLabel(poke.Label), poke.Note, price, cur,
-                    r.GameEffectSeconds > 0 ? r.GameEffectSeconds : poke.Seconds, poke.Id));
+                    r.GameEffectSeconds > 0 ? r.GameEffectSeconds : poke.DurationSeconds, poke.Id));
             }
 
             // Chat tries a redeem first, then the game's own effects (pack, then the streamer's
@@ -257,7 +259,7 @@ namespace GameTracker.Services
                 if (!taken.Add(c.Command)) continue;
                 var (price, cur) = ChoicePrice(c, f);
                 menu.gameItems.Add(Make(c.Command, ChatLabel(s.Poke.Label), s.Poke.Note, price, cur,
-                    s.Poke.Seconds, s.Poke.Id));
+                    s.Poke.DurationSeconds, s.Poke.Id));
             }
             menu.gameItems.AddRange(redeemPokes);
 

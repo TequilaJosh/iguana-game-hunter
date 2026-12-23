@@ -87,7 +87,13 @@ namespace GameTracker.Views
                 ? new SolidColorBrush(hasGame ? Color.FromRgb(0x5c, 0xb8, 0x5c) : Color.FromRgb(0xd4, 0xa5, 0x3a))
                 : new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80));
 
-            if (!connected)
+            if (Services.Native.NativeGameHost.Waiting)
+            {
+                // A PC game (Warcraft II) is up but no match is being played: say where it's at.
+                StatusText.Text = Services.Native.NativeGameHost.Status;
+                StatusDetail.Text = Services.Native.NativeGameHost.Hint;
+            }
+            else if (!connected)
             {
                 StatusText.Text = "BizHawk isn't connected";
                 StatusDetail.Text = "Press ▶ Start BizHawk — it opens with the script running.";
@@ -425,6 +431,8 @@ namespace GameTracker.Views
         }
 
         // ---- the catalog list ----
+
+        private void Tester_Click(object sender, RoutedEventArgs e) => PokeTesterWindow.ShowTester();
 
         private void TestEffect_Click(object sender, RoutedEventArgs e)
         {

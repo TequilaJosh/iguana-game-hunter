@@ -103,6 +103,18 @@ namespace GameTracker.Models
         /// </summary>
         public string Extra { get; set; } = string.Empty;
 
+        // ---- PC games (no BizHawk) ---------------------------------------------------------
+        /// <summary>
+        /// For a game Game Hunter drives itself (Warcraft II): what to do, as "k=v,k=v" for that
+        /// game's own effects code ("fx=res,kind=gold,side=player,amount=10000"). When set, the
+        /// address fields above mean nothing and the effect goes out as a "native" command.
+        /// </summary>
+        public string Native { get; set; } = string.Empty;
+
+        /// <summary>Chat may ask for up to this many at once ("!spawn 5"); the price goes up to
+        /// match. 0 = one at a time, a number after the command is ignored.</summary>
+        public int CountMax { get; set; }
+
         // ---- Picking a slot when it fires (needs the version 2 script) -------------------
         // For games where what to write moves about: "a random unit", "the next free spot in
         // the supply". The script picks one slot of a table, and "$" in Address and in the
@@ -146,6 +158,71 @@ namespace GameTracker.Models
         public string Note { get; set; } = string.Empty;
 
         public bool Enabled { get; set; } = true;
+
+        // ---- Timers the game runs itself -------------------------------------------------
+        // Some conditions (King's Field's poison, curse, blind…) are one number the game counts
+        // down by itself: the poke writes it once and the game does the rest. How long it lasts
+        // is then the number written, not Seconds. TimerRate says how fast the game counts, so
+        // a duration in seconds can be turned into the number to write.
+
+        /// <summary>
+        /// Ticks a second the game counts this timer by. Above zero, <see cref="Value"/> is a
+        /// timer the game runs itself and the effect lasts Value ÷ TimerRate seconds. 0 = not one.
+        /// </summary>
+        public double TimerRate { get; set; }
+
+        /// <summary>The timer is kept negative and counts up to 0 (King's Field's blind): the
+        /// number written is 2^bits − ticks.</summary>
+        public bool TimerNegative { get; set; }
+
+        [Newtonsoft.Json.JsonIgnore]
+        public bool IsTimer => TimerRate > 0;
+
+        /// <summary>It lasts a while: held/put back after Seconds, or a timer the game runs.</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool HasDuration => Seconds > 0 || IsTimer;
+
+        private long TimerSpan => 1L << (8 * Math.Clamp(Size, 1, 4));
+
+        /// <summary>How long it lasts, in seconds (0 = instant).</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public double DurationSeconds
+        {
+            get
+            {
+                if (!IsTimer) return Math.Max(0, Seconds);
+                var ticks = TimerNegative ? TimerSpan - Value : Value;
+                return ticks <= 0 ? 0 : ticks / TimerRate;
+            }
+        }
+
+        /// <summary>The longest it can be made to last: a timer can't count past what its size holds.</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public double MaxDurationSeconds => IsTimer ? (TimerSpan - 1) / TimerRate : 3600;
+
+        /// <summary>
+        /// A copy that lasts <paramref name="seconds"/>: a new Seconds, or for a timer the number
+        /// that makes the game count that long. "(30 s)" in the name follows the new length.
+        /// </summary>
+        public GameMemoryEffect WithDuration(double seconds)
+        {
+            var copy = Newtonsoft.Json.JsonConvert.DeserializeObject<GameMemoryEffect>(
+                           Newtonsoft.Json.JsonConvert.SerializeObject(this))!;
+            seconds = Math.Clamp(seconds, 0.1, MaxDurationSeconds);
+            if (IsTimer)
+            {
+                var ticks = (long)Math.Clamp(Math.Round(seconds * TimerRate), 1, TimerSpan - 1);
+                copy.Value = TimerNegative ? TimerSpan - ticks : ticks;
+            }
+            else copy.Seconds = seconds;
+            copy.Label = WithSecondsInName(Label, copy.DurationSeconds);
+            return copy;
+        }
+
+        /// <summary>"Blind them (30 s)" → "Blind them (45 s)". A name with no "(N s)" is left as it is.</summary>
+        public static string WithSecondsInName(string label, double seconds) =>
+            System.Text.RegularExpressions.Regex.Replace(label ?? string.Empty, @"\(\d+(?:\.\d+)?\s?s\)",
+                "(" + Math.Round(seconds, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " s)");
     }
 
     /// <summary>
@@ -166,6 +243,9 @@ namespace GameTracker.Models
         /// <summary>Video to play on the overlay when it starts; empty and "-" as for the sound.</summary>
         public string VideoPath { get; set; } = string.Empty;
         public int Volume { get; set; } = 100;               // the alert's loudness, 0–100
+        /// <summary>How long it lasts, for an effect that lasts a while (Tavern Control's TIME box).
+        /// 0 = as long as the pack or poke says.</summary>
+        public double Seconds { get; set; }
 
         public const int DefaultPrice = 100;
         /// <summary>
@@ -365,6 +445,7 @@ namespace GameTracker.Models
                     {
                         Id = id, Enabled = old.Enabled, Command = old.Command, Price = old.Price, Gems = old.Gems,
                         SoundPath = old.SoundPath, VideoPath = old.VideoPath, Volume = old.Volume,
+                        Seconds = old.Seconds,
                     });
                 }
             Fe8HacksSplit = true;
@@ -387,6 +468,19 @@ namespace GameTracker.Models
             var c = hit ?? new PackEffectChoice { Id = packPoke.Id, Enabled = packPoke.Enabled };
             if (string.IsNullOrWhiteSpace(c.Command)) c.Command = PackEffectChoice.CommandFrom(packPoke.Label);
             return c;
+        }
+
+        /// <summary>
+        /// A pack effect or poke as it will run: with the length set in Tavern Control, if one was
+        /// set. The same object back when nothing changes. Work out its command and price from the
+        /// original (<see cref="ChoiceFor"/>), not from this.
+        /// </summary>
+        public GameMemoryEffect Effective(GameMemoryEffect p)
+        {
+            if (!p.HasDuration) return p;
+            var hit = PackChoices.FirstOrDefault(c => string.Equals(c.Id, p.Id, StringComparison.OrdinalIgnoreCase));
+            if (hit is not { Seconds: > 0 } || Math.Abs(hit.Seconds - p.DurationSeconds) < 0.05) return p;
+            return p.WithDuration(hit.Seconds);
         }
 
         public GameEffectOption OptionFor(string id)

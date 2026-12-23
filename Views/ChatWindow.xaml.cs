@@ -131,6 +131,8 @@ namespace GameTracker.Views
 
             // Chat features: counts, chatters list, points, style, redeems.
             _features = SettingsService.LoadChatFeatures();
+            AlertQueue.GapSeconds = _features.AlertGapSeconds;
+            RedeemCooldown.Seconds = _features.RedeemCooldownSeconds;
             RebuildRedeemMatchers();
             ApplyChatTemplate();
             UpdateChattersUi();
@@ -139,6 +141,14 @@ namespace GameTracker.Views
             {
                 var (changed, awards) = _chattersSvc.Tick(3, _features);
                 if (awards > 0) StreamStatsService.CountPoints(awards * _features.PointsPerInterval);
+                if (_features.LevelsEnabled)
+                {
+                    // Only while they're active: someone who went quiet stops earning time.
+                    foreach (var c in _chattersSvc.Snapshot())
+                        if (c.State == ChatterState.Active && !KnownBots.Contains(c.User))
+                            LevelUp(c.Platform, c.User, LevelService.CountTime(c.Platform, c.User, 3, _features));
+                    LevelService.Save();
+                }
                 var key = BalanceKey();
                 if (changed || awards > 0 || _chattersDirty || key != _balanceKey)
                 {
@@ -291,6 +301,8 @@ namespace GameTracker.Views
 
                 StreamStatsService.CountMessage(m.Platform, m.User);
                 AwardPerks(m);
+                if (_features.LevelsEnabled && !string.IsNullOrWhiteSpace(m.User) && !KnownBots.Contains(m.User) && !IsOwnEcho(m.Text))
+                    LevelUp(m.Platform, m.User, LevelService.CountMessage(m.Platform, m.User, _features));
                 SpeakMessage(m);
                 HandleCommands(m);
 
@@ -359,8 +371,22 @@ namespace GameTracker.Views
             // we said ourselves is ever a chatter's command.
             if (IsOwnEcho(text)) return;
 
-            // Sound alerts: play if the first word matches a configured command.
-            _sound.CheckAndPlay(text);
+            // Sound alerts: if the first word matches a configured command, it takes its turn in
+            // the alert line, so it never plays over a redeem or a gift alert.
+            var soundHit = _sound.Match(text);
+            // The global redeem cooldown covers sound alerts too; a sound that's cooling down just
+            // doesn't play (they're free, so there's nothing to tell anyone).
+            if (soundHit != null && !_features.IsFreeUser(m.User) && !RedeemCooldown.TryTake(out _, out _))
+                soundHit = null;
+            if (soundHit != null)
+            {
+                var path = soundHit.FilePath;
+                var vol = soundHit.Volume;
+                AlertQueue.Enqueue(AlertQueue.LengthOf(path, null), () =>
+                {
+                    if (!_sound.Muted) _sound.Play(path, vol);
+                });
+            }
 
             // Auto-repost any Twitch clip link dropped in chat to the Discord channel.
             if (_features.PostClips)
@@ -374,7 +400,11 @@ namespace GameTracker.Views
                 }
             }
 
-            var parts = text.TrimStart().Split(new[] { ' ' }, 2);
+            // Commands are matched without regard to case ("!SheepPlague" = "!sheepplague"), and
+            // without the invisible characters some chat relays tuck into a line, which would
+            // otherwise make a command that looks right never match. Any whitespace splits it.
+            var parts = InvisibleChars.Replace(text, string.Empty).TrimStart()
+                                      .Split(new[] { ' ', '\t', '\u00A0' }, 2);
             var cmd = parts.Length > 0 ? parts[0].Trim() : string.Empty;
             if (cmd.Length == 0) return;
 
@@ -468,6 +498,16 @@ namespace GameTracker.Views
                 return;
             }
 
+            // "!level" -> the viewer's level and what the next one takes.
+            if (_features.LevelsEnabled && string.Equals(cmd, LevelCommand(), StringComparison.OrdinalIgnoreCase))
+            {
+                int level = LevelService.Get(m.Platform, m.User ?? string.Empty, _features);
+                var next = LevelService.ToNext(m.Platform, m.User ?? string.Empty, _features);
+                OverlayServer.Toast($"⭐ {m.User} is level {level}");
+                SendChatReply($"@{m.User} you're level {level} ⭐" + (next.Length > 0 ? $" Next level: {next}." : ""), m.Platform);
+                return;
+            }
+
             // "!effects" -> what chat can do to the game that's loaded, and what each costs.
             if (string.Equals(cmd, "!effects", StringComparison.OrdinalIgnoreCase) && LivePackEffects() is { } menu)
             {
@@ -497,7 +537,7 @@ namespace GameTracker.Views
 
             // Tavern Control: a ready-made effect for the game that's loaded, bought with its
             // own command. A redeem on the same command wins, so nothing set up before changes.
-            if (typed < 0 && TryPackCommand(m, cmd)) return;
+            if (typed < 0 && TryPackCommand(m, cmd, parts.Length > 1 ? parts[1] : string.Empty)) return;
 
             // A line of the shape "<user> redeemed <reward>" is an announcement, not someone
             // saying the word — ours, another bot's, or Twitch's own relay. It never counts
@@ -526,27 +566,41 @@ namespace GameTracker.Views
             if (idx < 0 || idx >= _features.Redeems.Count) return;
             if (!AlertQueue.HasRoom) return;   // backed up: don't charge for an alert that won't play
             var r = _features.Redeems[idx];
+            // On the never-charge list (Chat Features): the redeem goes ahead as normal, nothing is taken.
+            bool free = _features.IsFreeUser(m.User);
+
+            // Global redeem cooldown (Chat Features): checked before anything is charged. Someone who
+            // only said the word mid-sentence didn't ask for anything, so they get no reply.
+            var cdTicket = DateTime.MaxValue;   // MaxValue: nothing taken, so nothing to give back
+            if (!free && !RedeemCooldown.TryTake(out var cdLeft, out cdTicket))
+            {
+                if (!midSentence) SendChatReply($"@{m.User} redeems are cooling down — try again in {cdLeft}s", m.Platform);
+                return;
+            }
+            void GiveCooldownBack() { if (cdTicket != DateTime.MaxValue) RedeemCooldown.GiveBack(cdTicket); }
 
             // A premium price replaces the points price. Premium redeems only fire when the
             // command is typed: saying the word mid-sentence never spends real-money coins.
             bool premium = _features.PremiumEnabled && r.PremiumCost > 0;
             if (premium)
             {
-                if (midSentence) return;
-                if (!PremiumService.TrySpend(m.Platform, m.User, r.PremiumCost, $"redeemed {r.Command.Trim()}"))
+                if (midSentence) { GiveCooldownBack(); return; }
+                if (!free && !PremiumService.TrySpend(m.Platform, m.User, r.PremiumCost, $"redeemed {r.Command.Trim()}"))
                 {
                     var short_ = r.PremiumCost - PremiumService.Get(m.Platform, m.User);
                     OverlayServer.Toast($"{m.User} needs {short_} more {_features.PremiumName} for {r.Command}");
                     SendChatReply($"@{m.User} you need {short_} more {_features.PremiumName} 💎 for {r.Command}", m.Platform);
+                    GiveCooldownBack();
                     return;
                 }
                 PremiumService.Save();
             }
-            else if (_features.PointsEnabled && r.Cost > 0 &&
+            else if (!free && _features.PointsEnabled && r.Cost > 0 &&
                 !PointsService.TrySpend(m.Platform, m.User, r.Cost))
             {
                 // Only nag when they actually typed the command. Someone who merely used the
                 // word in a sentence didn't ask to buy anything.
+                GiveCooldownBack();
                 if (midSentence) return;
                 var missing = r.Cost - PointsService.Get(m.Platform, m.User);
                 OverlayServer.Toast($"{m.User} needs {missing} more {_features.PointsName} for {r.Command}");
@@ -567,7 +621,7 @@ namespace GameTracker.Views
                 var def = GameEffectCatalog.Find(r.GameEffect);
                 var poke = def == null ? GameEffectService.FindPoke(r.GameEffect) : null;
                 var what = def?.Label ?? poke?.Label ?? name;
-                var secs = r.GameEffectSeconds > 0 ? r.GameEffectSeconds : poke?.Seconds ?? def?.Seconds ?? 0;
+                var secs = r.GameEffectSeconds > 0 ? r.GameEffectSeconds : poke?.DurationSeconds ?? def?.Seconds ?? 0;
                 var cost = premium ? r.PremiumCost : r.Cost;
                 var platformNow = m.Platform;
                 var cmdText = r.Command.Trim();
@@ -590,7 +644,7 @@ namespace GameTracker.Views
                 bool Missed(GameEffectService.FireResult outcome, bool quiet)
                 {
                     var why = GameEffectService.Explain(outcome, what, GameEffectService.CooldownLeft(r.GameEffect));
-                    if (gameOnly)
+                    if (gameOnly && !free)   // nothing was taken from a free user, so nothing goes back
                     {
                         if (premium)
                         {
@@ -624,7 +678,7 @@ namespace GameTracker.Views
                 {
                     if (!midSentence) SendChatReply($"@{user} ⏳ {what} is in line — #{place}, it starts when there's room", platform);
                 }
-                else if (Missed(outcome, quiet: midSentence)) return;
+                else if (Missed(outcome, quiet: midSentence)) { GiveCooldownBack(); return; }
             }
 
             AlertQueue.Enqueue(AlertQueue.LengthOf(r), () =>
@@ -683,35 +737,79 @@ namespace GameTracker.Views
             }
         }
 
-        /// <summary>A Twitch line or event from a channel other than the streamer's.</summary>
-        private bool IsElsewhere(ChatMessage m) =>
-            string.Equals(m.Platform, "twitch", StringComparison.OrdinalIgnoreCase) && !IsOwnTwitchChannel(m.Channel);
+        // With the Twitch box empty (SSN-only streamers), the first Twitch channel SSN names this
+        // session is taken as the streamer's. After a raid SSN's tab moves to the raided channel,
+        // and without this every line from there counted as this stream and fired effects.
+        private string _learnedTwitch = string.Empty;
+        // SSN has named the channel of a Twitch line this session, so a line it sends without
+        // one is the odd one out.
+        private bool _ssnNamesTwitch;
 
-        // The streamer's channel is the one in the Twitch box. Unknown (box empty, or the
-        // source doesn't say where it happened) counts as this stream.
-        private bool IsOwnTwitchChannel(string channel)
+        private static string NormChannel(string? v)
         {
-            static string Norm(string? v)
+            v = (v ?? string.Empty).Trim().TrimEnd('/');
+            int slash = v.LastIndexOf('/');
+            if (slash >= 0) v = v[(slash + 1)..];
+            return v.TrimStart('#', '@').ToLowerInvariant();
+        }
+
+        /// <summary>The streamer's Twitch channel: the Twitch box, else the one learned from SSN.</summary>
+        private string OwnTwitchChannel()
+        {
+            var typed = NormChannel(TwitchBox.Text);
+            return typed.Length > 0 ? typed : _learnedTwitch;
+        }
+
+        /// <summary>
+        /// A Twitch line or event from a channel other than the streamer's. The streamer's is the
+        /// one in the Twitch box, or with that empty, the first channel SSN names this session.
+        /// A line with no channel counts as this stream (direct Twitch and Restream only carry
+        /// the streamer's own chat), except an SSN chat line once SSN has been naming channels:
+        /// that's the kind of line that slipped through from a raided channel.
+        /// </summary>
+        private bool IsElsewhere(ChatMessage m)
+        {
+            if (!string.Equals(m.Platform, "twitch", StringComparison.OrdinalIgnoreCase)) return false;
+            bool viaSsn = string.Equals(m.Via, "ssn", StringComparison.OrdinalIgnoreCase);
+            var where = NormChannel(m.Channel);
+            if (where.Length > 0)
             {
-                v = (v ?? string.Empty).Trim().TrimEnd('/');
-                int slash = v.LastIndexOf('/');
-                if (slash >= 0) v = v[(slash + 1)..];
-                return v.TrimStart('#', '@').ToLowerInvariant();
+                if (viaSsn) _ssnNamesTwitch = true;
+                var own = OwnTwitchChannel();
+                if (own.Length == 0)
+                {
+                    LearnTwitchChannel(where);
+                    return false;
+                }
+                return where != own;
             }
-            var own = Norm(TwitchBox.Text);
-            var where = Norm(channel);
-            return own.Length == 0 || where.Length == 0 || own == where;
+            return viaSsn && !m.IsEvent && _ssnNamesTwitch && OwnTwitchChannel().Length > 0;
+        }
+
+        private void LearnTwitchChannel(string channel)
+        {
+            _learnedTwitch = channel;
+            // Say so where the streamer would look, so a wrong guess (another Twitch tab open in
+            // the browser) is easy to spot and fix.
+            TwitchStatus.Text = $"Treating #{channel} as your Twitch channel (heard through SSN). " +
+                                "Type your channel here if that's wrong; other channels' chat can't set off effects.";
         }
 
         private void HandleGiftAlert(ChatMessage m, string user, long premium = 0)
         {
             var tier = PickCoinTier(m.CoinValue);
-            if (_features.GiftAlertsEnabled && tier != null)
+            if (_features.GiftAlertsEnabled && tier != null &&
+                (!string.IsNullOrWhiteSpace(tier.SoundPath) || !string.IsNullOrWhiteSpace(tier.Effect)))
             {
-                if (!_sound.Muted && !string.IsNullOrWhiteSpace(tier.SoundPath))
-                    _sound.Play(tier.SoundPath, tier.Volume);
-                if (!string.IsNullOrWhiteSpace(tier.Effect))
-                    OverlayServer.TriggerEffect(tier.Effect);
+                // In line with redeems and sound alerts, so a gift never lands on top of one.
+                var sound = tier.SoundPath;
+                var vol = tier.Volume;
+                var effect = tier.Effect;
+                AlertQueue.Enqueue(AlertQueue.LengthOf(sound, null), () =>
+                {
+                    if (!_sound.Muted && !string.IsNullOrWhiteSpace(sound)) _sound.Play(sound, vol);
+                    if (!string.IsNullOrWhiteSpace(effect)) OverlayServer.TriggerEffect(effect);
+                }, audible: !string.IsNullOrWhiteSpace(sound));
             }
             var label = string.IsNullOrWhiteSpace(m.GiftName) ? "a gift" : m.GiftName;
             var combo = m.Repeat > 1 ? $"{m.Repeat}× " : "";
@@ -769,7 +867,7 @@ namespace GameTracker.Views
             return text.Trim();
         }
 
-        private bool TryPackCommand(ChatMessage m, string cmd)
+        private bool TryPackCommand(ChatMessage m, string cmd, string rest)
         {
             // This game's own effects first (its pack, then the streamer's own), then Any game —
             // the same order the /menu overlay lists them in. An Any game effect switched off on
@@ -779,34 +877,68 @@ namespace GameTracker.Views
             {
                 var c = s.Choice;
                 if (!c.Enabled || !string.Equals(c.Command, cmd, StringComparison.OrdinalIgnoreCase)) continue;
-                BuyPackEffect(m, s.Poke, c);
+                BuyPackEffect(m, s.Poke, c, rest);
                 return true;
             }
             return false;
         }
 
-        private void BuyPackEffect(ChatMessage m, GameMemoryEffect poke, PackEffectChoice c)
+        private void BuyPackEffect(ChatMessage m, GameMemoryEffect poke, PackEffectChoice c, string rest = "")
         {
             var user = m.User ?? string.Empty;
             var what = ChatLabel(poke.Label);
-            bool gems = c.Gems && c.Price > 0;
-            bool points = !c.Gems && c.Price > 0 && _features.PointsEnabled;
 
-            if (gems && !_features.PremiumEnabled)
+            // Some effects come by the handful ("!spawn 5"): a number after the command, up to the
+            // effect's limit, and the price is that many times over.
+            int count = 1;
+            string? extraArgs = null;
+            if (poke.CountMax > 1)
+            {
+                var first = rest.Trim().Split(' ', 2)[0].TrimStart('x', 'X', '#');
+                if (int.TryParse(first, out var n)) count = Math.Clamp(n, 1, poke.CountMax);
+                extraArgs = "count=" + count;
+                if (count > 1) what = $"{count}× {what}";
+            }
+            c = new PackEffectChoice { Id = c.Id, Enabled = c.Enabled, Command = c.Command, Gems = c.Gems,
+                                       Price = (int)Math.Min(int.MaxValue, (long)c.Price * count),
+                                       SoundPath = c.SoundPath, VideoPath = c.VideoPath, Volume = c.Volume };
+
+            // On the never-charge list (Chat Features): it goes ahead as normal, nothing is taken
+            // (and so nothing is refunded if it doesn't fire).
+            bool free = _features.IsFreeUser(user);
+
+            // Global redeem cooldown (Chat Features), before anything is charged.
+            var cdTicket = DateTime.MaxValue;
+            if (!free && !RedeemCooldown.TryTake(out var cdLeft, out cdTicket))
+            {
+                SendChatReply($"@{user} redeems are cooling down — try again in {cdLeft}s", m.Platform);
+                return;
+            }
+            void GiveCooldownBack() { if (cdTicket != DateTime.MaxValue) RedeemCooldown.GiveBack(cdTicket); }
+            bool gemPrice = c.Gems && c.Price > 0;
+            bool gems = gemPrice && !free;
+            bool points = !c.Gems && c.Price > 0 && _features.PointsEnabled && !free;
+
+            // Gems switched off: nobody can pay in them, but someone on the never-charge list
+            // isn't paying anyway, so it goes ahead for them.
+            if (gemPrice && !_features.PremiumEnabled && !free)
             {
                 SendChatReply($"@{user} {what} is paid for in premium coins, and those aren't switched on.", m.Platform);
+                GiveCooldownBack();
                 return;
             }
             if (gems && !PremiumService.TrySpend(m.Platform, user, c.Price, $"bought {what} ({c.Command})"))
             {
                 var need = c.Price - PremiumService.Get(m.Platform, user);
                 SendChatReply($"@{user} you need {need} more {_features.PremiumName} 💎 for {c.Command}", m.Platform);
+                GiveCooldownBack();
                 return;
             }
             if (points && !PointsService.TrySpend(m.Platform, user, c.Price))
             {
                 var need = c.Price - PointsService.Get(m.Platform, user);
                 SendChatReply($"@{user} you need {need} more {_features.PointsName} for {c.Command}", m.Platform);
+                GiveCooldownBack();
                 return;
             }
             if (gems) PremiumService.Save();
@@ -840,12 +972,12 @@ namespace GameTracker.Views
                 OverlayServer.Toast($"🎮 {user} set off {what}", confetti: false);
                 OverlayServer.PushActivity("redeem", user, $"{user} set off {what}", platform);
                 if (GameEffectService.Settings.AnnounceInChat)
-                    SendChatReply(poke.Seconds > 0 ? $"🎮 @{user} set off {what} for {poke.Seconds:0}s" : $"🎮 @{user} set off {what}",
+                    SendChatReply(poke.DurationSeconds > 0 ? $"🎮 @{user} set off {what} for {poke.DurationSeconds:0}s" : $"🎮 @{user} set off {what}",
                                   platform);
             }
 
             // Too much running: it waits in line and starts by itself; dropped from the line, it's refunded.
-            var result = GameEffectService.FireOrQueue(poke.Id, user, null, null, what,
+            var result = GameEffectService.FireOrQueue(poke.Id, user, null, extraArgs, what,
                 later => Dispatcher.BeginInvoke(() =>
                 {
                     if (later == GameEffectService.FireResult.Fired) Started(); else Refund(later);
@@ -856,7 +988,7 @@ namespace GameTracker.Views
                 OverlayServer.Toast($"⏳ {user} queued {what} (#{place})", confetti: false);
                 SendChatReply($"@{user} ⏳ {what} is in line — #{place}, it starts when there's room", platform);
             }
-            else Refund(result);
+            else { Refund(result); GiveCooldownBack(); }
         }
 
         // ─── Premium coins: earned from subs, gift subs and TikTok gifts ───
@@ -995,6 +1127,26 @@ namespace GameTracker.Views
             }
         }
 
+        /// <summary>Pay for and announce a level up. <paramref name="level"/> is the one reached; 0 = there wasn't one.</summary>
+        private void LevelUp(string? platform, string? user, int level)
+        {
+            if (level <= 0 || string.IsNullOrWhiteSpace(user)) return;
+            var where = platform ?? string.Empty;
+            string pay = string.Empty;
+            if (_features.PremiumEnabled && _features.LevelGems > 0)
+            {
+                PremiumService.Add(where, user, _features.LevelGems, $"reached level {level}");
+                PremiumService.Save();
+                pay = $" +{_features.LevelGems} {_features.PremiumName} 💎";
+            }
+            LevelService.Save(now: true);
+            OverlayServer.Toast($"⭐ {user} reached level {level}!{pay}", confetti: true);
+            SendChatReply($"@{user} you reached level {level}! ⭐{pay}", platform);
+        }
+
+        private string LevelCommand() =>
+            string.IsNullOrWhiteSpace(_features.LevelCommand) ? "!level" : _features.LevelCommand.Trim();
+
         // The viewer-facing help menu (!ghhelp). Replies in the asker's chat when SSN can
         // send; otherwise falls back to an overlay toast so the answer still shows somewhere.
         private void HandleHelp(ChatMessage m, string topic)
@@ -1010,6 +1162,7 @@ namespace GameTracker.Views
                 case "command":
                     text = $"Commands: {balanceCmd} = your {pointsName} · " +
                            (_features.PremiumEnabled ? $"{PremiumBalanceCommand()} = your {_features.PremiumName} · " : "") +
+                           (_features.LevelsEnabled ? $"{LevelCommand()} = your level · " : "") +
                            (TavernLive() ? "!effects = what you can do to the game · " : "") +
                            "!request <game> = suggest a game · " +
                            "type the number (or !vote <#>) = vote in the poll · !roll 3d6 = roll dice · !ghhelp redeems = spendable rewards";
@@ -1052,9 +1205,21 @@ namespace GameTracker.Views
                            $"Spend them on premium redeems (!ghhelp redeems). Check yours with {PremiumBalanceCommand()}.";
                     break;
 
+                case "levels":
+                case "level":
+                    if (!_features.LevelsEnabled) goto default;
+                    var ways = new List<string>();
+                    if (_features.LevelMessages > 0) ways.Add($"every {_features.LevelMessages} messages");
+                    if (_features.LevelMinutes > 0) ways.Add($"every {_features.LevelMinutes} min active in chat");
+                    text = (ways.Count > 0 ? $"Go up a level {string.Join(" and ", ways)}. " : "") +
+                           (_features.PremiumEnabled && _features.LevelGems > 0 ? $"Each level pays {_features.LevelGems} {_features.PremiumName} 💎. " : "") +
+                           $"Check yours with {LevelCommand()}.";
+                    break;
+
                 default:
                     text = "Help topics: !ghhelp commands · !ghhelp redeems · !ghhelp points" +
-                           (_features.PremiumEnabled ? " · !ghhelp premium" : "");
+                           (_features.PremiumEnabled ? " · !ghhelp premium" : "") +
+                           (_features.LevelsEnabled ? " · !ghhelp levels" : "");
                     break;
             }
 
@@ -1104,6 +1269,8 @@ namespace GameTracker.Views
         public void ReloadFeatures()
         {
             _features = SettingsService.LoadChatFeatures();
+            AlertQueue.GapSeconds = _features.AlertGapSeconds;
+            RedeemCooldown.Seconds = _features.RedeemCooldownSeconds;
             RebuildRedeemMatchers();
             ApplyChatTemplate();
             OverlayServer.SetStyle(_features.ChatStyle, _features.BoxColors);
@@ -1432,6 +1599,7 @@ namespace GameTracker.Views
                 // Null when that currency is turned off.
                 p = _features.PointsEnabled ? PointsService.Get(c.Platform, c.User) : (long?)null,
                 g = _features.PremiumEnabled ? PremiumService.Get(c.Platform, c.User) : (long?)null,
+                l = _features.LevelsEnabled ? LevelService.Get(c.Platform, c.User, _features) : (int?)null,
             }).ToArray(),
             pName = _features.PointsName,
             gName = _features.PremiumName,
@@ -1448,6 +1616,7 @@ namespace GameTracker.Views
                 if (_features.PointsEnabled) sb.Append(PointsService.Get(c.Platform, c.User));
                 sb.Append('/');
                 if (_features.PremiumEnabled) sb.Append(PremiumService.Get(c.Platform, c.User));
+                if (_features.LevelsEnabled) sb.Append('/').Append(LevelService.Get(c.Platform, c.User, _features));
                 sb.Append(';');
             }
             return sb.ToString();
@@ -1837,6 +2006,7 @@ namespace GameTracker.Views
             TrackerService.Flush();   // a tick made in the last half-second still counts
             _chattersTimer?.Stop();
             PointsService.Save();
+            LevelService.Save(now: true);
             _overlayTimer.Stop();
             OverlayService.ClearChatHtml();
             AlertQueue.SpeechBusy = null;      // this window owned the voice the queue asks about

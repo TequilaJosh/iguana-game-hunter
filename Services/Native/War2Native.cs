@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 
 namespace GameTracker.Services.Native
 {
-    /// <summary>Warcraft II: Battle.net Edition 2.02, as the native host runs it.</summary>
+    /// <summary>Warcraft II (the GOG Battle.net Edition 2.02, or the Remaster), as the native host runs it.</summary>
     public sealed class War2Native : INativeGame
     {
         public static readonly NativeGameKind Kind = new()
@@ -19,6 +19,22 @@ namespace GameTracker.Services.Native
                 return (g == null ? null : new War2Native(g), why);
             },
             AttachHint = "Effects need Warcraft II: Battle.net Edition 2.02, the GOG copy.",
+        };
+
+        /// <summary>
+        /// The Remaster, only when the streamer has said yes to it: it's a game signed in to
+        /// Battle.net, and Blizzard's terms don't allow changing it, so the risk is theirs to take.
+        /// </summary>
+        public static readonly NativeGameKind RemasterKind = new()
+        {
+            Title = "Warcraft II Remastered",
+            IsRunning = () => GameEffectService.Settings.War2Remaster && Process.GetProcessesByName(War2Game.RemasterProcess).Length > 0,
+            Attach = () =>
+            {
+                var g = War2Game.AttachRemaster(out var why);
+                return (g == null ? null : new War2Native(g), why);
+            },
+            AttachHint = "The GOG copy of Warcraft II works with every effect.",
         };
 
         private readonly War2Game _game;
@@ -34,22 +50,35 @@ namespace GameTracker.Services.Native
             _lastBeatUtc = DateTime.UtcNow;
         }
 
-        public string Title => "Warcraft II";
-        public string RomId => "war2bne202";
+        public string Title => _game.Remaster ? "Warcraft II Remastered" : "Warcraft II";
+        public string RomId => _game.Remaster ? "war2remastered" : "war2bne202";
         public bool HasExited => _game.HasExited;
 
         public (bool playing, string status, string hint) Look()
         {
+            bool hooked;
+            try { hooked = _game.KeepHook(GameEffectService.Settings.War2Remaster); }
+            catch (Exception ex) when (!_game.HasExited)
+            {
+                return (false, Title + ": effects can't go in", ex.Message + ". The GOG copy works with every effect.");
+            }
+            if (!hooked)
+            {
+                if (_game.Multiplayer)
+                    return (false, "Warcraft II Remastered: multiplayer (effects off)", "Effects only work in single-player.");
+                return (false, "Warcraft II Remastered: in the menus", "Start a single-player game and the effects go live.");
+            }
+
             // The hook's heartbeat only goes up while a game is being played.
             var beat = _game.Heartbeat;
             if (beat != _lastBeat) { _lastBeat = beat; _lastBeatUtc = DateTime.UtcNow; }
             bool playing = DateTime.UtcNow - _lastBeatUtc < TimeSpan.FromSeconds(1.5) && !_game.Multiplayer;
 
-            if (playing) return (true, "Warcraft II: in a game", "Effects are live.");
+            if (playing) return (true, Title + ": in a game", "Effects are live.");
             if (_game.Multiplayer)
-                return (false, "Warcraft II: multiplayer (effects off)",
+                return (false, Title + ": multiplayer (effects off)",
                         "Effects stay off in multiplayer, so nobody's game splits from the others'.");
-            return (false, "Warcraft II: in the menus", "Start a single-player game and the effects go live.");
+            return (false, Title + ": in the menus", "Start a single-player game and the effects go live.");
         }
 
         public void Upkeep(bool playing)

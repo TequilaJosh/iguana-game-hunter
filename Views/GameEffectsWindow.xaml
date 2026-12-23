@@ -141,6 +141,8 @@
                 <CheckBox x:Name="DestructiveChk" Content="Allow the rough ones (resetting the game)" Style="{StaticResource Chk}" Margin="0,0,20,6"/>
                 <CheckBox x:Name="AnnounceChk" Content="Say what fired in chat" Style="{StaticResource Chk}" Margin="0,0,20,6"/>
                 <CheckBox x:Name="OverlayChk" Content="Show running effects on the overlay" Style="{StaticResource Chk}" Margin="0,0,20,6"/>
+                <CheckBox x:Name="War2RemasterChk" Content="Warcraft II Remastered (test, risky)" Style="{StaticResource Chk}" Margin="0,0,20,6"
+                          ToolTip="Lets effects into Warcraft II Remastered, in single-player only. Blizzard's terms don't allow changing the game. The GOG copy doesn't need this."/>
             </WrapPanel>
 
             <!-- Numbers -->

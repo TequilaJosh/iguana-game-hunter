@@ -172,6 +172,7 @@ namespace GameTracker
 
         protected override void OnExit(ExitEventArgs e)
         {
+            try { Services.Native.NativeGameHost.Stop(); } catch { }   // before anything else: it undoes its changes to a running game
             if (_reminderMutex != null)
             {
                 try { _reminderMutex.ReleaseMutex(); } catch { }

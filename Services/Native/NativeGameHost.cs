@@ -43,10 +43,37 @@ namespace GameTracker.Services.Native
             _thread.Start();
         }
 
-        public static void Stop() => _stop = true;
+        /// <summary>The app is closing: end every effect and let go of the game (the Remaster gets its own code back) first.</summary>
+        public static void Stop()
+        {
+            _stop = true;
+            _thread?.Join(2000);
+        }
+
+        // Game Hunter and Tequilas' Tavern can both do this, and may both be open. Only one at a
+        // time may be inside a game, or they'd write over each other's calls.
+        private static Mutex? _turn;
+
+        private static bool TakeTurn()
+        {
+            if (_turn != null) return true;
+            var m = new Mutex(false, "Local\\TavernControl.NativeGame");
+            bool mine;
+            try { mine = m.WaitOne(0); } catch (AbandonedMutexException) { mine = true; }   // the other one crashed
+            if (mine) _turn = m; else m.Dispose();
+            return mine;
+        }
+
+        private static void GiveTurn()
+        {
+            if (_turn == null) return;
+            try { _turn.ReleaseMutex(); } catch { }
+            _turn.Dispose();
+            _turn = null;
+        }
 
         /// <summary>Every PC game Game Hunter can hook, looked for in this order.</summary>
-        private static readonly NativeGameKind[] Kinds = { War2Native.Kind, DragonQuest12Native.Kind };
+        private static readonly NativeGameKind[] Kinds = { War2Native.Kind, War2Native.RemasterKind, DragonQuest12Native.Kind };
 
         private static void Run()
         {
@@ -73,7 +100,15 @@ namespace GameTracker.Services.Native
                             continue;
                         }
 
-                        var (hooked, why) = kind.Attach();
+                        if (!TakeTurn())
+                        {
+                            Say(kind.Title + ": another app is running its effects",
+                                "Game Hunter and Tequilas' Tavern can't both do it. Close the other one to use this one.");
+                            continue;
+                        }
+                        INativeGame? hooked = null; string why;
+                        try { (hooked, why) = kind.Attach(); }
+                        finally { if (hooked == null) GiveTurn(); }
                         if (hooked == null)
                         {
                             Say(kind.Title + ": " + why, kind.AttachHint);
@@ -139,6 +174,7 @@ namespace GameTracker.Services.Native
         {
             try { game?.Dispose(); } catch { }
             game = null;
+            GiveTurn();
         }
     }
 }

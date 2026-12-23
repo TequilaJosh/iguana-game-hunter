@@ -351,6 +351,9 @@ namespace GameTracker.Models
         /// <summary>Show the running effects and their countdowns on the overlay.</summary>
         public bool ShowOnOverlay { get; set; } = true;
 
+        /// <summary>Let effects into Warcraft II: Remastered (single-player only). Off until the streamer accepts the risk to their Battle.net account.</summary>
+        public bool War2Remaster { get; set; }
+
         /// <summary>Fire a random enabled effect every so often, free (0 = off).</summary>
         public int ChaosMinutes { get; set; }
 

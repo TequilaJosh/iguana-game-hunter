@@ -33,7 +33,7 @@ namespace GameTracker.Services.Native
     /// looks at a row of mailboxes in memory we allocate inside the game, makes any call left
     /// there and writes back what it returned. Nothing runs in the game from another thread.
     /// </summary>
-    public sealed class War2Game : IDisposable
+    public sealed partial class War2Game : IDisposable
     {
         // ---- unit types (Peon2k names.h)
         public const byte Footman = 0, Grunt = 1, Peasant = 2, Peon = 3, Ballista = 4, Catapult = 5, Knight = 6, Ogre = 7,
@@ -118,7 +118,13 @@ namespace GameTracker.Services.Native
         private uint _block;
         private readonly object _callGate = new();
 
-        private War2Game(RemoteProcess mem) { Mem = mem; }
+        /// <summary>Where this build keeps everything.</summary>
+        public War2Layout At { get; }
+
+        private War2Game(RemoteProcess mem, War2Layout at) { Mem = mem; At = at; }
+
+        /// <summary>The call that hands a unit to another player. The last argument has it seen and heard, as when units are captured.</summary>
+        public (uint, uint[]) Capture(uint unit, uint owner) => (At.FnCapture, new uint[] { unit, owner, 1 });
 
         /// <summary>The running game, hooked and ready, or null with why not.</summary>
         public static War2Game? Attach(out string why)
@@ -129,7 +135,7 @@ namespace GameTracker.Services.Native
                 {
                     var mem = RemoteProcess.Open(p);
                     if (mem == null) { why = "Windows wouldn't let Game Hunter into Warcraft II (is it running as administrator?)"; continue; }
-                    var g = new War2Game(mem);
+                    var g = new War2Game(mem, War2Layout.Gog);
                     try
                     {
                         if (!g.Recognised()) { why = "this Warcraft II exe isn't the 2.02 one Game Hunter knows"; g.Dispose(); continue; }
@@ -232,7 +238,7 @@ namespace GameTracker.Services.Native
         private static extern bool ClipCursor(IntPtr rect);
 
         /// <summary>The game's window (0 before it has one).</summary>
-        public IntPtr Window => new IntPtr(Mem.U32(AGameHwnd));
+        public IntPtr Window => Remaster ? IntPtr.Zero : new IntPtr(Mem.U32(AGameHwnd));
 
         /// <summary>
         /// Finishing a building outright, the way the game would have got there: HP to the
@@ -336,7 +342,7 @@ namespace GameTracker.Services.Native
         }
 
         /// <summary>Main-loop passes so far — it only moves while a game is being played.</summary>
-        public uint Heartbeat => Mem.U32(_block + OffHeartbeat);
+        public uint Heartbeat => _block == 0 ? 0 : Mem.U32(_block + OffHeartbeat);
 
         /// <summary>Which players' buildings finish the moment they start (bit per player).</summary>
         public uint InstantBuildMask
@@ -415,16 +421,16 @@ namespace GameTracker.Services.Native
         //  Reading the state
         // -----------------------------------------------------------------
 
-        public byte LocalPlayer => Mem.U8(ALocalPlayer);
-        public bool Multiplayer => Mem.U8(AMultiplayer) != 0;
-        public uint Tick => Mem.U32(ATick);
+        public byte LocalPlayer => Mem.U8(At.LocalPlayer);
+        public bool Multiplayer => Mem.U8(At.Multiplayer) != 0;
+        public uint Tick => Mem.U32(At.Tick);
 
         /// <summary>Every slot of the unit table that holds something, dead or alive.</summary>
         public List<War2Unit> Units()
         {
             var list = new List<War2Unit>();
-            var basePtr = Mem.U32(AUnits);
-            var count = Mem.U32(AUnitCount);
+            var basePtr = Mem.U32(At.Units);
+            var count = Mem.U32(At.UnitCount);
             if (basePtr == 0 || count == 0 || count > 1600) return list;
             if (!Mem.TryRead(basePtr, (int)count * UnitStride, out var all)) return list;
             for (int i = 0; i < count; i++)
@@ -439,8 +445,8 @@ namespace GameTracker.Services.Native
             return list;
         }
 
-        public byte[] Controllers() => Mem.Read(ACtrl, 16);
-        public byte Race(int player) => Mem.U8(ARace + (uint)player);
+        public byte[] Controllers() => Mem.Read(At.Ctrl, 16);
+        public byte Race(int player) => Mem.U8(At.Race + (uint)player);
 
         /// <summary>The computer players still in the game: the "enemy" of every effect.</summary>
         public List<int> Enemies(List<War2Unit>? units = null)
@@ -460,7 +466,12 @@ namespace GameTracker.Services.Native
 
         public void Dispose()
         {
-            try { if (_block != 0 && !Mem.HasExited) InstantBuildMask = 0; } catch { }
+            try
+            {
+                if (_block != 0 && !Mem.HasExited) InstantBuildMask = 0;
+                if (_hooked && !Mem.HasExited) UnhookRemaster();
+            }
+            catch { }
             Mem.Dispose();
         }
     }

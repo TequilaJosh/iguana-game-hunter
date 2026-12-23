@@ -115,18 +115,18 @@ namespace GameTracker.Services.Native
                     if (Players(Get(a, "side", "enemy")).Count == 0) throw new InvalidOperationException("nobody on that side to rain on");
                     break;
                 case "speed":
-                    r.SavedSpeed = _g.Mem.U32(War2Game.AGameSpeed);
-                    var enhanced = _g.Mem.U32(War2Game.AEnhanced) != 0;
+                    r.SavedSpeed = _g.Mem.U32(_g.At.GameSpeed);
+                    var enhanced = _g.Mem.U32(_g.At.Enhanced) != 0;
                     var fast = Get(a, "mode", "random") switch { "fast" => true, "slow" => false, _ => _rng.Next(2) == 0 };
                     r.Args["mode"] = fast ? "fast" : "slow";
-                    _g.Mem.W32(War2Game.AGameSpeed, fast ? (enhanced ? 8u : 7u) : (enhanced ? 0u : 1u));
+                    _g.Mem.W32(_g.At.GameSpeed, fast ? (enhanced ? 8u : 7u) : (enhanced ? 0u : 1u));
                     break;
                 case "reveal":
                 {
-                    var n = _g.Mem.U16(War2Game.AMapSize);
+                    var n = _g.Mem.U16(_g.At.MapSize);
                     if (n == 0 || n > 128) throw new InvalidOperationException("the map isn't loaded");
-                    r.SavedExpl = _g.Mem.Read(_g.Mem.U32(War2Game.AFogExplored), n * n);
-                    r.SavedVis = _g.Mem.Read(_g.Mem.U32(War2Game.AFogVisible), n * n);
+                    r.SavedExpl = _g.Mem.Read(_g.Mem.U32(_g.At.FogExplored), n * n);
+                    r.SavedVis = _g.Mem.Read(_g.Mem.U32(_g.At.FogVisible), n * n);
                     break;
                 }
                 default:
@@ -165,9 +165,9 @@ namespace GameTracker.Services.Native
         {
             var table = Get(a, "kind") switch
             {
-                "gold" => War2Game.AGold,
-                "lumber" => War2Game.ALumber,
-                "oil" => War2Game.AOil,
+                "gold" => _g.At.Gold,
+                "lumber" => _g.At.Lumber,
+                "oil" => _g.At.Oil,
                 var k => throw new InvalidOperationException($"no resource called \"{k}\""),
             };
             var amount = Int(a, "amount", 10000);
@@ -200,7 +200,7 @@ namespace GameTracker.Services.Native
                     "ranged" => orc ? War2Game.Axethrower : War2Game.Archer,
                     _ => (orc ? OrcUnits : HumanUnits)[_rng.Next(HumanUnits.Length)],
                 };
-                calls.Add((War2Game.FUnitCreate, new uint[] { 0, 0, type, (uint)owner, War2Game.ATypeSize + 4u * type }));
+                calls.Add((_g.At.FnUnitCreate, new uint[] { 0, 0, type, (uint)owner, _g.At.TypeSize + 4u * type }));
             }
 
             // "near a building": one building picked for the whole group, so they arrive together.
@@ -233,7 +233,7 @@ namespace GameTracker.Services.Native
             if (pool.Count == 0) throw new InvalidOperationException("they have no units to send over");
             var count = Math.Clamp(Int(a, "count", 1), 1, 30);
             var calls = pool.OrderBy(_ => _rng.Next()).Take(count)
-                            .Select(u => (War2Game.FCapture, new uint[] { u.Addr, (uint)to[_rng.Next(to.Count)] })).ToList();
+                            .Select(u => _g.Capture(u.Addr, (uint)to[_rng.Next(to.Count)])).ToList();
             if (_g.Call(calls).All(x => x is null)) throw new InvalidOperationException("the game didn't take it (paused?)");
         }
 
@@ -250,7 +250,7 @@ namespace GameTracker.Services.Native
             if (pool.Count == 0) throw new InvalidOperationException("no workers out to revolt (they may all be inside)");
             var count = Math.Clamp(Int(a, "count", 3), 1, 30);
             var calls = pool.OrderBy(_ => _rng.Next()).Take(count)
-                            .Select(u => (War2Game.FCapture, new uint[] { u.Addr, (uint)to[_rng.Next(to.Count)] })).ToList();
+                            .Select(u => _g.Capture(u.Addr, (uint)to[_rng.Next(to.Count)])).ToList();
             if (_g.Call(calls).All(x => x is null)) throw new InvalidOperationException("the game didn't take it (paused?)");
         }
 
@@ -260,7 +260,7 @@ namespace GameTracker.Services.Native
             var enemies = _g.Enemies();
             if (enemies.Count == 0) throw new InvalidOperationException("there's no enemy to swap with");
             int me = _g.LocalPlayer, them = enemies[_rng.Next(enemies.Count)];
-            foreach (var t in new[] { War2Game.AGold, War2Game.ALumber, War2Game.AOil })
+            foreach (var t in new[] { _g.At.Gold, _g.At.Lumber, _g.At.Oil })
             {
                 uint mine = _g.Resource(t, me), theirs = _g.Resource(t, them);
                 _g.SetResource(t, me, theirs);
@@ -281,8 +281,8 @@ namespace GameTracker.Services.Native
             for (int i = 0; i < count; i++)
             {
                 var at = homes[_rng.Next(homes.Count)];
-                calls.Add((War2Game.FUnitCreate, new uint[] { (uint)Math.Max(0, at.TileX + _rng.Next(-3, 4)), (uint)Math.Max(0, at.TileY + _rng.Next(-3, 4)),
-                                                              War2Game.Critter, War2Game.Neutral, War2Game.ATypeSize + 4u * War2Game.Critter }));
+                calls.Add((_g.At.FnUnitCreate, new uint[] { (uint)Math.Max(0, at.TileX + _rng.Next(-3, 4)), (uint)Math.Max(0, at.TileY + _rng.Next(-3, 4)),
+                                                              War2Game.Critter, War2Game.Neutral, _g.At.TypeSize + 4u * War2Game.Critter }));
             }
             var made = _g.Call(calls);
             if (made.All(m => m is null or 0)) throw new InvalidOperationException("there was no room to put them");
@@ -303,8 +303,8 @@ namespace GameTracker.Services.Native
             var at = near[_rng.Next(near.Count)];
             var type = _g.Race(owner) == 1 ? War2Game.Dragon : War2Game.Gryphon;
             var count = Math.Clamp(Int(a, "count", 1), 1, 5);
-            var calls = Enumerable.Range(0, count).Select(_ => (War2Game.FUnitCreate,
-                new uint[] { at.TileX, at.TileY, type, (uint)owner, War2Game.ATypeSize + 4u * type })).ToList();
+            var calls = Enumerable.Range(0, count).Select(_ => (_g.At.FnUnitCreate,
+                new uint[] { at.TileX, at.TileY, type, (uint)owner, _g.At.TypeSize + 4u * type })).ToList();
             var made = _g.Call(calls);
             foreach (var m in made) if (m is > 0) _spawned.Add(m.Value);
             if (made.All(m => m is null or 0)) throw new InvalidOperationException("there was no room to put it");
@@ -320,7 +320,7 @@ namespace GameTracker.Services.Native
                                         (Get(a, "all") == "1" || !War2Game.IsTownHall(u.Type))).ToList();
             if (pool.Count == 0) throw new InvalidOperationException("they have no building that can fall");
             var count = Math.Clamp(Int(a, "count", 1), 1, 10);
-            var calls = pool.OrderBy(_ => _rng.Next()).Take(count).Select(u => (War2Game.FUnitKill, new[] { u.Addr })).ToList();
+            var calls = pool.OrderBy(_ => _rng.Next()).Take(count).Select(u => (_g.At.FnUnitKill, new[] { u.Addr })).ToList();
             if (_g.Call(calls).All(x => x is null)) throw new InvalidOperationException("the game didn't take it (paused?)");
         }
 
@@ -333,7 +333,7 @@ namespace GameTracker.Services.Native
             foreach (var u in _g.Units())
             {
                 if (!u.Alive || !u.IsMobile || !owners.Contains(u.Owner)) continue;
-                var max = _g.Mem.U16(War2Game.ATypeMaxHp + 2u * u.Type);
+                var max = _g.Mem.U16(_g.At.TypeMaxHp + 2u * u.Type);
                 _g.Mem.W16(u.Addr + 0x22, full ? max : (ushort)1);
                 n++;
             }
@@ -352,7 +352,7 @@ namespace GameTracker.Services.Native
             // The kind they have most of: the biggest flock.
             var pick = mobile.GroupBy(u => (u.Owner, u.Type)).OrderByDescending(g => g.Count()).First().Key;
             var before = mobile.Where(u => u.Owner == pick.Owner && u.Type == pick.Type).Select(u => u.Addr).ToList();
-            var done = _g.Call(War2Game.FConvertType, pick.Owner, pick.Type, War2Game.Critter, 0);
+            var done = _g.Call(_g.At.FnConvertType, pick.Owner, pick.Type, War2Game.Critter, 0);
             if (done is null) throw new InvalidOperationException("the game didn't take it (paused?)");
             // The conversion keeps whatever the unit was doing. A worker on its way back with gold
             // would go on to "drop off cargo" as a critter, and the game stops with "order:1 57 a8".
@@ -368,8 +368,8 @@ namespace GameTracker.Services.Native
             var calls = new List<(uint, uint[])>();
             foreach (var addr in before)
             {
-                calls.Add((War2Game.FCapture, new uint[] { addr, War2Game.Neutral }));
-                calls.Add((War2Game.FSetOrder, new uint[] { addr, 2 }));
+                calls.Add(_g.Capture(addr, War2Game.Neutral));
+                calls.Add((_g.At.FnSetOrder, new uint[] { addr, 2 }));
             }
             _g.Call(calls);
         }
@@ -382,7 +382,7 @@ namespace GameTracker.Services.Native
             var pool = units.Where(u => u.Alive && !u.Inside && u.IsMobile && owners.Contains(u.Owner)).ToList();
             if (pool.Count == 0) throw new InvalidOperationException("they have no units left to lose");
             var victims = pool.OrderBy(_ => _rng.Next()).Take(count).ToList();
-            var done = _g.Call(victims.Select(v => (War2Game.FUnitKill, new[] { v.Addr })).ToList());
+            var done = _g.Call(victims.Select(v => (_g.At.FnUnitKill, new[] { v.Addr })).ToList());
             if (done.All(d => d is null)) throw new InvalidOperationException("the game didn't take it (paused?)");
         }
 
@@ -408,9 +408,9 @@ namespace GameTracker.Services.Native
                 case "firerain": HoldFireRain(r); break;
                 case "reveal": HoldReveal(r); break;
                 case "speed":   // the game puts its own speed back if the menu is opened; ours wins again
-                    var enh = _g.Mem.U32(War2Game.AEnhanced) != 0;
+                    var enh = _g.Mem.U32(_g.At.Enhanced) != 0;
                     var want = Get(r.Args, "mode") == "fast" ? (enh ? 8u : 7u) : (enh ? 0u : 1u);
-                    if (_g.Mem.U32(War2Game.AGameSpeed) != want) _g.Mem.W32(War2Game.AGameSpeed, want);
+                    if (_g.Mem.U32(_g.At.GameSpeed) != want) _g.Mem.W32(_g.At.GameSpeed, want);
                     break;
             }
         }
@@ -418,6 +418,8 @@ namespace GameTracker.Services.Native
         private void End(Running r)
         {
             _running.Remove(r);
+            // The Remaster's match is over: its units and map are gone, so only the mouse and the speed go back.
+            if (_g.Remaster && !_g.HasExited && r.Fx is not ("speed" or "invert_mouse") && !_g.SinglePlayerMatch) return;
             try
             {
                 switch (r.Fx)
@@ -440,7 +442,7 @@ namespace GameTracker.Services.Native
                             _g.Mem.W16(u.Addr + off, 0);
                         break;
                     case "speed":
-                        _g.Mem.W32(War2Game.AGameSpeed, r.SavedSpeed);
+                        _g.Mem.W32(_g.At.GameSpeed, r.SavedSpeed);
                         break;
                     case "reveal":
                         EndReveal(r);
@@ -462,9 +464,9 @@ namespace GameTracker.Services.Native
                 if (!r.Known.Add(u.Addr)) continue;   // seen before: not new
                 if (!u.Alive || !u.IsMobile || u.Type == War2Game.EyeOfKilrogg || _spawned.Contains(u.Addr)) continue;
                 if (u.Owner == local && enemies.Count > 0)
-                    calls.Add((War2Game.FCapture, new[] { u.Addr, (uint)enemies[_rng.Next(enemies.Count)] }));
+                    calls.Add(_g.Capture(u.Addr, (uint)enemies[_rng.Next(enemies.Count)]));
                 else if (enemies.Contains(u.Owner))
-                    calls.Add((War2Game.FCapture, new[] { u.Addr, (uint)local }));
+                    calls.Add(_g.Capture(u.Addr, (uint)local));
             }
             // Slots that were freed may be filled again by the next unit, which is new.
             var alive = units.Select(u => u.Addr).ToHashSet();
@@ -475,10 +477,10 @@ namespace GameTracker.Services.Native
         // Fog: 0 is clear, 16 is never seen. The seen mask has a player's bit clear where they see now.
         private void HoldBlind(Running r)
         {
-            var n = _g.Mem.U16(War2Game.AMapSize);
+            var n = _g.Mem.U16(_g.At.MapSize);
             if (n == 0 || n > 128) return;
             var cells = n * n;
-            var seenAt = _g.Mem.U32(War2Game.AFogSeen);
+            var seenAt = _g.Mem.U32(_g.At.FogSeen);
             var seen = _g.Mem.Read(seenAt, cells);
 
             if (Get(r.Args, "side", "player") == "enemy")
@@ -493,7 +495,7 @@ namespace GameTracker.Services.Native
 
             // The player's map goes black again everywhere their units can't see right now.
             var bit = (byte)(1 << _g.LocalPlayer);
-            uint visAt = _g.Mem.U32(War2Game.AFogVisible), explAt = _g.Mem.U32(War2Game.AFogExplored);
+            uint visAt = _g.Mem.U32(_g.At.FogVisible), explAt = _g.Mem.U32(_g.At.FogExplored);
             var vis = _g.Mem.Read(visAt, cells);
             var expl = _g.Mem.Read(explAt, cells);
             bool changed = false;
@@ -525,8 +527,9 @@ namespace GameTracker.Services.Native
         private void HoldRandomSelect(Running r)
         {
             var local = _g.LocalPlayer;
-            var raw = _g.Mem.Read(War2Game.ALocalSelected, 36);
-            var sel = Enumerable.Range(0, 9).Select(i => BitConverter.ToUInt32(raw, i * 4)).Where(p => p != 0).ToArray();
+            int slots = _g.At.SelectedSlots;
+            var raw = _g.Mem.Read(_g.At.LocalSelected, slots * 4);
+            var sel = Enumerable.Range(0, slots).Select(i => BitConverter.ToUInt32(raw, i * 4)).Where(p => p != 0).ToArray();
             if (sel.Length == 0 || sel.SequenceEqual(r.OurSelection)) return;
 
             var own = _g.Units().Where(u => u.Alive && u.Owner == local).ToList();
@@ -540,13 +543,13 @@ namespace GameTracker.Services.Native
                 _g.Mem.W8(u.Addr + 0x1F, (byte)(_g.Mem.U8(u.Addr + 0x1F) & ~0x20));
             _g.Mem.W8(pick + 0x1F, (byte)(_g.Mem.U8(pick + 0x1F) | 0x20));
 
-            var list = new byte[36];
+            var list = new byte[slots * 4];
             BitConverter.GetBytes(pick).CopyTo(list, 0);
-            _g.Mem.Write(War2Game.ALocalSelected, list);
+            _g.Mem.Write(_g.At.LocalSelected, list);
             var done = _g.Call(new List<(uint, uint[])>
             {
-                (War2Game.FSelect, new uint[] { 1, War2Game.ALocalSelected }),
-                (War2Game.FStatusRedraw, Array.Empty<uint>()),
+                (_g.At.FnSelect, new uint[] { 1, _g.At.LocalSelected }),
+                (_g.At.FnStatusRedraw, Array.Empty<uint>()),
             });
             RedrawMap();   // buildings are kept drawn, boxes and all
             if (done[0] != null) r.OurSelection = new[] { pick };
@@ -569,14 +572,14 @@ namespace GameTracker.Services.Native
         {
             if (DateTime.UtcNow < r.Next) return;
             r.Next = DateTime.UtcNow.AddSeconds(Math.Max(1, Int(r.Args, "every", 3)));
-            var n = _g.Mem.U16(War2Game.AMapSize);
+            var n = _g.Mem.U16(_g.At.MapSize);
             if (n == 0) return;
             // Somewhere the player has units now and then, so it isn't always black fog.
             var mine = _g.Units().Where(u => u.Alive && u.Owner == _g.LocalPlayer && !u.Inside).ToList();
             int x, y;
             if (mine.Count > 0 && _rng.Next(3) == 0) { var u = mine[_rng.Next(mine.Count)]; x = u.TileX - 7; y = u.TileY - 5; }
             else { x = _rng.Next(n); y = _rng.Next(n); }
-            _g.Call(War2Game.FSetCamera, (uint)Math.Max(0, x), (uint)Math.Max(0, y));   // it clamps to the map itself
+            _g.Call(_g.At.FnSetCamera, (uint)Math.Max(0, x), (uint)Math.Max(0, y));   // it clamps to the map itself
         }
 
         // ---- the taxman: gold off every few seconds
@@ -587,7 +590,7 @@ namespace GameTracker.Services.Native
             r.Next = DateTime.UtcNow.AddSeconds(Math.Max(1, Int(r.Args, "every", 10)));
             var amount = Int(r.Args, "amount", 500);
             foreach (var p in Players(Get(r.Args, "side", "player")))
-                _g.SetResource(War2Game.AGold, p, (uint)Math.Max(0, (long)_g.Resource(War2Game.AGold, p) - amount));
+                _g.SetResource(_g.At.Gold, p, (uint)Math.Max(0, (long)_g.Resource(_g.At.Gold, p) - amount));
         }
 
         // ---- fire from the sky: blasts on a side's units, with the game's own damage
@@ -608,10 +611,10 @@ namespace GameTracker.Services.Native
             for (int i = 0; i < Math.Clamp(Int(r.Args, "strikes", 3), 1, 8); i++)
             {
                 var at = pool[_rng.Next(pool.Count)];
-                calls.Add((War2Game.FBulletCreate, new uint[] { at.TileX * 32u + 16, at.TileY * 32u + 16, 23 }));
+                calls.Add((_g.At.FnBulletCreate, new uint[] { at.TileX * 32u + 16, at.TileY * 32u + 16, 23 }));
                 if (blamed.Addr == 0) continue;
                 foreach (var v in pool.Where(v => Math.Abs(v.TileX - at.TileX) <= 1 && Math.Abs(v.TileY - at.TileY) <= 1))
-                    calls.Add((War2Game.FDamage, new[] { blamed.Addr, v.Addr, dmg }));
+                    calls.Add((_g.At.FnDamage, new[] { blamed.Addr, v.Addr, dmg }));
             }
             _g.Call(calls);
         }
@@ -619,11 +622,11 @@ namespace GameTracker.Services.Native
         // ---- the whole map in view: fog cleared and the player's bit off the "can't see" mask
         private void HoldReveal(Running r)
         {
-            var n = _g.Mem.U16(War2Game.AMapSize);
+            var n = _g.Mem.U16(_g.At.MapSize);
             if (n == 0 || n > 128) return;
             var cells = n * n;
             var bit = (byte)(1 << _g.LocalPlayer);
-            uint visAt = _g.Mem.U32(War2Game.AFogVisible), explAt = _g.Mem.U32(War2Game.AFogExplored), seenAt = _g.Mem.U32(War2Game.AFogSeen);
+            uint visAt = _g.Mem.U32(_g.At.FogVisible), explAt = _g.Mem.U32(_g.At.FogExplored), seenAt = _g.Mem.U32(_g.At.FogSeen);
             var seen = _g.Mem.Read(seenAt, cells);
             bool any = false;
             for (int i = 0; i < cells; i++) if ((seen[i] & bit) != 0) { seen[i] = (byte)(seen[i] & ~bit); any = true; }
@@ -641,10 +644,10 @@ namespace GameTracker.Services.Native
         // marks those again as their units look about).
         private void EndReveal(Running r)
         {
-            var n = _g.Mem.U16(War2Game.AMapSize);
+            var n = _g.Mem.U16(_g.At.MapSize);
             if (r.SavedExpl == null || r.SavedVis == null || n * n != r.SavedExpl.Length) return;
-            _g.Mem.Write(_g.Mem.U32(War2Game.AFogExplored), r.SavedExpl);
-            _g.Mem.Write(_g.Mem.U32(War2Game.AFogVisible), r.SavedVis);
+            _g.Mem.Write(_g.Mem.U32(_g.At.FogExplored), r.SavedExpl);
+            _g.Mem.Write(_g.Mem.U32(_g.At.FogVisible), r.SavedVis);
             RedrawMap();
         }
 
@@ -654,8 +657,9 @@ namespace GameTracker.Services.Native
         /// </summary>
         private void RedrawMap()
         {
-            _g.Mem.W16(War2Game.ALastCameraX, 0xFFFF);
-            _g.Call(War2Game.FSetCamera, _g.Mem.U16(War2Game.ACameraX), _g.Mem.U16(War2Game.ACameraY));
+            if (_g.At.LastCameraX == 0) return;   // the Remaster draws the whole view every frame
+            _g.Mem.W16(_g.At.LastCameraX, 0xFFFF);
+            _g.Call(_g.At.FnSetCamera, _g.Mem.U16(_g.At.CameraX), _g.Mem.U16(_g.At.CameraY));
         }
 
         // -----------------------------------------------------------------

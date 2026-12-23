@@ -46,6 +46,7 @@ namespace GameTracker.Views
             DestructiveChk.IsChecked = _working.AllowDestructive;
             AnnounceChk.IsChecked = _working.AnnounceInChat;
             OverlayChk.IsChecked = _working.ShowOnOverlay;
+            War2RemasterChk.IsChecked = _working.War2Remaster;
             CooldownBox.Text = _working.CooldownSeconds.ToString();
             ConcurrentBox.Text = _working.MaxConcurrent.ToString();
             QueueBox.Text = _working.MaxQueue.ToString();
@@ -65,6 +66,18 @@ namespace GameTracker.Views
             DestructiveChk.Click += (_, _) => _working.AllowDestructive = DestructiveChk.IsChecked == true;
             AnnounceChk.Click += (_, _) => _working.AnnounceInChat = AnnounceChk.IsChecked == true;
             OverlayChk.Click += (_, _) => _working.ShowOnOverlay = OverlayChk.IsChecked == true;
+            War2RemasterChk.Click += (_, _) =>
+            {
+                if (War2RemasterChk.IsChecked == true &&
+                    MessageBox.Show(this,
+                        "This changes Warcraft II Remastered's memory while you play. You're signed in to Battle.net when you do, " +
+                        "and Blizzard's terms don't allow changing the game, even in single-player. They could suspend your whole " +
+                        "Battle.net account.\n\nEffects only go in during single-player games and stay off in multiplayer. " +
+                        "Nothing is hidden from Blizzard.\n\nThe GOG copy of Warcraft II has the same effects without that sign-in.\n\nTurn it on anyway?",
+                        "Warcraft II Remastered", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    War2RemasterChk.IsChecked = false;
+                _working.War2Remaster = War2RemasterChk.IsChecked == true;
+            };
             VoteChk.Click += (_, _) => _working.ChaosVote = VoteChk.IsChecked == true;
 
             PokeGameBox.ItemsSource = _pokeGames;

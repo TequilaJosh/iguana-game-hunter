@@ -19,7 +19,49 @@ namespace GameTracker.Services
         private static readonly object Gate = new();
 
         public static string Key(string platform, string user) =>
-            (platform ?? "").ToLowerInvariant() + "|" + (user ?? "").Trim().ToLowerInvariant();
+            Plain((platform ?? "").ToLowerInvariant() + "|" + (user ?? "").Trim().ToLowerInvariant());
+
+        /// <summary>
+        /// One spelling for names that look the same. TikTok sends an emoji in a name with or
+        /// without an invisible "draw this in colour" mark (U+FE0F) depending on where the name
+        /// came from, and an accented letter can be one character or two; each spelling used to
+        /// be a viewer of its own, with a balance of its own.
+        /// </summary>
+        public static string Plain(string? s)
+        {
+            s ??= string.Empty;
+            bool ascii = true;
+            foreach (var c in s) if (c > 127) { ascii = false; break; }
+            if (ascii) return s;
+            s = s.Replace("\uFE0F", "").Replace("\uFE0E", "");
+            try { return s.Normalize(System.Text.NormalizationForm.FormC); }
+            catch (ArgumentException) { return s; }   // half an emoji: leave it as it came
+        }
+
+        /// <summary>The same viewer name, whatever the case and however its emoji were sent.</summary>
+        public static bool SameName(string? a, string? b) =>
+            string.Equals(Plain(a).Trim(), Plain(b).Trim(), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Records saved under two spellings of one name, put together under one.
+        /// <paramref name="joined"/> hears about each record that was added to another.
+        /// </summary>
+        public static Dictionary<string, T> JoinSpellings<T>(Dictionary<string, T> saved, Func<T, T, T> join,
+                                                             Action<string, T, T>? joined = null)
+        {
+            var result = new Dictionary<string, T>();
+            foreach (var (old, value) in saved)
+            {
+                var key = Plain(old);
+                if (result.TryGetValue(key, out var have))
+                {
+                    result[key] = join(have, value);
+                    joined?.Invoke(key, value, result[key]);
+                }
+                else result[key] = value;
+            }
+            return result;
+        }
 
         private static Dictionary<string, long> Load()
         {
@@ -32,6 +74,7 @@ namespace GameTracker.Services
                     : new Dictionary<string, long>();
             }
             catch { _points = new Dictionary<string, long>(); }
+            _points = JoinSpellings(_points, (a, b) => a + b);
             return _points;
         }
 

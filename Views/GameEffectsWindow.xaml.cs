@@ -47,7 +47,6 @@ namespace GameTracker.Views
             AnnounceChk.IsChecked = _working.AnnounceInChat;
             OverlayChk.IsChecked = _working.ShowOnOverlay;
             War2RemasterChk.IsChecked = _working.War2Remaster;
-            CooldownBox.Text = _working.CooldownSeconds.ToString();
             ConcurrentBox.Text = _working.MaxConcurrent.ToString();
             QueueBox.Text = _working.MaxQueue.ToString();
             RewindBox.Text = _working.RewindSeconds.ToString();
@@ -579,7 +578,6 @@ namespace GameTracker.Views
 
         private void ApplyNumbers()
         {
-            _working.CooldownSeconds = ReadInt(CooldownBox.Text, _working.CooldownSeconds, 0, 3600);
             _working.MaxConcurrent = ReadInt(ConcurrentBox.Text, _working.MaxConcurrent, 1, 12);
             _working.MaxQueue = ReadInt(QueueBox.Text, _working.MaxQueue, 0, 50);
             _working.RewindSeconds = ReadInt(RewindBox.Text, _working.RewindSeconds, 0, 60);
@@ -636,7 +634,6 @@ namespace GameTracker.Views
                 _opt = opt;
                 _enabled = opt.Enabled;
                 _seconds = opt.Seconds > 0 ? opt.Seconds.ToString("0.#") : (def.Timed ? def.Seconds.ToString("0.#") : "");
-                _cooldown = opt.CooldownSeconds >= 0 ? opt.CooldownSeconds.ToString() : "";
                 _args = opt.Args.Length > 0 ? opt.Args : def.ArgsHint;
             }
 
@@ -654,9 +651,6 @@ namespace GameTracker.Views
             private string _seconds;
             public string Seconds { get => _seconds; set { _seconds = value; Raise(); } }
 
-            private string _cooldown;
-            public string Cooldown { get => _cooldown; set { _cooldown = value; Raise(); } }
-
             private string _args;
             public string Args { get => _args; set { _args = value; Raise(); } }
 
@@ -673,8 +667,6 @@ namespace GameTracker.Views
 
                 var seconds = double.TryParse(Seconds, out var s) && s > 0 ? s : 0;
                 _opt.Seconds = Math.Abs(seconds - _def.Seconds) < 0.001 ? 0 : seconds;
-
-                _opt.CooldownSeconds = int.TryParse(Cooldown, out var c) && c >= 0 ? c : -1;
 
                 var args = (Args ?? string.Empty).Trim();
                 _opt.Args = args == _def.ArgsHint ? string.Empty : args;

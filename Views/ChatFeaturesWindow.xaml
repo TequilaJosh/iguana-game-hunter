@@ -395,7 +395,7 @@
                         <TextBlock Text="seconds between redeems" Style="{StaticResource Lbl}" Margin="6,0,0,0"/>
                     </StackPanel>
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"
-                               Text="One cooldown for every kind of redeem: point and 💎 redeems, Tavern Control effects and sound alerts. After any of them goes through, nobody can redeem anything until this many seconds have passed. Someone who tries is told how long is left and isn't charged; a redeem that gets refunded doesn't start the cooldown. People on the never-charge list skip it. 0 = off."/>
+                               Text="One cooldown for every kind of redeem: point and 💎 redeems, Tavern Control effects and sound alerts. After any of them goes through, nobody can redeem anything, the same one again included, until this many seconds have passed. Someone who tries is told how long is left and isn't charged; a redeem that gets refunded doesn't start the cooldown. People on the never-charge list skip it. 0 = off."/>
                     <ItemsControl x:Name="RedeemList">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

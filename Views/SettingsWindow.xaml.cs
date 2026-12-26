@@ -430,7 +430,7 @@ namespace GameTracker.Views
                  "emulator and does the work.");
             Step(1, "You need: BizHawk on this PC (built against 2.9/2.10, tested in the real emulator on 2.11), Game Hunter running at the same time, and a ROM open in BizHawk. Any system BizHawk emulates works — NES, SNES, N64, GB/GBC/GBA, Genesis, PS1 and the rest.");
             Step(2, "Nothing goes near the internet. The script only ever calls 127.0.0.1 — your own machine — and it is always the emulator that calls out; Game Hunter never reaches into BizHawk. With Game Hunter closed the script just idles.");
-            Step(3, "Everything is set up in one place: Settings → 🕹 Tavern Control → 🎮 Game Effects. Master switch, which effects chat may use, how long they last, cooldowns, how many at once, the chaos timer, and per-game memory pokes.");
+            Step(3, "Everything is set up in one place: Settings → 🕹 Tavern Control → 🎮 Game Effects. Master switch, which effects chat may use, how long they last, how many at once, the chaos timer, and per-game memory pokes.");
             Step(4, "Nothing can happen until you tick \"let chat touch the game\" at the top of that window. It starts off.");
 
             Section("Chat plays the game — hooking up BizHawk (one-time)");
@@ -444,8 +444,8 @@ namespace GameTracker.Views
             Step(8, "Test before you go live: the ▶ button beside any effect in the editor fires it for real — even with the master switch still off and the effect unticked, cooldowns ignored — so you can try everything before chat can touch anything. Watch what it does to your game, then decide whether chat gets it. Chat itself needs the master switch ticked.");
 
             Section("Chat plays the game — the effects, one by one");
-            Body("Thirty-one built-in effects. Each row in the editor has its own tick (on/off), duration in seconds, " +
-                 "cooldown (blank = use the global one) and options box. Options are k=v pairs separated by commas, " +
+            Body("Thirty-one built-in effects. Each row in the editor has its own tick (on/off), duration in seconds " +
+                 "and options box. Options are k=v pairs separated by commas, " +
                  "and the grey text in the box is what it does by default — leave it alone and it follows the app.");
             Step(1, "Controller: Invert controls (the whole d-pad), Mirror left/right (subtler, somehow worse), Take a button away (btn=A), Hold a button down (btn=B), Drunk mode (random extra presses), Input lag (frames=6), Drop the controller (nothing gets through — short on purpose), Swap the buttons (A and B trade jobs, X and Y too), Button mash (btn=A — pressed over and over, jump jump jump), Can't stop running (dir=Right — that way is held and the way back is gone; add run=B to hold run too).");
             Step(2, "Button names are BizHawk's own, spelled the way BizHawk spells them in its controller config: A, B, X, Y, L, R, Start, Select, Up, Down, Left, Right (and the likes of Z, C-Up on an N64 pad).");
@@ -463,7 +463,7 @@ namespace GameTracker.Views
             Step(1, "Settings → Chat → ⚙ Features → Point redeems. Every redeem row has a game-effect box: pick an effect, and optionally give this redeem its own duration and options.");
             Step(2, "A redeem can do both at once — play its video and invert the controls. The game effect happens immediately, while the viewer still remembers typing it, even if a video is queued ahead of it.");
             Step(3, "Set the point cost as usual (0 = free), and tick \"mid-sentence\" if you want it to fire on a word in any message instead of a typed command. Or give it a 💎 price to make it a premium-coin redeem — paid for with subs and gifts, and only ever fired by typing the command.");
-            Step(4, "Cooldowns are per effect, not per viewer: one global number, plus an override on any row. Your own hotkey redeems ignore cooldowns entirely.");
+            Step(4, "There is one cooldown for every redeem: Chat Features → \"Global cooldown\". The same effect can be bought again as soon as it has passed; 0 = straight away. Your own hotkey redeems ignore it.");
             Step(5, "\"At once\" caps the timed effects that can run together. Buy one over the cap and it waits in line (\"Line\", 10 to start with) and starts by itself when there's room; the viewer is told their place. One that never gets to start — Stop everything, BizHawk closed, 10 minutes waiting, or switched off meanwhile — is refunded. Line 0 turns the line off: over the cap is turned down and refunded at once.");
             Step(6, "With \"say in chat what fired\" ticked, each one gets a line in the chat the viewer used: 🎮 @someone set off Invert controls for 15s.");
             Step(7, "If BizHawk isn't connected, or no game is loaded, or the effect is switched off, the viewer is told why — and a redeem that was only ever about the game refunds their points (or premium coins). One that also plays a video or sound keeps the cost, since it still has something to show for itself.");
@@ -476,7 +476,7 @@ namespace GameTracker.Views
             Step(3, "▶ fires one for real and free, so you can see what it does before chat can. It only works when that game is open in BizHawk. Rows named (test me) haven't been seen working yet and come switched off — try them, then tick the ones that behave.");
             Step(4, "Viewers type !effects to see what's on sale for the game you're playing, with prices, then type the command. Points or gems come off first; if the effect can't happen (BizHawk closed, cooldown, too many running) they get them back and are told why.");
             Step(5, "Gem prices need premium coins switched on (Features → Points & Redeems → PREMIUM COINS). With them off, gem-priced effects are left off the !effects list and can't be bought.");
-            Step(6, "The Game Effects switches still rule: \"Let chat touch the game\" must be on, and cooldowns, \"how many at once\" and \"say what fired in chat\" apply here too. A redeem on the same command as an effect wins, so nothing you set up before changes.");
+            Step(6, "The Game Effects switches still rule: \"Let chat touch the game\" must be on, and the global cooldown, \"how many at once\" and \"say what fired in chat\" apply here too. A redeem on the same command as an effect wins, so nothing you set up before changes.");
             Step(7, "King's Field (USA, the one sold here as plain \"King's Field\", SLUS-00158): full heal, hurt, down to 1 HP, refill or drain MP, give or take 500 gold, and 30 seconds of blindness (the screen flickers dark) are on — all tried in BizHawk. The weapon and magic gauges, poison/curse/slow/paralyse, cure, invincibility, see-hidden-doors and potions are (test me): they come from cheat-code lists — ▶ each one before going live.");
             Step(8, "The other PlayStation games are the ones on Crowd Control's list: Symphony of the Night, Mega Man 8, Mega Man X4, Mega Man Legends, Pepsiman, Rayman, Resident Evil, Spyro the Dragon and Tony Hawk's Pro Skater 2 — US discs, except Pepsiman, which only came out in Japan. Symphony of the Night has been tried in BizHawk: HP, MP, hearts, gold, subweapons and poison work. The others haven't been tried in the game yet. Health, lives, money and the like are on where two sources agree; the rest is (test me), and Pepsiman, Resident Evil and Tony Hawk 2 are (test me) throughout.");
             Step(9, "Game Boy, Game Boy Color and Game Boy Advance: Pokémon Red / Blue, Crystal, FireRed, LeafGreen, Ruby, Sapphire and Emerald; Link's Awakening DX, Oracle of Ages and Seasons, The Minish Cap, A Link to the Past and the Classic NES Zelda and Zelda II; Metroid Fusion and Zero Mission; Castlevania Aria of Sorrow, Harmony of Dissonance and Circle of the Moon; Super Mario Advance 2 and 4; Mario & Luigi: Superstar Saga; Wario Land 4; Kirby & The Amazing Mirror and Nightmare in Dream Land; Sonic Advance 1, 2 and 3; Mega Man Zero 2, 3 and 4; Final Fantasy IV, V, VI and Tactics Advance; Golden Sun and The Lost Age; Advance Wars 1 and 2; and Fire Emblem (Blazing Blade), The Sacred Stones and the Andaron Saga and Rebellion Saga hacks. Each was tried in BizHawk on the US (or USA/Europe) dump its note names: money, health, lives, ammo, items, power-ups, status and battle effects, by what each game has.");
@@ -554,7 +554,7 @@ namespace GameTracker.Views
             Step(2, "\"Script running, no game loaded\": the script is talking to the app but BizHawk is sitting on its menu. Open a ROM.");
             Step(3, "The Lua Console says BizHawk's web connection is switched off: BizHawk was started without the --url_post flag, so nothing the script sends gets out. Close BizHawk and use \"▶ Start BizHawk\", or add the flag to your shortcut (see hooking up, step 6).");
             Step(4, "\"⚠ didn't work: …\" beside the status: the emulator tried and couldn't — a bad address or domain in a poke, or a switch that core doesn't have. Hover it for the whole reason.");
-            Step(5, "A redeem does nothing: check the master switch, then the effect's own tick, then its cooldown, then \"how many at once\", and finally — for Reset the game — \"allow destructive effects\". The viewer's reply says which it was.");
+            Step(5, "A redeem does nothing: check the master switch, then the effect's own tick, then the global cooldown, then \"how many at once\", and finally — for Reset the game — \"allow destructive effects\". The viewer's reply says which it was.");
             Step(6, "The Lua Console says comm is nil (or similar): your BizHawk is too old for the HTTP calls the script needs. Update BizHawk.");
             Step(7, "The game stutters while this is running: almost always the port. The script talks to one port and one address; if the app has moved, every poll pays for a failed connection first. Save the script again from the editor so it picks the new port up.");
             Step(8, "An effect seemed to stick: the script ends anything it is running by itself if the app goes quiet, and tidies up completely when BizHawk closes. \"Stop everything\" / 🔇 clears the lot by hand.");
@@ -586,7 +586,10 @@ namespace GameTracker.Views
             Section("Stream stats & recap");
             Img("stats.png");
             Step(1, "Chat window → 📊 Stats: uptime, messages, unique chatters, top 5 chatters, games played, redeems, requests, and points handed out — live.");
-            Step(2, "\"Copy recap\" puts a ready-to-paste summary on your clipboard for Discord or socials at the end of stream.");
+            Step(2, "\"Copy\" puts a ready-to-paste summary on your clipboard for Discord or socials, and \"Share to Discord\" posts it for you.");
+            Step(3, "Forgot to share one? Pick an earlier stream from the list at the top of Stats, then copy or share it as usual; its date goes in the recap. The last 100 streams are kept. A new stream starts when you open the app, or when chat picks up again after 4 quiet hours.");
+            Step(4, "\"📈 Graphs\" in Stats shows your numbers from stream to stream; point at a bar for its date and value. Tick \"Sample data\" for made-up streams to take screenshots of: Stats shows them too, nothing is saved, and yours come back when you untick it.");
+            Step(5, "Let viewers see the graphs: Settings → Overlay → \"Copy graphs URL\", added to OBS as a Browser source. Add ?view=one for one big graph at a time.");
 
             Section("Hotkeys");
             Step(1, "Settings → Hotkeys: click any box, press a key combo, done. All hotkeys work globally, even mid-game.");
@@ -605,7 +608,7 @@ namespace GameTracker.Views
             Step(1, "Settings → Chat → 🎁 Gift Alerts: add tiers by coin value. When a gift arrives, the highest tier its value reaches plays its sound (and optional confetti/fireworks/shake). Example: a small gift plays a chime, a 1000-coin gift sets off fireworks.");
             Step(2, "Two ways to show it. (a) Activity Feed — a live scrolling list: open the overlay with ?edit, tick \"Activity Feed\", drag it where you like; new gifts/follows/subs/raids/redeems slide in. (b) Activity Ticker — a separate banner (Settings → Overlay → \"Copy ticker URL\") that shows the latest of each and swaps the name in place. Add the ticker URL as its own OBS Browser source, then click \"Copy editor URL\", open it in a browser, and design the ticker live — pick slots with checkboxes, set size, scroll direction & speed, position, colour and opacity. Changes save and update OBS instantly, exactly like the main overlay's edit mode.");
             Step(3, "Gifts, follows and subs are also tallied in Stream Stats and included in the recap.");
-            Step(4, "Share the recap to Discord: open Stream Stats → \"📤 Share to Discord\". It posts through the companion bot (into your recap/tavern/clips channel) or a webhook if that's all you've set. Admins can pick the recap channel in Discord with !gh setup recapchannel.");
+            Step(4, "Share the recap to Discord: open Stream Stats → \"📤 Share to Discord\". It goes as a picture in your theme's colours: the numbers graphed against your earlier streams, with top chatters and gifters. It posts through the companion bot (into your recap/tavern/clips channel) or a webhook if that's all you've set. Admins can pick the recap channel in Discord with !gh setup recapchannel.");
             Step(5, "Gift/follow/sub detection reads Social Stream Ninja's event data; if a gift ever doesn't trigger, a diagnostic log at %AppData%\\LazerGuanas Game Hunter\\events-debug.log captures the raw event so mappings can be tuned.");
 
             Section("Bot update announcements (Discord)");
@@ -936,6 +939,13 @@ namespace GameTracker.Views
             var url = OverlayUrl + "effects";
             try { Clipboard.SetText(url); OverlayStatus.Text = "Copied: " + url + " — add as a transparent OBS Browser source."; }
             catch { /* clipboard can be momentarily locked */ }
+        }
+
+        private void CopyHistoryUrl_Click(object sender, RoutedEventArgs e)
+        {
+            var url = OverlayUrl + "history";
+            try { Clipboard.SetText(url); OverlayStatus.Text = "Copied: " + url + " — add as its own OBS Browser source, 1280 x 720."; }
+            catch { OverlayStatus.Text = "Couldn't reach the clipboard — the URL is " + url; }
         }
 
         private void CopyGameFxUrl_Click(object sender, RoutedEventArgs e)

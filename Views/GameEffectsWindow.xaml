@@ -147,11 +147,6 @@
 
             <!-- Numbers -->
             <WrapPanel Grid.Row="4" Margin="14,6,14,0">
-                <TextBlock Text="Cooldown" Foreground="{DynamicResource ThemeTextDim}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,8"/>
-                <TextBox x:Name="CooldownBox" Width="50" Style="{StaticResource InputBox}" Margin="0,0,4,8"
-                         ToolTip="Seconds before the same effect can be bought again"/>
-                <TextBlock Text="s" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" VerticalAlignment="Center" Margin="0,0,18,8"/>
-
                 <TextBlock Text="At once" Foreground="{DynamicResource ThemeTextDim}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,8"/>
                 <TextBox x:Name="ConcurrentBox" Width="40" Style="{StaticResource InputBox}" Margin="0,0,18,8"
                          ToolTip="How many timed effects may run at the same time"/>
@@ -190,15 +185,13 @@
                             <ColumnDefinition Width="30"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="60"/>
-                            <ColumnDefinition Width="60"/>
                             <ColumnDefinition Width="130"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="ON" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold"/>
                         <TextBlock Grid.Column="1" Text="EFFECT" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold"/>
                         <TextBlock Grid.Column="2" Text="SECS" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold"/>
-                        <TextBlock Grid.Column="3" Text="COOL" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold"/>
-                        <TextBlock Grid.Column="4" Text="OPTIONS" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold"/>
+                        <TextBlock Grid.Column="3" Text="OPTIONS" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold"/>
                     </Grid>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="EffectList">
@@ -208,7 +201,6 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="30"/>
                                             <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="60"/>
                                             <ColumnDefinition Width="60"/>
                                             <ColumnDefinition Width="130"/>
                                             <ColumnDefinition Width="Auto"/>
@@ -222,13 +214,10 @@
                                         <TextBox Grid.Column="2" Text="{Binding Seconds, UpdateSourceTrigger=PropertyChanged}"
                                                  Style="{StaticResource InputBox}" Margin="0,0,6,0" VerticalAlignment="Center"
                                                  IsEnabled="{Binding Timed}" ToolTip="How long it lasts. Blank or 0 = the usual."/>
-                                        <TextBox Grid.Column="3" Text="{Binding Cooldown, UpdateSourceTrigger=PropertyChanged}"
-                                                 Style="{StaticResource InputBox}" Margin="0,0,6,0" VerticalAlignment="Center"
-                                                 ToolTip="Its own cooldown in seconds. Blank = use the one above."/>
-                                        <TextBox Grid.Column="4" Text="{Binding Args, UpdateSourceTrigger=PropertyChanged}"
+                                        <TextBox Grid.Column="3" Text="{Binding Args, UpdateSourceTrigger=PropertyChanged}"
                                                  Style="{StaticResource InputBox}" Margin="0,0,6,0" VerticalAlignment="Center"
                                                  ToolTip="{Binding ArgsHint}"/>
-                                        <Button Grid.Column="5" Content="&#9654;" Tag="{Binding}" Click="TestEffect_Click"
+                                        <Button Grid.Column="4" Content="&#9654;" Tag="{Binding}" Click="TestEffect_Click"
                                                 Style="{StaticResource SmallBtn}" Margin="0" ToolTip="Try it in the game right now"/>
                                     </Grid>
                                 </DataTemplate>

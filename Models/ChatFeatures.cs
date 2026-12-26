@@ -99,7 +99,7 @@ namespace GameTracker.Models
         {
             var name = (user ?? string.Empty).Trim().TrimStart('@');
             return name.Length > 0 && FreeUsers.Any(u =>
-                string.Equals((u ?? string.Empty).Trim().TrimStart('@'), name, StringComparison.OrdinalIgnoreCase));
+                Services.PointsService.SameName((u ?? string.Empty).Trim().TrimStart('@'), name));
         }
         public int PointsIntervalMinutes { get; set; } = 5;
         public int PointsPerInterval { get; set; } = 25;

@@ -36,6 +36,12 @@ namespace GameTracker.Services.Chat
                     : new Dictionary<string, Entry>();
             }
             catch { _map = new Dictionary<string, Entry>(); }
+            // The same name spelled two ways: the later visit, and the longer streak.
+            _map = PointsService.JoinSpellings(_map, (a, b) => new Entry
+            {
+                LastDay = string.CompareOrdinal(a.LastDay, b.LastDay) >= 0 ? a.LastDay : b.LastDay,
+                Streak = Math.Max(a.Streak, b.Streak),
+            });
             return _map;
         }
 

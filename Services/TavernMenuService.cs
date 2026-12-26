@@ -327,7 +327,7 @@ namespace GameTracker.Services
                 cur = cur,
                 secs = Math.Max(0, secs),
                 fired = fired.HasValue ? new DateTimeOffset(fired.Value, TimeSpan.Zero).ToUnixTimeMilliseconds() : 0,
-                cd = Math.Max(0, GameEffectService.CooldownWindow(effectId)),
+                cd = GameEffectService.CooldownWindow,
             };
         }
     }

@@ -19,11 +19,14 @@ import { log } from './logger.js';
  */
 export function startIngestServer(client) {
   const app = express();
-  app.use(express.json({ limit: '16kb' }));
+  // Everything is small except a recap, which can carry a picture (read below, once the token checks out).
+  const smallJson = express.json({ limit: '16kb' });
+  const recapJson = express.json({ limit: '6mb' });
+  app.use((req, res, next) => (req.path === '/recap' ? next() : smallJson(req, res, next)));
 
   // `build` marks which code is live — bump it with notable deploys so /health confirms
   // the running version (helps catch "pushed but not deployed").
-  app.get('/health', (_req, res) => res.json({ ok: true, build: 'gather5-combat-voice-2026-08-24', uptime: Math.round(process.uptime()) }));
+  app.get('/health', (_req, res) => res.json({ ok: true, build: 'recap-picture-2026-12-26', uptime: Math.round(process.uptime()) }));
 
   // Public Tavern Tales player guide (no auth) — a shareable HTML page.
   app.get('/guide', (_req, res) => res.type('html').send(guideHtml()));
@@ -66,16 +69,20 @@ export function startIngestServer(client) {
   });
 
   // Stream recap sharing: Game Hunter posts its end-of-stream summary here.
-  app.post('/recap', async (req, res) => {
+  // Optional: a PNG of it (base64) to show in place of the text, and the streamer's accent colour.
+  app.post('/recap', (req, res, next) => {
     const header = req.get('authorization') || '';
     const token = header.replace(/^Bearer\s+/i, '') || req.get('x-ingest-token') || '';
     const guildId = findGuildByToken(token);
     if (!guildId) return res.status(401).json({ ok: false, error: 'unknown ingest token' });
-
-    const { recap } = req.body || {};
+    req.guildId = guildId;
+    recapJson(req, res, next);
+  }, async (req, res) => {
+    const guildId = req.guildId;
+    const { recap, image, accent } = req.body || {};
     if (!recap || !String(recap).trim()) return res.status(400).json({ ok: false, error: 'need "recap"' });
 
-    const ok = await postRecap(client, guildId, String(recap)).catch((e) => {
+    const ok = await postRecap(client, guildId, String(recap), { image, accent }).catch((e) => {
       log.error('postRecap failed:', e);
       return false;
     });

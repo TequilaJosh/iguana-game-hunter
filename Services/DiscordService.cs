@@ -10,6 +10,9 @@ namespace GameTracker.Services
     {
         private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
+        // Pictures: more time, for a slow upload while streaming.
+        private static readonly HttpClient _upload = new() { Timeout = TimeSpan.FromSeconds(45) };
+
         public static bool LooksLikeWebhook(string? url)
         {
             url = (url ?? string.Empty).Trim();
@@ -74,8 +77,10 @@ namespace GameTracker.Services
         /// <summary>
         /// Post a stream recap to the companion bot's /recap endpoint. The bot renders it as an
         /// embed in the server's tavern/clips channel. Returns false on any failure.
+        /// With a picture (PNG) the bot shows that instead of the text; a bot that doesn't take
+        /// pictures yet turns it down, and gets the text on its own.
         /// </summary>
-        public static async Task<bool> PostRecapToBotAsync(string? ingestUrl, string? token, string recap)
+        public static async Task<bool> PostRecapToBotAsync(string? ingestUrl, string? token, string recap, byte[]? picture = null, string? accent = null)
         {
             ingestUrl = (ingestUrl ?? string.Empty).Trim();
             token = (token ?? string.Empty).Trim();
@@ -86,14 +91,27 @@ namespace GameTracker.Services
             try
             {
                 var recapUrl = new Uri(new Uri(ingestUrl), "/recap");
-                var json = Newtonsoft.Json.JsonConvert.SerializeObject(new { recap });
-                using var req = new HttpRequestMessage(HttpMethod.Post, recapUrl)
+                async Task<System.Net.HttpStatusCode> Send(HttpClient http, object payload)
                 {
-                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
-                };
-                req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
-                var resp = await _http.SendAsync(req);
-                return resp.IsSuccessStatusCode;
+                    using var req = new HttpRequestMessage(HttpMethod.Post, recapUrl)
+                    {
+                        Content = new StringContent(Newtonsoft.Json.JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json"),
+                    };
+                    req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
+                    using var resp = await http.SendAsync(req);
+                    return resp.StatusCode;
+                }
+                if (picture is { Length: > 0 })
+                {
+                    try
+                    {
+                        int code = (int)await Send(_upload, new { recap, accent, image = Convert.ToBase64String(picture) });
+                        if (code is >= 200 and < 300) return true;
+                        if (code is not (400 or 413)) return false;   // turned away for another reason: text would be too
+                    }
+                    catch (HttpRequestException) { }   // hung up on the size without answering
+                }
+                return (int)await Send(_http, new { recap }) is >= 200 and < 300;
             }
             catch { return false; }
         }
@@ -160,6 +178,42 @@ namespace GameTracker.Services
                 return hasChannel ? BotTest.Ok : BotTest.NoClipChannel;
             }
             catch { return BotTest.Unreachable; }
+        }
+
+        /// <summary>A recap through a plain webhook: the picture, or the text if there is none or it isn't taken.</summary>
+        public static async Task<bool> PostRecapToWebhookAsync(string? webhookUrl, string recap, byte[]? picture, string? accent)
+        {
+            if (!LooksLikeWebhook(webhookUrl)) return false;
+            if (picture is { Length: > 0 })
+            {
+                try
+                {
+                    using var body = RecapForm(recap, picture, accent);
+                    using var resp = await _upload.PostAsync(webhookUrl!.Trim(), body);
+                    if (resp.IsSuccessStatusCode) return true;
+                }
+                catch (HttpRequestException) { }
+                catch { return false; }   // timed out: it may have arrived, so don't post it twice
+            }
+            return await PostAsync(webhookUrl, recap);
+        }
+
+        /// <summary>Discord's upload form: the message, and the picture its embed points at.</summary>
+        internal static MultipartFormDataContent RecapForm(string recap, byte[] picture, string? accent)
+        {
+            int.TryParse((accent ?? "").TrimStart('#'), System.Globalization.NumberStyles.HexNumber, null, out int color);
+            var message = new
+            {
+                embeds = new[] { new { title = "Stream Recap", color = color & 0xFFFFFF, image = new { url = "attachment://stream-recap.png" } } },
+                attachments = new[] { new { id = 0, filename = "stream-recap.png", description = recap.Length > 1000 ? recap[..1000] : recap } },
+            };
+            var file = new ByteArrayContent(picture);
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            return new MultipartFormDataContent
+            {
+                { new StringContent(Newtonsoft.Json.JsonConvert.SerializeObject(message), Encoding.UTF8, "application/json"), "payload_json" },
+                { file, "files[0]", "stream-recap.png" },
+            };
         }
 
         /// <summary>Fire-and-forget post; returns false if the URL is unusable or the send fails.</summary>

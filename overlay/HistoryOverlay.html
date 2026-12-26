@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Stream history</title>
+<style>
+  :root { --accent: #7cc44a; --surface: #0a1410; --border: #4a7c3a; --dim: #a8c488; --text: #e8e0c4; --bg: 88%; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif; color: var(--text); }
+  #stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; transform-origin: center; }
+  #panel { position: absolute; inset: 24px; display: none; flex-direction: column; gap: 14px; }
+  #panel.on { display: flex; }
+  h1 { margin: 0; align-self: flex-start; padding: 6px 18px 8px; font-size: 26px; font-weight: 700; border: 1px solid var(--border); border-radius: 10px;
+       background: color-mix(in srgb, var(--surface) var(--bg), transparent); }
+  h1 small { font-size: 17px; font-weight: 400; color: var(--dim); margin-left: 10px; }
+  #grid { flex: 1; min-height: 0; display: grid; gap: 14px; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+  .card { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 18px 10px; border: 1px solid var(--border); border-radius: 10px;
+          background: color-mix(in srgb, var(--surface) var(--bg), transparent); }
+  .head { display: flex; justify-content: space-between; gap: 12px; }
+  .name { font-size: 20px; font-weight: 600; } .sub { font-size: 15px; color: var(--dim); }
+  .now { text-align: right; } .now b { display: block; font-size: 32px; line-height: 1; font-weight: 600; }
+  .plot { flex: 1; min-height: 0; margin-top: 10px; } .plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .bar { fill: var(--accent); } .col:hover .bar { fill: var(--text); } .hit { fill: transparent; }
+  .line { stroke: var(--border); stroke-width: 1; } text { fill: var(--dim); font-size: 14px; }
+  .one .name { font-size: 34px; } .one .sub { font-size: 22px; } .one .now b { font-size: 64px; } .one text { font-size: 19px; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="panel"><h1 id="title"></h1><div id="grid"></div></div></div>
+<script>
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search), $ = function (id) { return document.getElementById(id); };
+  function num(name, lo, hi, d) { var v = parseInt(q.get(name), 10); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; }
+  var count = num("count", 1, 100, 25), secs = num("secs", 2, 120, 8), one = q.get("view") === "one", sample = q.get("sample") === "1";
+  var want = (q.get("show") || "").toLowerCase().split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+  document.documentElement.style.setProperty("--bg", num("bg", 0, 100, 88) + "%");
+  var acc = (q.get("accent") || "").replace("#", ""); var ownAccent = /^[0-9a-f]{6}$/i.test(acc); if (ownAccent) document.documentElement.style.setProperty("--accent", "#" + acc);
+  function fit() { $("stage").style.transform = "translate(-50%,-50%) scale(" + Math.min(innerWidth / 1280, innerHeight / 720) + ")"; }
+  addEventListener("resize", fit); fit();
+
+  // The same rules as the app's own graphs (StreamHistory.cs).
+  function short(v) { return v >= 999950 ? (Math.round(v / 1e5) / 10) + "M" : v >= 10000 ? (Math.round(v / 100) / 10) + "K" : String(v).replace(/\B(?=(\d{3})+$)/g, ","); }
+  function niceTop(max) {
+    if (max <= 2) return 2;
+    var unit = Math.pow(10, Math.floor(Math.log10(max))), steps = [1, 1.2, 1.6, 2, 3, 4, 5, 6, 8, 10];
+    for (var i = 0; i < steps.length; i++) { var t = Math.round(steps[i] * unit * 1000) / 1000; if (t >= max && t % 2 === 0) return t; }
+    return max + max % 2;
+  }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function svg(tag, at, text) { var e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (var k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; return e; }
+
+  function draw(box, m, streams) {
+    var W = box.clientWidth, H = box.clientHeight, L = one ? 66 : 48, F = one ? 32 : 24, w = W - L, h = H - F;
+    if (w < 20 || h < 20) return;
+    var s = svg("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": m.label + " per stream: " + m.values.join(", ") }), top = niceTop(Math.max.apply(null, m.values));
+    [0, top / 2, top].forEach(function (t) {
+      var y = Math.round(h - h * t / top) + 0.5;
+      s.appendChild(svg("line", { "class": "line", x1: L, x2: W, y1: y, y2: y }));
+      s.appendChild(svg("text", { x: L - 8, y: y + 5, "text-anchor": "end" }, short(t)));
+    });
+    var slot = w / m.values.length, b = Math.max(1, Math.min(one ? 40 : 24, slot - Math.max(2, slot * 0.25)));
+    m.values.forEach(function (v, i) {
+      var g = svg("g", { "class": "col" }), x = L + slot * i + (slot - b) / 2, bh = v ? Math.max(2, h * v / top) : 0, r = Math.min(4, b / 2, bh);
+      if (bh) g.appendChild(svg("path", { "class": "bar", d: "M" + x + " " + h + "v" + -(bh - r) + "q0 " + -r + " " + r + " " + -r + "h" + (b - 2 * r) + "q" + r + " 0 " + r + " " + r + "v" + (bh - r) + "z" }));
+      var hit = svg("rect", { "class": "hit", x: L + slot * i, y: 0, width: slot, height: h });
+      hit.appendChild(svg("title", {}, (streams[i].live ? "This stream so far" : streams[i].full) + "\n" + m.label + ": " + v.toLocaleString("en-US") + "\nLive for " + streams[i].length));
+      g.appendChild(hit); s.appendChild(g);
+    });
+    var end = streams[streams.length - 1];
+    if (streams.length > 1) s.appendChild(svg("text", { x: L, y: H - 4 }, streams[0].day));
+    s.appendChild(svg("text", { x: W, y: H - 4, "text-anchor": "end" }, end.live ? "now" : end.day));
+    box.replaceChildren(s);
+  }
+
+  var data = null, last = "", turn = 0;
+  function render() {
+    var streams = data ? data.streams.slice(-count) : [], theme = (data && data.theme) || {};
+    ["accent", "surface", "border", "dim", "text"].forEach(function (k) {   // the app's theme; ?accent= still wins
+      if (/^#[0-9a-f]{6}$/i.test(theme[k] || "") && !(k === "accent" && ownAccent)) document.documentElement.style.setProperty("--" + k, theme[k]);
+    });
+    $("panel").classList.toggle("on", streams.length > 0);   // nothing saved yet: draw nothing
+    if (!streams.length) return;
+    var ms = want.length ? want.map(function (k) { return data.metrics.find(function (m) { return m.key === k; }); }).filter(Boolean) : data.metrics;
+    if (!ms.length) ms = data.metrics;
+    if (one) ms = [ms[turn % ms.length]];
+    var title = $("title"); title.textContent = q.has("title") ? q.get("title") : "Stream history";
+    title.appendChild(el("small", "", streams.length === 1 ? "1 stream" : "last " + streams.length + " streams"));
+    title.style.display = q.get("title") === "" ? "none" : "";
+    var grid = $("grid"); grid.className = one ? "one" : ""; grid.style.setProperty("--cols", ms.length < 3 ? ms.length : ms.length === 4 ? 2 : 3);
+    grid.replaceChildren();
+    var todo = ms.map(function (m) {
+      var v = m.values.slice(-count), c = el("div", "card"), h = el("div", "head"), a = el("div"), n = el("div", "now"), p = el("div", "plot");
+      a.appendChild(el("div", "name", m.label)); a.appendChild(el("div", "sub", "average " + short(Math.round(v.reduce(function (x, y) { return x + y; }, 0) / v.length))));
+      n.appendChild(el("b", "", short(v[v.length - 1]))); n.appendChild(el("span", "sub", streams[streams.length - 1].live ? "this stream so far" : "latest stream"));
+      h.appendChild(a); h.appendChild(n); c.appendChild(h); c.appendChild(p); grid.appendChild(c);
+      return function () { draw(p, { label: m.label, values: v }, streams); };
+    });
+    todo.forEach(function (f) { f(); });
+  }
+  function load() {
+    fetch(sample ? "/history/sample" : "/history/data", { cache: "no-store" }).then(function (r) { return r.text(); })
+      .then(function (t) { if (t === last) return; data = JSON.parse(t); last = t; render(); }).catch(function () { /* the app is closed: keep what's shown */ });
+  }
+  load(); setInterval(load, 15000);
+  if (one) setInterval(function () { turn++; render(); }, secs * 1000);
+})();
+</script>
+</body>
+</html>

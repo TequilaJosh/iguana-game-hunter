@@ -284,6 +284,15 @@ namespace GameTracker.Services
                 }
                 // What chat is doing to the game: countdowns for what's running, and a feed
                 // of who set off what.
+                else if (method == "GET" && (route == "/history" || route == "/history/"))
+                {
+                    await ServeEmbeddedHtml(stream, "HistoryOverlay.html", ct);
+                }
+                else if (method == "GET" && (route == "/history/data" || route == "/history/sample"))
+                {
+                    await WriteSimple(stream, "200 OK", "application/json",
+                        JsonConvert.SerializeObject(StreamHistory.Wire(sample: route == "/history/sample")), ct);
+                }
                 else if (method == "GET" && (route == "/gamefx" || route == "/gamefx/"))
                 {
                     await ServeEmbeddedHtml(stream, "GameFxOverlay.html", ct);

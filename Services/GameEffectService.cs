@@ -230,14 +230,9 @@ namespace GameTracker.Services
             _ => "that didn't work",
         };
 
-        /// <summary>The cooldown for one effect in seconds: its own if it has one, else the global one.</summary>
-        public static int CooldownWindow(string effectId)
-        {
-            var set = Settings;
-            var opt = set.Options.FirstOrDefault(o =>
-                string.Equals(o.Id, effectId, StringComparison.OrdinalIgnoreCase));
-            return opt is { CooldownSeconds: >= 0 } ? opt.CooldownSeconds : set.CooldownSeconds;
-        }
+        /// <summary>Seconds before the same effect can be bought again: always the global redeem
+        /// cooldown (Chat Features). Effects have no cooldown of their own.</summary>
+        public static int CooldownWindow => Math.Max(0, RedeemCooldown.Seconds);
 
         /// <summary>When chat last set this effect off, or null if not since Game Hunter started.</summary>
         public static DateTime? LastFiredUtc(string effectId)
@@ -248,7 +243,7 @@ namespace GameTracker.Services
         /// <summary>How long until <paramref name="effectId"/> can be bought again, in seconds.</summary>
         public static int CooldownLeft(string effectId)
         {
-            var window = CooldownWindow(effectId);
+            var window = CooldownWindow;
             if (window <= 0) return 0;
             lock (Gate)
             {
@@ -422,7 +417,9 @@ namespace GameTracker.Services
                                              Action<string>? failed = null)
         {
             position = 0;
-            var r = FireCore(effectId, user, secondsOverride, extraArgs, ignoreCooldown: false, test: false, behindLine: true, failed);
+            // The chat window has already held this buy to the global cooldown. Checking again here
+            // would hold a copy of an effect longer than any other redeem.
+            var r = FireCore(effectId, user, secondsOverride, extraArgs, ignoreCooldown: true, test: false, behindLine: true, failed);
             if (r != FireResult.TooBusy) return r;
 
             var max = Math.Clamp(Settings.MaxQueue, 0, 50);

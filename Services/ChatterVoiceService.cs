@@ -39,6 +39,7 @@ namespace GameTracker.Services
                     : new Dictionary<string, Stored>();
             }
             catch { _map = new Dictionary<string, Stored>(); }
+            _map = PointsService.JoinSpellings(_map, (a, _) => a);   // the first voice they had
             return _map;
         }
 

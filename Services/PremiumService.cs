@@ -51,7 +51,22 @@ namespace GameTracker.Services
             _store.Balances ??= new();
             _store.Carry ??= new();
             _store.Paid ??= new();
+            JoinSpellings(_store);
             return _store;
+        }
+
+        // Balances kept under two spellings of one name become one, once. The file as it was is
+        // kept beside it, and the ledger says what was joined.
+        private static void JoinSpellings(Store s)
+        {
+            var notes = new List<(string Key, long Added, long Now)>();
+            s.Balances = PointsService.JoinSpellings(s.Balances, (a, b) => a + b, (k, added, now) => notes.Add((k, added, now)));
+            s.Carry = PointsService.JoinSpellings(s.Carry, (a, b) => a + b);
+            s.Paid = PointsService.JoinSpellings(s.Paid, (a, b) => a > b ? a : b);
+            if (notes.Count == 0) return;
+            try { File.Copy(FilePath, FilePath + ".before-joining-names", false); } catch { /* there already */ }
+            Save();
+            foreach (var (k, added, now) in notes) Ledger(k, added, now, "joined with the same name spelled another way");
         }
 
         /// <summary>
@@ -61,7 +76,7 @@ namespace GameTracker.Services
         public static bool TryClaim(string platform, string user, string eventId, string what)
         {
             if (string.IsNullOrWhiteSpace(eventId)) return true;
-            var key = PointsService.Key(platform, user) + "|" + eventId.Trim() + "|" + what;
+            var key = PointsService.Plain(PointsService.Key(platform, user) + "|" + eventId.Trim() + "|" + what);
             var now = DateTime.UtcNow;
             lock (Gate)
             {

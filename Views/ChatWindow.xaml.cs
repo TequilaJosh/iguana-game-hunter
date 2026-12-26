@@ -234,8 +234,8 @@ namespace GameTracker.Views
             var content = text.Length > 0
                 ? text
                 : string.Concat(m.Segments.Select(s => s.Url + "⁤"));
-            return (m.Platform ?? string.Empty).Trim().ToLowerInvariant() + "␟" +
-                   (m.User ?? string.Empty).Trim().ToLowerInvariant() + "␟" + content;
+            return PointsService.Plain((m.Platform ?? string.Empty).Trim().ToLowerInvariant() + "␟" +
+                   (m.User ?? string.Empty).Trim().ToLowerInvariant() + "␟" + content);
         }
 
         // ---- TTS replay guard ----
@@ -1393,7 +1393,7 @@ namespace GameTracker.Views
             if (parts.Length < 3 ||
                 !parts[1].Equals("redeemed", StringComparison.OrdinalIgnoreCase)) return false;
             if (parts[0].StartsWith('@')) return true;                      // "@viewer redeemed …" (bot echo)
-            return parts[0].Equals(user?.Trim(), StringComparison.OrdinalIgnoreCase);
+            return PointsService.SameName(parts[0], user);
         }
 
         // Read an incoming message aloud, honoring the TTS options.
@@ -1424,7 +1424,7 @@ namespace GameTracker.Views
             // Ignore rules: known bots, muted users, muted keywords, redeem announcements.
             if (KnownBots.Contains((m.User ?? string.Empty).Trim())) return;
             if (_ttsSettings.IgnoreUsers.Any(u =>
-                    string.Equals(u?.Trim(), m.User?.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    PointsService.SameName(u, m.User)))
                 return;
             if (_ttsSettings.IgnoreKeywords.Any(k =>
                     !string.IsNullOrWhiteSpace(k) &&
@@ -1467,7 +1467,7 @@ namespace GameTracker.Views
 
         private bool IsTtsIgnored(string user) =>
             _ttsSettings.IgnoreUsers.Any(u =>
-                string.Equals(u?.Trim(), user, StringComparison.OrdinalIgnoreCase));
+                PointsService.SameName(u, user));
 
         /// <summary>Label the TTS entry for whoever this row belongs to, and hide it on rows
         /// with no sender (system lines, raids and the like).</summary>
@@ -1522,7 +1522,7 @@ namespace GameTracker.Views
             // doesn't clobber anything changed in the Settings window meanwhile.
             var tts = SettingsService.LoadTts();
             tts.IgnoreUsers.RemoveAll(u =>
-                string.Equals(u?.Trim(), user, StringComparison.OrdinalIgnoreCase));
+                PointsService.SameName(u, user));
             if (!wasIgnored) tts.IgnoreUsers.Add(user);
             SettingsService.SaveTts(tts);
             ReloadTts();

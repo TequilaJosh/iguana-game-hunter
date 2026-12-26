@@ -55,7 +55,22 @@ namespace GameTracker.Services
                 try { File.Copy(FilePath, FilePath + ".unreadable", true); } catch { }
                 _map = new();
             }
+            _map = PointsService.JoinSpellings(_map, Join);
             return _map;
+        }
+
+        // One viewer's progress under two spellings of their name.
+        private static Entry Join(Entry a, Entry b)
+        {
+            if (a == null || b == null) return a ?? b!;
+            return new Entry
+            {
+                Gained = a.Gained + b.Gained,
+                Messages = a.Messages + b.Messages,
+                Seconds = a.Seconds + b.Seconds,
+                TotalMessages = a.TotalMessages + b.TotalMessages,
+                TotalSeconds = a.TotalSeconds + b.TotalSeconds,
+            };
         }
 
         private static Entry Of(string platform, string user)

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -6,19 +8,71 @@ using GameTracker.Services;
 
 namespace GameTracker.Views
 {
-    /// <summary>Live stats for this stream, with a Discord-ready copyable recap.</summary>
+    /// <summary>Live stats for this stream, or an earlier one's, with a Discord-ready copyable recap.</summary>
     public partial class StreamStatsWindow : Window
     {
         public StreamStatsWindow()
         {
             InitializeComponent();
+            StreamHistory.SampleModeChanged += SampleModeChanged;
+            Closed += (_, _) => StreamHistory.SampleModeChanged -= SampleModeChanged;
+            FillStreams();
+            Render();
+        }
+
+        // The graphs were switched to or from the sample streams: this window shows the same ones.
+        private void SampleModeChanged()
+        {
+            FillStreams();
+            if (StreamHistory.SampleMode && StreamBox.Items.Count > 1) StreamBox.SelectedIndex = 1;
+            ShareStatus.Text = StreamHistory.SampleMode ? "Sample data: sharing is off" : string.Empty;
+            ShareBtn.IsEnabled = !StreamHistory.SampleMode;
+            Render();
+        }
+
+        private static StreamHistoryWindow? _graphs;
+
+        private void Graphs_Click(object sender, RoutedEventArgs e)
+        {
+            if (_graphs != null) { _graphs.Activate(); return; }
+            _graphs = new StreamHistoryWindow { Owner = Owner };   // stays open when Stats is closed
+            _graphs.Closed += (_, _) => _graphs = null;
+            _graphs.Show();
+        }
+
+        /// <summary>One line of the stream list. No stats: the stream going on now.</summary>
+        private sealed record StreamPick(string Label, StreamStatsService.Snapshot? Stats)
+        {
+            public override string ToString() => Label;
+        }
+
+        private StreamStatsService.Snapshot? Picked => (StreamBox.SelectedItem as StreamPick)?.Stats;
+        private bool _filling;
+
+        private void FillStreams()
+        {
+            var keep = Picked?.Started;
+            var picks = new List<StreamPick> { new("This stream (live)", null) };
+            foreach (var s in StreamHistory.SampleMode
+                         ? StreamHistory.Sample().OrderByDescending(x => x.Started).ToList() : StreamStatsService.Past())
+                picks.Add(new($"{s.Started:ddd, MMM d · h:mm tt} · {(int)s.Uptime.TotalHours}h {s.Uptime.Minutes}m · 💬 {s.TotalMessages}", s));
+            _filling = true;
+            StreamBox.ItemsSource = picks;
+            StreamBox.SelectedItem = picks.Find(p => p.Stats?.Started == keep) ?? picks[0];
+            _filling = false;
+        }
+
+        private void Stream_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_filling) return;
+            if (!StreamHistory.SampleMode) ShareStatus.Text = string.Empty;   // "posted" was about the one shown before
             Render();
         }
 
         private void Render()
         {
             StatsContent.Children.Clear();
-            var s = StreamStatsService.Get();
+            var s = Picked ?? StreamStatsService.Get();
 
             void Head(string t) => StatsContent.Children.Add(new TextBlock
             {
@@ -71,26 +125,31 @@ namespace GameTracker.Views
 
         private async void Share_Click(object sender, RoutedEventArgs e)
         {
-            var recap = StreamStatsService.AsText();
+            if (StreamHistory.SampleMode) return;
+            var recap = StreamStatsService.AsText(Picked);
             var f = SettingsService.LoadChatFeatures();
-            ShareBtn.IsEnabled = false;
+            ShareBtn.IsEnabled = StreamBox.IsEnabled = false;
             ShareStatus.Text = "Posting to Discord…";
             try
             {
                 bool ok = false;
-                // Prefer the companion bot (posts a nice embed in the configured channel).
+                // As a picture in the streamer's colours; as text if it can't be drawn or isn't taken.
+                byte[]? picture = null;
+                try { picture = RecapPicture.Png(Picked); } catch { }
+                var accent = ThemeService.Current.Accent;
+                // Prefer the companion bot (posts in the configured channel).
                 if (!string.IsNullOrWhiteSpace(f.BotIngestUrl) && !string.IsNullOrWhiteSpace(f.BotIngestToken))
-                    ok = await DiscordService.PostRecapToBotAsync(f.BotIngestUrl, f.BotIngestToken, recap);
+                    ok = await DiscordService.PostRecapToBotAsync(f.BotIngestUrl, f.BotIngestToken, recap, picture, accent);
                 // Fall back to a plain webhook if configured.
                 if (!ok && DiscordService.LooksLikeWebhook(f.DiscordWebhook))
-                    ok = await DiscordService.PostAsync(f.DiscordWebhook, recap);
+                    ok = await DiscordService.PostRecapToWebhookAsync(f.DiscordWebhook, recap, picture, accent);
 
                 ShareStatus.Text = ok
                     ? "✅ Recap posted to Discord."
                     : "Couldn't post — set the bot ingest (Settings → Discord) or a webhook first.";
             }
             catch { ShareStatus.Text = "Couldn't post the recap."; }
-            finally { ShareBtn.IsEnabled = true; }
+            finally { StreamBox.IsEnabled = true; ShareBtn.IsEnabled = !StreamHistory.SampleMode; }
         }
 
         private static SolidColorBrush Brush2(string hex)
@@ -99,11 +158,15 @@ namespace GameTracker.Views
             catch { return new SolidColorBrush(Colors.White); }
         }
 
-        private void Refresh_Click(object sender, RoutedEventArgs e) => Render();
+        private void Refresh_Click(object sender, RoutedEventArgs e)
+        {
+            FillStreams();
+            Render();
+        }
 
         private void Copy_Click(object sender, RoutedEventArgs e)
         {
-            try { Clipboard.SetText(StreamStatsService.AsText()); } catch { }
+            try { Clipboard.SetText(StreamStatsService.AsText(Picked)); } catch { }
         }
 
         private void Close_Click(object sender, RoutedEventArgs e) => Close();

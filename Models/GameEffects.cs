@@ -46,7 +46,6 @@ namespace GameTracker.Models
         public string Id { get; set; } = string.Empty;
         public bool Enabled { get; set; } = true;
         public double Seconds { get; set; }          // 0 = use the catalog default
-        public int CooldownSeconds { get; set; } = -1;  // -1 = use the global default
         public string Args { get; set; } = string.Empty; // overrides/extends the catalog args
     }
 
@@ -331,9 +330,6 @@ namespace GameTracker.Models
 
         /// <summary>Allow the effects marked destructive (rebooting the core, mainly).</summary>
         public bool AllowDestructive { get; set; }
-
-        /// <summary>Seconds before the same effect can be bought again (per effect, not per viewer).</summary>
-        public int CooldownSeconds { get; set; } = 20;
 
         /// <summary>How many timed effects may run at once. Keeps a spike of redeems playable.</summary>
         public int MaxConcurrent { get; set; } = 3;

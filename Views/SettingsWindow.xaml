@@ -401,12 +401,12 @@
                         <StackPanel>
                             <TextBlock Text="TAVERN CONTROL" Style="{StaticResource SecHdr}"/>
                             <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"
-                                       Text="Let chat reach into the game you're playing in BizHawk. Tavern Control lists the ready-made effects for each game Game Hunter knows: switch each on or off and price it in points or 💎 gems, and chat buys them with their own commands. Game Effects is the full workshop: the master switch, cooldowns, BizHawk, your own pokes and the universal effects that work in any game."/>
+                                       Text="Let chat reach into the game you're playing in BizHawk. Tavern Control lists the ready-made effects for each game Game Hunter knows: switch each on or off and price it in points or 💎 gems, and chat buys them with their own commands. Game Effects is the full workshop: the master switch, BizHawk, your own pokes and the universal effects that work in any game."/>
                             <WrapPanel>
                                 <Button x:Name="TavernControlBtn" Content="&#128377; Tavern Control" Click="TavernControl_Click" Style="{StaticResource Btn}" Margin="0,0,8,8"
                                         ToolTip="Ready-made effects for the game you're playing: switch each on or off and price it in points or 💎 gems. Chat buys them with their own commands."/>
                                 <Button x:Name="GameEffectsBtn" Content="&#127918; Game Effects" Click="GameEffects_Click" Style="{StaticResource Btn}" Margin="0,0,0,8"
-                                        ToolTip="The master switch, cooldowns, BizHawk and your own effects for the game you're playing"/>
+                                        ToolTip="The master switch, BizHawk and your own effects for the game you're playing"/>
                             </WrapPanel>
 
                             <TextBlock Text="MENU OVERLAY" Style="{StaticResource SecHdr}"/>
@@ -473,6 +473,13 @@
                             <Button Content="&#128203; Copy game effects URL" Click="CopyGameFxUrl_Click"
                                     Style="{StaticResource Btn}" HorizontalAlignment="Left"
                                     ToolTip="Copy the /gamefx URL for the effect countdowns + feed Browser source"/>
+
+                            <TextBlock Text="STREAM GRAPHS OVERLAY" Style="{StaticResource SecHdr}"/>
+                            <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"
+                                       Text="Your stats from stream to stream, for viewers to see: messages, chatters, new followers, subs, gifts and redeems as small graphs. Totals only, no names. Add it as its own OBS Browser source (1280 x 720). It draws nothing until a stream has been saved. Options on the URL: ?view=one (one big graph at a time) &amp; secs=8 &amp; show=messages,chatters,followers,subs,gifts,redeems &amp; count=25 &amp; title=Our+streams &amp; bg=88 &amp; accent=ff0066 &amp; sample=1 (made-up streams, to set it up with)"/>
+                            <Button Content="&#128203; Copy graphs URL" Click="CopyHistoryUrl_Click"
+                                    Style="{StaticResource Btn}" HorizontalAlignment="Left"
+                                    ToolTip="Copy the /history URL for the stream graphs Browser source"/>
 
                             <TextBlock Text="TAVERN CONTROL MENU" Style="{StaticResource SecHdr}"/>
                             <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"

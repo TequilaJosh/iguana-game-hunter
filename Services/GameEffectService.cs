@@ -104,6 +104,11 @@ namespace GameTracker.Services
         // What each command we sent was called, so a failure the script reports by id can be
         // shown by name. Only the recent ones matter.
         private static readonly Dictionary<int, string> SentLabels = new();
+
+        // Who to tell if the game says a command couldn't be done. Only soon after it was sent:
+        // something going wrong later was at least running by then, and that isn't refunded.
+        private static readonly Dictionary<int, (Action<string> Tell, DateTime At)> OnFailed = new();
+        private static readonly TimeSpan FailedWithin = TimeSpan.FromSeconds(15);
         private const int SentLabelsKeep = 64;
 
         private static string[] _domains = Array.Empty<string>();
@@ -269,7 +274,8 @@ namespace GameTracker.Services
         // behindLine: someone is already waiting, so a new timed buy counts as "no room" and
         // joins the back of the line instead of jumping it.
         private static FireResult FireCore(string effectId, string? user, double? secondsOverride,
-                                           string? extraArgs, bool ignoreCooldown, bool test, bool behindLine)
+                                           string? extraArgs, bool ignoreCooldown, bool test, bool behindLine,
+                                           Action<string>? failed = null)
         {
             if (test) ignoreCooldown = true;
             var set = Settings;
@@ -350,10 +356,21 @@ namespace GameTracker.Services
             var label = poke?.Label ?? def!.Label;
             var effect = native ? "native" : poke != null ? "write_mem" : def!.Id;
 
-            var cmd = Send(effect, seconds, args, user, label);
-            if (cmd == null) return FireResult.NotConnected;
+            // If the game turns it down after all, it never happened: no cooldown, and the buyer is told.
+            void TurnedDown(string why)
+            {
+                lock (Gate) LastFired.Remove(effectId);
+                failed?.Invoke(why);
+            }
 
+            // Set first: the game may answer before Send is back.
             lock (Gate) LastFired[effectId] = DateTime.UtcNow;
+            var cmd = Send(effect, seconds, args, user, label, TurnedDown);
+            if (cmd == null)
+            {
+                lock (Gate) LastFired.Remove(effectId);
+                return FireResult.NotConnected;
+            }
             return FireResult.Fired;
         }
 
@@ -373,6 +390,8 @@ namespace GameTracker.Services
             public DateTime QueuedUtc { get; init; }
             /// <summary>Told how it ended: Fired when it starts; anything else means it never will (refund).</summary>
             internal Action<FireResult>? Done { get; init; }
+            /// <summary>Told why if it did start but the game then turned it down (refund).</summary>
+            internal Action<string>? Failed { get; init; }
         }
 
         private static readonly List<QueuedBuy> Waiting = new();
@@ -395,12 +414,15 @@ namespace GameTracker.Services
         /// streamer allows a line and it isn't full). <paramref name="done"/> is only called for a
         /// buy that was queued: with Fired when it starts, or why it never will — the caller
         /// refunds then. <paramref name="position"/> is its place in line (1 = next).
+        /// <paramref name="failed"/> is called with the reason when the effect was sent but the
+        /// game turned it down ("not during a battle"): that's refunded too.
         /// </summary>
         public static FireResult FireOrQueue(string effectId, string? user, double? secondsOverride,
-                                             string? extraArgs, string label, Action<FireResult> done, out int position)
+                                             string? extraArgs, string label, Action<FireResult> done, out int position,
+                                             Action<string>? failed = null)
         {
             position = 0;
-            var r = FireCore(effectId, user, secondsOverride, extraArgs, ignoreCooldown: false, test: false, behindLine: true);
+            var r = FireCore(effectId, user, secondsOverride, extraArgs, ignoreCooldown: false, test: false, behindLine: true, failed);
             if (r != FireResult.TooBusy) return r;
 
             var max = Math.Clamp(Settings.MaxQueue, 0, 50);
@@ -410,7 +432,7 @@ namespace GameTracker.Services
                 Waiting.Add(new QueuedBuy
                 {
                     Seq = _nextSeq++, EffectId = effectId, User = Sanitize(user), Label = Sanitize(label),
-                    Seconds = secondsOverride, Args = extraArgs, QueuedUtc = DateTime.UtcNow, Done = done,
+                    Seconds = secondsOverride, Args = extraArgs, QueuedUtc = DateTime.UtcNow, Done = done, Failed = failed,
                 });
                 position = Waiting.Count;
                 _lineTimer ??= new global::System.Threading.Timer(_ => LineTick(), null, 1000, 1000);
@@ -491,7 +513,7 @@ namespace GameTracker.Services
                     // It was bought (and paid for) when it joined the line, so its cooldown
                     // doesn't stop it now.
                     var r = FireCore(next.EffectId, next.User, next.Seconds, next.Args,
-                                     ignoreCooldown: true, test: false, behindLine: false);
+                                     ignoreCooldown: true, test: false, behindLine: false, next.Failed);
                     if (r == FireResult.TooBusy)
                     {
                         lock (Gate) Waiting.Insert(0, next);   // lost a race for the slot: keep its place
@@ -669,7 +691,7 @@ namespace GameTracker.Services
         /// that is going nowhere.
         /// </summary>
         public static GameEffectCommand? Send(string effect, double seconds, string? args,
-                                              string? user, string? label)
+                                              string? user, string? label, Action<string>? failed = null)
         {
             if (string.IsNullOrWhiteSpace(effect)) return null;
             if (!IsConnected) return null;
@@ -685,6 +707,11 @@ namespace GameTracker.Services
             lock (Gate)
             {
                 cmd.Id = _nextId++;
+                if (failed != null)
+                {
+                    foreach (var old in OnFailed.Where(f => DateTime.UtcNow - f.Value.At > FailedWithin).Select(f => f.Key).ToList()) OnFailed.Remove(old);
+                    OnFailed[cmd.Id] = (failed, DateTime.UtcNow);
+                }
                 Pending.Enqueue(cmd);
             }
             Changed?.Invoke();
@@ -788,6 +815,7 @@ namespace GameTracker.Services
         {
             var fields = ParseFields(body);
             var finished = new List<int>();
+            var turnedDown = new List<(Action<string> Tell, string Why)>();
 
             lock (Gate)
             {
@@ -812,6 +840,8 @@ namespace GameTracker.Services
                         _lastFailure = name + ": " + CleanReason(why);
                         _lastFailureUtc = DateTime.UtcNow;
                         Active.RemoveAll(a => a.Id == fid);
+                        if (OnFailed.Remove(fid, out var f2) && DateTime.UtcNow - f2.At <= FailedWithin)
+                            turnedDown.Add((f2.Tell, CleanReason(why)));
                     }
                 }
                 if (fields.TryGetValue("frame", out var fr) &&
@@ -830,6 +860,12 @@ namespace GameTracker.Services
                         finished.Add(gone.Id);
                     }
                 }
+            }
+
+            foreach (var (tell, why) in turnedDown)
+            {
+                try { tell(why); }
+                catch (Exception ex) { global::System.Diagnostics.Debug.WriteLine("[GameEffects] failed callback: " + ex.Message); }
             }
 
             // The app owns the clock. The script counts frames, which drift the moment an

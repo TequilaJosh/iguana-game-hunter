@@ -81,6 +81,16 @@ namespace GameTracker.Models
         /// tag, SSN "id"). Lets a replayed event be recognised so it isn't paid twice.</summary>
         public string SourceId { get; set; } = string.Empty;
 
+        /// <summary>The platform's own id for a chat line (the same through every connection and
+        /// after a page reload), when the source passes it on. Empty otherwise.</summary>
+        public string PlatformId { get; set; } = string.Empty;
+
+        /// <summary>A Super Chat's worth in US dollars. 0 for anything else.</summary>
+        public double DonationUsd { get; set; }
+
+        /// <summary>Twitch bits cheered. 0 for anything else.</summary>
+        public int Bits { get; set; }
+
         /// <summary>The sender is the broadcaster or a moderator, as far as the source can tell.</summary>
         public bool IsMod { get; set; }
 

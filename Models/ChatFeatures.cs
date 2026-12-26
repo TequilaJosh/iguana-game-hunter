@@ -128,6 +128,24 @@ namespace GameTracker.Models
         // Premium coins per TikTok coin (1 = a 100-coin gift pays 100). Fractions carry
         // over per viewer, so a rate under 1 still lets small gifts add up.
         public double PremiumPerTikTokCoin { get; set; } = 1.0;
+        // Premium coins per Twitch bit cheered (1 = 100 bits pay 100). Fractions carry over too.
+        public double PremiumPerBit { get; set; } = 1.0;
+        // Kick subs and YouTube memberships have no Twitch tiers: one price each, paid to the
+        // gifter per sub when gifted. -1 = the same as a Twitch Tier 1 sub.
+        public int PremiumKickSub { get; set; } = -1;
+        public int PremiumYouTubeMember { get; set; } = -1;
+        // Premium coins per US dollar of a YouTube Super Chat. Other currencies are converted roughly.
+        public double PremiumPerSuperChatDollar { get; set; } = 20.0;
+
+        /// <summary>What one sub pays on this platform. An unknown tier counts as Tier 1.</summary>
+        public int PremiumForSub(string? platform, int tier)
+        {
+            var p = (platform ?? string.Empty).ToLowerInvariant();
+            if (p == "kick") return PremiumKickSub >= 0 ? PremiumKickSub : PremiumTier1;
+            if (p.StartsWith("youtube", System.StringComparison.Ordinal))
+                return PremiumYouTubeMember >= 0 ? PremiumYouTubeMember : PremiumTier1;
+            return tier switch { 3 => PremiumTier3, 2 => PremiumTier2, _ => PremiumTier1 };
+        }
 
         // Chat levels: a viewer goes up a level by sending enough messages or by being active in
         // chat long enough, whichever counter fills first, and each level pays premium coins

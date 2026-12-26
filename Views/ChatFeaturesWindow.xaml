@@ -266,7 +266,7 @@
                                Text="Viewers check their balance with !points (or !&lt;points name&gt;). Balance shows as a big toast on the overlay."/>
 
                     <TextBlock Text="PREMIUM COINS" Style="{StaticResource SecHdr}"/>
-                    <CheckBox x:Name="PremiumCb" Click="LevelsOrPremium_Click" Content="Give premium coins for subs, gift subs and TikTok gifts" Style="{StaticResource Chk}"/>
+                    <CheckBox x:Name="PremiumCb" Click="LevelsOrPremium_Click" Content="Give premium coins for subs, memberships, gift subs, bits, Super Chats, TikTok gifts" Style="{StaticResource Chk}"/>
                     <WrapPanel Margin="0,4,0,0">
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
                             <TextBlock Text="Name" Style="{StaticResource Lbl}"/>
@@ -287,7 +287,7 @@
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
                             <TextBlock Text="Twitch sub: Tier 1 / Prime" Style="{StaticResource Lbl}"/>
                             <TextBox x:Name="PremiumTier1Box" Style="{StaticResource Num}"
-                                     ToolTip="Premium coins for a Tier 1 or Prime sub. Also what a sub pays when the tier isn't known (TikTok subs, subs relayed by Social Stream Ninja)."/>
+                                     ToolTip="Premium coins for a Tier 1 or Prime sub. Also what a sub pays when the tier isn't known, and what Kick and YouTube pay while their boxes are empty."/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
                             <TextBlock Text="Tier 2" Style="{StaticResource Lbl}"/>
@@ -298,6 +298,31 @@
                             <TextBox x:Name="PremiumTier3Box" Style="{StaticResource Num}"/>
                         </StackPanel>
                     </WrapPanel>
+                    <WrapPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                            <TextBlock Text="Kick sub" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="PremiumKickBox" Style="{StaticResource Num}"
+                                     ToolTip="Premium coins for a Kick sub, and per sub to whoever gifts them. Leave empty to pay the same as a Twitch Tier 1 sub."/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+                            <TextBlock Text="YouTube membership" Style="{StaticResource Lbl}"/>
+                            <TextBox x:Name="PremiumYouTubeBox" Style="{StaticResource Num}"
+                                     ToolTip="Premium coins for a paid YouTube membership (new members and monthly milestone messages), and per membership to whoever gifts them. Free subscribes don't pay. Leave empty to pay the same as a Twitch Tier 1 sub."/>
+                        </StackPanel>
+                        <TextBlock Text="empty = same as Tier 1" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" VerticalAlignment="Center" Margin="0,0,0,4"/>
+                    </WrapPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Text="YouTube Super Chats pay" Style="{StaticResource Lbl}"/>
+                        <TextBox x:Name="PremiumSuperChatBox" Style="{StaticResource Num}"
+                                 ToolTip="Premium coins per US dollar. 20 = a $5 Super Chat pays 100. Other currencies are converted to dollars at a rough fixed rate; the leftover fraction is kept for the viewer's next one."/>
+                        <TextBlock Text="per $1" Style="{StaticResource Lbl}" Margin="6,0,0,0"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Text="Twitch bits pay" Style="{StaticResource Lbl}"/>
+                        <TextBox x:Name="PremiumBitsBox" Style="{StaticResource Num}"
+                                 ToolTip="Premium coins per bit cheered in chat. 1 = 100 bits pay 100. Under 1 works too; the leftover fraction is kept for the viewer's next cheer. 0 = bits don't pay."/>
+                        <TextBlock Text="per bit" Style="{StaticResource Lbl}" Margin="6,0,0,0"/>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="TikTok gifts pay" Style="{StaticResource Lbl}"/>
                         <TextBox x:Name="PremiumRateBox" Style="{StaticResource Num}"

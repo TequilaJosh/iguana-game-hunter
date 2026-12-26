@@ -323,11 +323,11 @@ namespace GameTracker.Views
             Step(4, "Viewers check their balance with your balance command (default !points — change it in Features if another bot like StreamElements also answers that, e.g. to !gh).");
 
             Section("Premium coins — paid for with subs and gifts");
-            Body("A second currency, separate from points, that viewers earn by supporting the stream: Twitch subs, gift subs and TikTok gifts (and from chat levels, if you switch those on). Spend them on redeems you give a 💎 price — the big ones, like taking over the game. Off until you switch it on.");
+            Body("A second currency, separate from points, that viewers earn by supporting the stream: Twitch and Kick subs, YouTube memberships, gift subs, Twitch bits, Super Chats and TikTok gifts (and from chat levels, if you switch those on). Spend them on redeems you give a 💎 price — the big ones, like taking over the game. Off until you switch it on.");
             Step(1, "Settings → Chat → ⚙ Features → 🪙 Points & Redeems → PREMIUM COINS: tick the box, name them (default Gems), and set what each kind of support pays.");
-            Step(2, "Twitch subs pay by tier: Tier 1 / Prime 100, Tier 2 200, Tier 3 500 to start with. Resubs pay the same as a new sub, and so does someone switching a gifted or Prime sub to one they pay for. Subs whose tier isn't known — TikTok subs, or a sub relayed by Social Stream Ninja — pay the Tier 1 amount.");
+            Step(2, "Twitch subs pay by tier: Tier 1 / Prime 100, Tier 2 200, Tier 3 500 to start with. Resubs pay the same as a new sub, and so does someone switching a gifted or Prime sub to one they pay for. Subs whose tier isn't known — TikTok subs, or a sub relayed by Social Stream Ninja — pay the Tier 1 amount. Kick subs and paid YouTube memberships come in through Social Stream Ninja and have a box each: leave it empty to match Tier 1. Free YouTube subscribes don't pay.");
             Step(3, "Gift subs pay the gifter the tier's value for every sub gifted, so a five-pack of Tier 1 pays 500. The recipients get nothing for it and anonymous gifts pay nobody. Tier and gift counts come from your Twitch channel connection in the chat window, so keep that connected: with it up, the less detailed copy of each Twitch sub that SSN relays is ignored so nothing is paid twice.");
-            Step(4, "TikTok gifts pay by coin value: 1 premium coin per TikTok coin to start with, so a 100-coin gift pays 100. Set a rate under 1 (0.25 = one per four coins) and the leftover fraction is kept for that viewer's next gift, so Roses still add up. Only TikTok gifts pay; bits and super chats don't.");
+            Step(4, "TikTok gifts pay by coin value: 1 premium coin per TikTok coin to start with, so a 100-coin gift pays 100. Set a rate under 1 (0.25 = one per four coins) and the leftover fraction is kept for that viewer's next gift, so Roses still add up. YouTube Super Chats pay by the dollar (20 per $1 to start with), with other currencies converted at a rough fixed rate. Twitch bits pay 1 premium coin per bit to start with: that's bits cheered in chat, not bits spent on Power-ups or extensions, and anonymous cheers pay nobody. KICKs don't pay.");
             Step(5, "Pricing: every redeem row has a 💎 price box next to its voice morph. Give it a price and that redeem costs premium coins instead of points, and it only fires when the command is typed — saying the word mid-sentence never spends them. Leave it at 0 and the redeem stays on points. A game-only redeem that can't reach the game refunds its premium coins just as it would points.");
             Step(6, "Viewers check their balance with !gems (or !<your name for them>; change the command in the same section). Your points command also mentions premium coins for anyone who has some. Supporters get a thank-you reply with what they earned, and the alert toast shows it too.");
             Step(7, "Fixing a missed one: you and your mods type !givegems <user> <amount> in chat (a negative amount takes coins away). On Twitch the mod badge is read directly; through Social Stream Ninja it relies on SSN marking the message as from a mod or the host.");
@@ -502,8 +502,8 @@ namespace GameTracker.Views
 
             Section("Chat plays the game: Dragon Quest I & II HD-2D (a PC game, no BizHawk)");
             Body("The Steam copy of DRAGON QUEST I & II HD-2D Remake works the same way: Game Hunter finds and hooks it by itself. Pick Dragon Quest I & II HD-2D (PC) in Tavern Control's game list and tick \"Chat can buy these with commands\".");
-            Body("Effects go live once you're playing a save. On the title screen and while the game loads, chat's buys are turned down and refunded. \"Hurt the party\" starts switched off, because it could take the last of someone's HP.");
-            Body("Experience, level ups and items wait for the field: bought during a battle, they're refunded. \"No monster fights\" stops random fights for a minute (bosses still fight), and \"Monster fights back on\" ends it early.");
+            Body("Effects go live once you're playing a save. On the title screen and while the game loads, chat's buys are turned down and refunded. \"Hurt the party\" starts switched off.");
+            Body("Healing, HP and MP effects work in battles too, for whoever is still standing; \"Full HP\", \"Full MP\", \"Drain all HP\" and \"Drain all MP\" go all the way at once. Hurting and draining HP always leave everyone at least 1 HP, in a battle or out of it. Experience, level ups and items wait for the field: bought during a battle, they're refunded. \"No monster fights\" stops random fights for a minute (bosses still fight), and \"Monster fights back on\" ends it early.");
 
             Section("Chat plays the game — the chaos timer & chat votes");
             Step(1, "\"Chaos every N min\" in the editor sets something off on its own every N minutes, free, with nobody buying anything. 0 turns it off.");
@@ -560,6 +560,11 @@ namespace GameTracker.Views
             Step(8, "An effect seemed to stick: the script ends anything it is running by itself if the app goes quiet, and tidies up completely when BizHawk closes. \"Stop everything\" / 🔇 clears the lot by hand.");
             Step(9, "A poke does nothing: wrong domain, wrong address for your ROM revision, or the game is writing its own value straight back — try Hold. Test it with ▶ while the right game is loaded.");
             Step(10, "Chat can't see what's happening: add the /gamefx Browser source (Settings → Overlay → Copy game effects URL) and tick \"say in chat what fired\".");
+
+            Section("Where redeems pop up");
+            Step(1, "Settings → Overlay → open the layout editor. \"Redeem video / image\" is the outlined area: drag its green tab to move it, drag the corner to resize it. Clips scale to fit and keep their shape. The separate /effects source follows the same box.");
+            Step(2, "\"Redeem message\" is the big \"viewer redeemed …\" text (the other pop-up messages use it too). Drag and resize it like any block, and set its font, size and colours in the panel.");
+            Step(3, "Untick either one to keep it off the stream; a hidden clip's sound still plays. ↺ puts one back where it started.");
 
             Section("Goals (progress bars)");
             Img("goals.png");

@@ -85,6 +85,13 @@ namespace GameTracker.Views
             Wire(_ssn, s => SsnStatus.Text = s);
             Wire(_restream, s => RestreamStatus.Text = s);
 
+            // SSN sends recent chat again when it (re)connects: be wary of familiar lines for a bit.
+            _ssn.StatusChanged += s =>
+            {
+                if (s.StartsWith("Connected", StringComparison.Ordinal))
+                    Dispatcher.Invoke(() => _repeats.Settle(DateTime.UtcNow.AddSeconds(10)));
+            };
+
             // Discover send targets from the platforms flowing through SSN.
             _ssn.MessageReceived += m => Dispatcher.Invoke(() => AddSendTarget(m.Platform));
 
@@ -186,15 +193,12 @@ namespace GameTracker.Views
         }
 
         // ── Duplicate suppression ──────────────────────────────────────────────
-        // Social Stream Ninja replays its recent-message buffer whenever its dock
-        // reconnects (an SSN "refresh"), so the same lines arrive again — read twice
-        // by TTS and, when the replay is a burst, flooding the small TTS queue so
-        // genuine new messages get dropped mid-stream (the "cutout"). We drop any
-        // chat line we've already seen from the same user within a short window.
-        // Only ordinary chat is deduped; stream events pass through untouched.
-        private readonly Dictionary<string, DateTime> _dedupSeen = new();
-        private DateTime _dedupPruned = DateTime.MinValue;
-        private static readonly TimeSpan DedupWindow = TimeSpan.FromMinutes(3);
+        // One chat line can reach us twice: through Twitch direct and Social Stream Ninja, or
+        // again when SSN replays its recent messages after reconnecting (an SSN "refresh").
+        // RepeatFilter tells those from a chatter really saying the same thing again, which has
+        // to count: a Tavern Control command bought twice in a few minutes runs twice.
+        // Only ordinary chat is checked; stream events pass through untouched.
+        private readonly RepeatFilter _repeats = new();
 
         // Zero-width characters and Unicode "tag" characters (U+E0000–E007F). Chat clients
         // like 7TV/Chatterino append U+E0000 to bypass Twitch's repeat filter, and one
@@ -203,22 +207,17 @@ namespace GameTracker.Views
             @"[\u200B-\u200D\u2060\uFEFF\u034F\u180E]|\uDB40[\uDC00-\uDC7F]",
             System.Text.RegularExpressions.RegexOptions.Compiled);
 
-        private bool IsDuplicateChat(ChatMessage m)
+        private RepeatFilter.Result CheckRepeat(ChatMessage m)
         {
-            var now = DateTime.UtcNow;
-            if (now - _dedupPruned > TimeSpan.FromMinutes(1))
-            {
-                _dedupPruned = now;
-                foreach (var k in _dedupSeen.Where(kv => now - kv.Value > DedupWindow)
-                                            .Select(kv => kv.Key).ToList())
-                    _dedupSeen.Remove(k);
-            }
-            var key = ChatKey(m);
-            if (_dedupSeen.TryGetValue(key, out var t) && now - t <= DedupWindow)
-                return true;
-            _dedupSeen[key] = now;
-            return false;
+            // Direct Twitch is the only connection with no name of its own that gives message ids.
+            bool twitch = string.Equals(m.Platform, "twitch", StringComparison.OrdinalIgnoreCase);
+            bool direct = twitch && m.Via.Length == 0 && m.PlatformId.Length > 0;
+            return _repeats.Check(ChatKey(m), ViaOf(m, direct), m.PlatformId, m.SourceId,
+                                  direct, twitch && _twitch.IsConnected, DateTime.UtcNow);
         }
+
+        private static string ViaOf(ChatMessage m, bool direct) =>
+            m.Via.Length > 0 ? m.Via : direct ? "twitch" : "restream";
 
         /// <summary>
         /// Identity of a chat line for duplicate checks: platform + user + the message's
@@ -244,7 +243,7 @@ namespace GameTracker.Views
         // chat those lines are older than the 3-minute duplicate window above, so they'd be read
         // aloud a second time. TTS keeps its own, longer memory of what it has already read: the
         // same person's same line isn't spoken again within SpokenWindow. Only TTS uses this —
-        // chat display and commands keep the short window, so a deliberate repeat still works.
+        // chat display and commands use RepeatFilter, so a deliberate repeat still works.
         private readonly Dictionary<string, DateTime> _spoken = new();
         private DateTime _spokenPruned = DateTime.MinValue;
         private static readonly TimeSpan SpokenWindow = TimeSpan.FromMinutes(30);
@@ -274,7 +273,8 @@ namespace GameTracker.Views
                 if (m.IsEvent) { HandleEvent(m); return; }
 
                 // Skip SSN reconnect replays / cross-connector echoes of the same line.
-                if (IsDuplicateChat(m)) return;
+                var repeat = CheckRepeat(m);
+                if (repeat == RepeatFilter.Result.Duplicate) return;
 
                 bool atBottom = MsgScroll.VerticalOffset >= MsgScroll.ScrollableHeight - 4;
 
@@ -301,7 +301,9 @@ namespace GameTracker.Views
 
                 StreamStatsService.CountMessage(m.Platform, m.User);
                 AwardPerks(m);
-                if (_features.LevelsEnabled && !string.IsNullOrWhiteSpace(m.User) && !KnownBots.Contains(m.User) && !IsOwnEcho(m.Text))
+                // Saying the same thing over and over doesn't earn levels (levels can pay premium coins).
+                if (repeat == RepeatFilter.Result.New &&
+                    _features.LevelsEnabled && !string.IsNullOrWhiteSpace(m.User) && !KnownBots.Contains(m.User) && !IsOwnEcho(m.Text))
                     LevelUp(m.Platform, m.User, LevelService.CountMessage(m.Platform, m.User, _features));
                 SpeakMessage(m);
                 HandleCommands(m);
@@ -329,9 +331,11 @@ namespace GameTracker.Views
         public void RestoreHistory(ChatSnapshot? snapshot)
         {
             if (snapshot == null) return;
+            _repeats.Settle(DateTime.UtcNow.AddSeconds(30));
             foreach (var m in snapshot.Messages)
             {
-                if (m == null || m.IsEvent || IsDuplicateChat(m)) continue;
+                if (m == null || m.IsEvent) continue;
+                _repeats.Note(ChatKey(m), ViaOf(m, m.Via.Length == 0 && m.PlatformId.Length > 0), m.PlatformId, m.SourceId, DateTime.UtcNow);
                 _rows.Add(ToRow(m));
                 if (IsElsewhere(m)) continue;   // another channel's line: shown here, never on the overlay
                 _recent.Add(m);
@@ -539,6 +543,18 @@ namespace GameTracker.Views
             // own command. A redeem on the same command wins, so nothing set up before changes.
             if (typed < 0 && TryPackCommand(m, cmd, parts.Length > 1 ? parts[1] : string.Empty)) return;
 
+            // The secret one. Only its picture gives it away: no reply, no message, no feed line.
+            // Anything the streamer set up on the same command came first.
+            if (typed < 0 && string.Equals(cmd, SpiderSecret.Command, StringComparison.OrdinalIgnoreCase))
+            {
+                bool free = _features.IsFreeUser(m.User);
+                if (AlertQueue.HasRoom && (free || RedeemCooldown.Left == 0) &&
+                    SpiderSecret.TryWake(DateTime.UtcNow, free) && (free || RedeemCooldown.TryTake(out _, out _)))
+                    AlertQueue.Enqueue(TimeSpan.FromMilliseconds(SpiderSecret.ShowMs), () =>
+                        OverlayServer.TriggerEffect("custom", SpiderSecret.Next(), SpiderSecret.ShowMs, fill: true), audible: false);
+                return;
+            }
+
             // A line of the shape "<user> redeemed <reward>" is an announcement, not someone
             // saying the word — ours, another bot's, or Twitch's own relay. It never counts
             // as a mid-sentence trigger, so no echo of a redeem can set it off again.
@@ -564,8 +580,15 @@ namespace GameTracker.Views
         private void QueueRedeem(int idx, bool midSentence, ChatMessage m)
         {
             if (idx < 0 || idx >= _features.Redeems.Count) return;
-            if (!AlertQueue.HasRoom) return;   // backed up: don't charge for an alert that won't play
             var r = _features.Redeems[idx];
+            // Backed up: don't charge for an alert that won't play. What a redeem does to the game
+            // doesn't wait for the alert line, so that part still goes ahead without its alert.
+            bool room = AlertQueue.HasRoom;
+            if (!room && string.IsNullOrWhiteSpace(r.GameEffect))
+            {
+                if (!midSentence) SendChatReply($"@{m.User} too many redeems are waiting to play, try {r.Command.Trim()} again in a bit", m.Platform);
+                return;
+            }
             // On the never-charge list (Chat Features): the redeem goes ahead as normal, nothing is taken.
             bool free = _features.IsFreeUser(m.User);
 
@@ -629,9 +652,10 @@ namespace GameTracker.Views
                 // A redeem that was only ever about the game has nothing left to give, so the
                 // points go back. One that also has a video or a sound still has something to
                 // show for itself and keeps the cost.
-                var gameOnly = string.IsNullOrWhiteSpace(r.SoundPath) &&
-                               string.IsNullOrWhiteSpace(r.VideoPath) &&
-                               string.IsNullOrWhiteSpace(r.MorphPreset);
+                var gameOnly = !room ||
+                               (string.IsNullOrWhiteSpace(r.SoundPath) &&
+                                string.IsNullOrWhiteSpace(r.VideoPath) &&
+                                string.IsNullOrWhiteSpace(r.MorphPreset));
 
                 void Announce()
                 {
@@ -641,9 +665,11 @@ namespace GameTracker.Views
                 }
 
                 // Returns true when the points went back (a game-only redeem).
-                bool Missed(GameEffectService.FireResult outcome, bool quiet)
+                bool Missed(GameEffectService.FireResult outcome, bool quiet) =>
+                    GiveBack(GameEffectService.Explain(outcome, what, GameEffectService.CooldownLeft(r.GameEffect)), quiet);
+
+                bool GiveBack(string why, bool quiet)
                 {
-                    var why = GameEffectService.Explain(outcome, what, GameEffectService.CooldownLeft(r.GameEffect));
                     if (gameOnly && !free)   // nothing was taken from a free user, so nothing goes back
                     {
                         if (premium)
@@ -671,7 +697,9 @@ namespace GameTracker.Views
                     later => Dispatcher.BeginInvoke(() =>
                     {
                         if (later == GameEffectService.FireResult.Fired) Announce(); else Missed(later, quiet: false);
-                    }), out var place);
+                    }), out var place,
+                    // Sent, but the game turned it down ("not during a battle").
+                    failed: why => Dispatcher.BeginInvoke(() => GiveBack($"{what} didn't happen: {why}", quiet: false)));
 
                 if (outcome == GameEffectService.FireResult.Fired) Announce();
                 else if (outcome == GameEffectService.FireResult.Queued)
@@ -679,6 +707,13 @@ namespace GameTracker.Views
                     if (!midSentence) SendChatReply($"@{user} ⏳ {what} is in line — #{place}, it starts when there's room", platform);
                 }
                 else if (Missed(outcome, quiet: midSentence)) { GiveCooldownBack(); return; }
+
+                if (!room)
+                {
+                    StreamStatsService.CountRedeem();
+                    OverlayServer.PushActivity("redeem", user, $"{user} redeemed {name}", platform);
+                    return;
+                }
             }
 
             AlertQueue.Enqueue(AlertQueue.LengthOf(r), () =>
@@ -710,6 +745,8 @@ namespace GameTracker.Views
             switch (m.EventKind)
             {
                 case ChatEventKind.Gift:
+                    // Bits come straight from Twitch too: SSN's copy would count and pay them twice.
+                    if (m.Bits > 0 && m.Via == "ssn" && _twitch.IsConnected) break;
                     StreamStatsService.CountGift(m.User, m.CoinValue);
                     HandleGiftAlert(m, user, CreditPremiumForGift(m));
                     break;
@@ -813,8 +850,11 @@ namespace GameTracker.Views
             }
             var label = string.IsNullOrWhiteSpace(m.GiftName) ? "a gift" : m.GiftName;
             var combo = m.Repeat > 1 ? $"{m.Repeat}× " : "";
-            var coins = m.CoinValue > 0 ? $" ({m.CoinValue} 🪙)" : "";
-            AnnounceEvent("gift", user, m.Platform, $"{user} sent {combo}{label}{coins}" + PremiumSuffix(premium), m.CoinValue,
+            var coins = m.CoinValue > 0 && m.DonationUsd <= 0 ? $" ({m.CoinValue} 🪙)" : "";
+            if (m.DonationUsd > 0 && m.Text.Trim() is { Length: > 0 } said)
+                coins = $": {(said.Length > 60 ? said[..60] + "…" : said)}";
+            var did = m.Bits > 0 ? $"cheered {m.Bits} {(m.Bits == 1 ? "bit" : "bits")}" : $"sent {combo}{label}{coins}";
+            AnnounceEvent("gift", user, m.Platform, $"{user} {did}" + PremiumSuffix(premium), m.CoinValue,
                 toast: true, confetti: m.CoinValue >= 100);
         }
 
@@ -947,12 +987,14 @@ namespace GameTracker.Views
             var platform = m.Platform;
 
             // Nothing happened, so nothing is kept.
-            void Refund(GameEffectService.FireResult outcome)
+            void Refund(GameEffectService.FireResult outcome) =>
+                GiveBack(GameEffectService.Explain(outcome, what, GameEffectService.CooldownLeft(poke.Id)), outcome.ToString());
+
+            void GiveBack(string why, string ledger)
             {
-                var why = GameEffectService.Explain(outcome, what, GameEffectService.CooldownLeft(poke.Id));
                 if (gems)
                 {
-                    PremiumService.Add(platform, user, c.Price, $"refund {c.Command}: {outcome}");
+                    PremiumService.Add(platform, user, c.Price, $"refund {c.Command}: {ledger}");
                     PremiumService.Save();
                     why += $" — {_features.PremiumName} refunded";
                 }
@@ -981,7 +1023,13 @@ namespace GameTracker.Views
                 later => Dispatcher.BeginInvoke(() =>
                 {
                     if (later == GameEffectService.FireResult.Fired) Started(); else Refund(later);
-                }), out var place);
+                }), out var place,
+                // Sent, but the game turned it down ("not during a battle"): nothing is kept.
+                failed: why => Dispatcher.BeginInvoke(() =>
+                {
+                    OverlayServer.Toast($"{what} didn't happen: {why}", confetti: false);
+                    GiveBack($"{what} didn't happen: {why}", why);
+                }));
             if (result == GameEffectService.FireResult.Fired) Started();
             else if (result == GameEffectService.FireResult.Queued)
             {
@@ -991,22 +1039,14 @@ namespace GameTracker.Views
             else { Refund(result); GiveCooldownBack(); }
         }
 
-        // ─── Premium coins: earned from subs, gift subs and TikTok gifts ───
-
-        // What one sub of this tier is worth. Unknown tier (SSN relays, TikTok subs) = Tier 1.
-        private int PremiumForTier(int tier) => tier switch
-        {
-            3 => _features.PremiumTier3,
-            2 => _features.PremiumTier2,
-            _ => _features.PremiumTier1,
-        };
+        // ─── Premium coins: earned from subs, memberships, gift subs, bits, TikTok gifts and Super Chats ───
 
         /// <summary>Pay the subscriber, or the gifter (per sub gifted). Returns what was credited.</summary>
         private long CreditPremiumForSub(ChatMessage m)
         {
             if (!_features.PremiumEnabled || string.IsNullOrWhiteSpace(m.User) || m.PaysNoPremium) return 0;   // anonymous gifts pay nobody
             if (!PremiumService.TryClaim(m.Platform, m.User, m.SourceId, $"sub{m.SubTier}x{m.GiftSubCount}")) return 0;   // a replay, already paid
-            long each = Math.Max(0, PremiumForTier(m.SubTier));
+            long each = Math.Max(0, _features.PremiumForSub(m.Platform, m.SubTier));
             long amount = each * Math.Max(1, m.GiftSubCount);
             if (amount <= 0) return 0;
             var why = m.GiftSubCount > 0
@@ -1018,11 +1058,29 @@ namespace GameTracker.Views
             return amount;
         }
 
-        /// <summary>TikTok gifts pay by coin value at the streamer's rate. Other platforms'
-        /// "gifts" (bits, super chats) are in other units and don't pay premium coins.</summary>
+        /// <summary>Twitch bits pay by the bit, TikTok gifts by coin value and YouTube Super Chats by the
+        /// dollar, each at the streamer's rate. Other platforms' "gifts" (KICKs) don't pay premium coins.</summary>
         private long CreditPremiumForGift(ChatMessage m)
         {
             if (!_features.PremiumEnabled || string.IsNullOrWhiteSpace(m.User)) return 0;
+            if (m.DonationUsd > 0)
+            {
+                if (!PremiumService.TryClaim(m.Platform, m.User, m.SourceId, m.GiftName)) return 0;   // a replay, already paid
+                // Counted in cents, so $4.99 isn't rounded down to $4.
+                long paid = PremiumService.AddAtRate(m.Platform, m.User, (long)Math.Round(m.DonationUsd * 100),
+                    _features.PremiumPerSuperChatDollar / 100.0, $"{m.Platform} {m.GiftName}, about ${m.DonationUsd:0.00}");
+                PremiumService.Save();
+                if (paid > 0) ThankForPremium(m, paid);
+                return paid;
+            }
+            if (m.Bits > 0)
+            {
+                if (!PremiumService.TryClaim(m.Platform, m.User, m.SourceId, $"bits={m.Bits}")) return 0;   // a replay, already paid
+                long forBits = PremiumService.AddAtRate(m.Platform, m.User, m.Bits, _features.PremiumPerBit, $"{m.Platform} cheered {m.Bits} bits");
+                PremiumService.Save();
+                if (forBits > 0) ThankForPremium(m, forBits);
+                return forBits;
+            }
             if (m.Platform != "tiktok" || m.CoinValue <= 0) return 0;
             if (!PremiumService.TryClaim(m.Platform, m.User, m.SourceId, $"{m.GiftName}x{m.Repeat}={m.CoinValue}")) return 0;   // a replay, already paid
             var gift = string.IsNullOrWhiteSpace(m.GiftName) ? "gift" : m.GiftName;
@@ -1201,6 +1259,9 @@ namespace GameTracker.Views
                     text = $"{_features.PremiumName} 💎 come from supporting the stream: " +
                            $"Twitch sub {_features.PremiumTier1} (Tier 2 {_features.PremiumTier2}, Tier 3 {_features.PremiumTier3}), " +
                            "gift subs pay the gifter the same per sub, " +
+                           $"Kick sub {_features.PremiumForSub("kick", 0)}, YouTube membership {_features.PremiumForSub("youtube", 0)}, " +
+                           $"Twitch bits {_features.PremiumPerBit:0.##} per bit, " +
+                           $"Super Chats {_features.PremiumPerSuperChatDollar:0.##} per $1, " +
                            $"TikTok gifts {_features.PremiumPerTikTokCoin:0.##} per coin. " +
                            $"Spend them on premium redeems (!ghhelp redeems). Check yours with {PremiumBalanceCommand()}.";
                     break;

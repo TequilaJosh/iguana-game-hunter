@@ -71,6 +71,23 @@ namespace GameTracker.Services.Native
             return null;
         }
 
+        /// <summary>
+        /// What the game holds in the battle being fought, as text, or null with why not. Uses its
+        /// own way into the game, reading only, so chat's effects carry on meanwhile.
+        /// </summary>
+        public static (string? report, string why) ScanBattle(int hp, int mp, Action<string>? progress = null)
+        {
+            using var p = Find();
+            if (p == null) return (null, "Dragon Quest I & II isn't running.");
+            var rp = RemoteProcess64.Open(p, out var why);
+            if (rp == null) return (null, why);
+            using var g = UnrealGame.Open(rp, out why);
+            if (g == null) { rp.Dispose(); return (null, why); }
+            if (g.Functions(Needed, out var missing) == null) return (null, "The game is still starting up, or was updated (missing " + missing + ").");
+            if (!DragonQuest12Battle.On(g)) return (null, "The game isn't in a battle right now. Get into one, then scan.");
+            return (g.BattleReport(hp, mp, progress), string.Empty);
+        }
+
         /// <summary>"DRAGON QUEST I&amp;II", "Dragon Quest I & II", "DQ I and II": the &amp; (or "and")
         /// is what tells it from III, which reads the same once the punctuation is gone.</summary>
         private static bool IsDq12(string s) => Dq12Name.IsMatch(s);
@@ -83,12 +100,15 @@ namespace GameTracker.Services.Native
                              TakeGold = "GameDataCoreFL.ReduceGameMoney", PartySize = "NicolaUnitDataFL.GetPartyMemberNum",
                              HealAll = "NicolaUnitDataFL.HealAllPartyMember",
                              HealHp = "NicolaUnitDataFL.HealPartyUnitHP", HurtHp = "NicolaUnitDataFL.ReducePartyUnitHP",
+                             SafeHurt = "NicolaUnitDataFL.DebugModifyHp",
                              HealMp = "NicolaUnitDataFL.HealPartyUnitMP", DrainMp = "NicolaUnitDataFL.ReducePartyUnitMP",
                              AddExp = "NicolaUnitDataFL.DebugAddExp", LevelTo = "NicolaUnitDataFL.AddExpUnitlLevelUp",   // (the game's spelling)
                              AddItem = "NicolaItemDataFL.AddItem", ItemList = "NicolaItemDataFL.GetItemGopList",
-                             FightsOn = "NicolaCheatManager.EnableEncount", FightsOff = "NicolaCheatManager.DisableEncount";
-        private static readonly string[] Needed = { Gold, AddGold, TakeGold, PartySize, HealAll, HealHp, HurtHp, HealMp, DrainMp,
-                                                    AddExp, LevelTo, AddItem, ItemList, FightsOn, FightsOff };
+                             FightsOn = "NicolaCheatManager.EnableEncount", FightsOff = "NicolaCheatManager.DisableEncount",
+                             Fighting = "BattleFL.IsRunningBattle";
+        private static readonly string[] Needed = { Gold, AddGold, TakeGold, PartySize, HealAll, HealHp, HurtHp, SafeHurt, HealMp, DrainMp,
+                                                    AddExp, LevelTo, AddItem, ItemList, FightsOn, FightsOff, Fighting,
+                                                    DragonQuest12Battle.ToText, DragonQuest12Battle.SetText, DragonQuest12Battle.SetBar };
 
         private readonly UnrealGame _g;
         private readonly Dictionary<string, UnrealGame.Fn> _fn;
@@ -102,10 +122,12 @@ namespace GameTracker.Services.Native
         public (bool playing, string status, string hint) Look()
         {
             var mode = _g.GameMode();
-            _inBattle = _g.IsA(mode, "NicolaBattleGameMode");
-            if (_inBattle || _g.IsA(mode, "NicolaFieldGameMode")) _lastPlayed.Restart();
-            if (_inBattle) return (true, GameTitle + ": in a battle", "Effects are live.");
-            if (_g.IsA(mode, "NicolaFieldGameMode")) return (true, GameTitle + ": playing", "Effects are live.");
+            // A battle runs on top of the field, so the mode stays "field" all through it.
+            if (_g.IsA(mode, "NicolaFieldGameMode") || _g.IsA(mode, "NicolaBattleGameMode"))
+            {
+                _lastPlayed.Restart();
+                return (true, GameTitle + ": playing", "Effects are live.");
+            }
             // Walking through a door loads a map too: don't end "No monster fights" over that.
             if (_noFights.Count > 0 && mode == 0 && _lastPlayed.ElapsedMilliseconds < 15000)
                 return (true, GameTitle + ": loading", "Effects are live.");
@@ -118,7 +140,7 @@ namespace GameTracker.Services.Native
         private readonly Dictionary<int, DateTime> _noFights = new();     // effect id -> when it's over
         private readonly Stopwatch _lastPlayed = Stopwatch.StartNew();
         private DateTime _nextFights;
-        private bool _inBattle, _fightsBack = true;   // true to start with: a Game Hunter that closed mid-effect left them off
+        private bool _fightsBack = true;   // true to start with: a Game Hunter that closed mid-effect left them off
 
         public void Upkeep(bool playing)
         {
@@ -162,11 +184,18 @@ namespace GameTracker.Services.Native
                     Run(TakeGold, Math.Min(have, -amount), 0);
                     return;
                 case "healall":
+                    if (InBattle()) { DragonQuest12Battle.Change(_g, _fn, int.MaxValue, int.MaxValue, "everyone's HP and MP is already full"); return; }
                     Party();
                     _g.Call((_fn[HealAll], new byte[] { 1 }));                 // 1: ailments too
                     return;
-                case "hp": Each(amount >= 0 ? HealHp : HurtHp, Math.Abs(amount)); return;
-                case "mp": Each(amount >= 0 ? HealMp : DrainMp, Math.Abs(amount)); return;
+                case "hp":
+                    if (InBattle()) { DragonQuest12Battle.Change(_g, _fn, amount, 0, amount >= 0 ? "everyone's HP is already full" : "nobody has HP to spare"); return; }
+                    if (amount >= 0) Each(HealHp, amount); else Hurt(-amount);
+                    return;
+                case "mp":
+                    if (InBattle()) { DragonQuest12Battle.Change(_g, _fn, 0, amount, amount >= 0 ? "everyone's MP is already full" : "nobody has MP to drain"); return; }
+                    Each(amount >= 0 ? HealMp : DrainMp, Math.Abs(amount));
+                    return;
                 case "exp": NotInBattle(); Each(AddExp, amount); return;
                 case "level": NotInBattle(); LevelUp(); return;
                 case "item": NotInBattle(); GiveItem(a.GetValueOrDefault("item") ?? string.Empty, Math.Max(1, amount)); return;
@@ -183,10 +212,16 @@ namespace GameTracker.Services.Native
             }
         }
 
-        /// <summary>A battle works from its own copy of the party, so what they are and carry waits until it's over.</summary>
+        /// <summary>
+        /// A battle works from its own copy of the party. The game's functions change the other copy,
+        /// so what can't be done in the battle's own (<see cref="DragonQuest12Battle"/> does HP and
+        /// MP) is turned down there, and refunded.
+        /// </summary>
+        private bool InBattle() => _g.Call((_fn[Fighting], new byte[_fn[Fighting].Size]))[0][0] != 0;
+
         private void NotInBattle()
         {
-            if (_inBattle) throw new InvalidOperationException("not during a battle");
+            if (InBattle()) throw new InvalidOperationException("not during a battle");
         }
 
         /// <summary>
@@ -237,6 +272,17 @@ namespace GameTracker.Services.Native
         /// <summary>The same HP or MP change for everyone in the party, in one go.</summary>
         private void Each(string fn, int amount) =>
             _g.Call(Enumerable.Range(0, Party()).Select(i => (_fn[fn], Ints(i, amount))).ToArray());
+
+        /// <summary>
+        /// Take HP outside a battle, leaving everyone at least 1. SafeHurt (who, how much, may it
+        /// kill?) does that, but puts somebody fallen on 1 HP while still fallen. Healing skips the
+        /// fallen, so 1 up and 1 down again puts them back on 0 and changes nobody else.
+        /// </summary>
+        private void Hurt(int amount)
+        {
+            for (int who = 0, n = Party(); who < n; who++)
+                _g.Call((_fn[SafeHurt], Ints(who, -amount, 0)), (_fn[HealHp], Ints(who, 1)), (_fn[HurtHp], Ints(who, 1)));
+        }
 
         /// <summary>Call a function whose parameters are all 4 bytes apart; gives back the last, its return value.</summary>
         private int Run(string fn, params int[] args) => BitConverter.ToInt32(_g.Call((_fn[fn], Ints(args)))[0], (args.Length - 1) * 4);

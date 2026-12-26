@@ -129,6 +129,39 @@ namespace GameTracker.Services.Chat
                 return;
             }
 
+            // Kick subs, YouTube memberships and Super Chats, for the same reason.
+            SupportEvent? support;
+            lock (_support) support = _support.Feed(msg, name, ChatText.Plain((string?)msg["chatmessage"]), DateTime.UtcNow);
+            if (support != null)
+            {
+                var kind = support.Usd > 0 ? ChatEventKind.Gift : ChatEventKind.Subscribe;
+                EventDebug(msg, kind, support.Drop ? "dropped" : support.Text);
+                if (support.Drop) return;
+                var stable = SupportEvents.MessageId(msg);
+                MessageReceived?.Invoke(new ChatMessage
+                {
+                    Platform = ((string?)msg["type"] ?? "social").ToLowerInvariant(),
+                    User = support.User,
+                    Segments = segments,
+                    UserColor = (string?)msg["nameColor"] ?? string.Empty,
+                    AvatarUrl = (string?)msg["chatimg"] ?? string.Empty,
+                    Badges = ParseBadges(msg["chatbadges"]),
+                    // The platform's id survives a page reload, so the same support is never paid twice.
+                    SourceId = stable.Length > 0 ? stable : Str(msg, "id") ?? string.Empty,
+                    Channel = Str(msg, "sourceName") ?? string.Empty,
+                    Via = "ssn",
+                    EventKind = kind,
+                    GiftSubCount = support.Gifts,
+                    Recipient = support.Recipient,
+                    GiftName = support.Usd > 0 ? $"a {support.Amount} Super Chat" : string.Empty,
+                    DonationUsd = support.Usd,
+                    // Gift alert tiers go by whole dollars, as they always have for Super Chats.
+                    CoinValue = support.Usd > 0 ? (int)Math.Clamp(Math.Round(support.Usd), 1, 1_000_000) : 0,
+                    EventText = support.Text,
+                });
+                return;
+            }
+
             // Classify gifts / follows / subs / likes / shares before the chat-only early-return,
             // so event frames (which often carry no chatmessage) still come through.
             var evt = Classify(msg, name, ChatText.Plain((string?)msg["chatmessage"]));
@@ -136,6 +169,9 @@ namespace GameTracker.Services.Chat
             if (evt.Kind == ChatEventKind.Chat && string.IsNullOrWhiteSpace(name) && segments.Count == 0)
                 return;
 
+            int bits = evt.Kind == ChatEventKind.Gift ? BitsIn(msg) : 0;
+            if (bits > 0 && name.Contains("anonymous", StringComparison.OrdinalIgnoreCase)) name = string.Empty;
+            var platformId = SupportEvents.MessageId(msg);
             MessageReceived?.Invoke(new ChatMessage
             {
                 Platform = ((string?)msg["type"] ?? "social").ToLowerInvariant(),
@@ -145,18 +181,31 @@ namespace GameTracker.Services.Chat
                 AvatarUrl = (string?)msg["chatimg"] ?? string.Empty,   // SSN forwards the avatar
                 Badges = ParseBadges(msg["chatbadges"]),
                 IsMod = IsModFrame(msg),
-                SourceId = Str(msg, "id") ?? string.Empty,
+                // The platform's id survives a page reload, so the same bits are never paid twice.
+                SourceId = bits > 0 && platformId.Length > 0 ? platformId : Str(msg, "id") ?? string.Empty,
+                PlatformId = platformId,
                 EventKind = evt.Kind,
-                GiftName = evt.GiftName,
-                CoinValue = evt.Coins,
-                Repeat = evt.Repeat,
-                EventText = evt.Text,
+                GiftName = bits > 0 ? "bits" : evt.GiftName,
+                CoinValue = bits > 0 ? bits : evt.Coins,
+                Repeat = bits > 0 ? 1 : evt.Repeat,
+                Bits = bits,
+                EventText = bits > 0 ? $"cheered {bits} bits" : evt.Text,
                 Channel = Str(msg, "sourceName") ?? string.Empty,
                 Via = "ssn",
             });
         }
 
+        /// <summary>Twitch bits in a frame: SSN puts them in hasDonation as "500 bits". 0 = none.</summary>
+        public static int BitsIn(JObject msg)
+        {
+            if (!string.Equals(Str(msg, "type"), "twitch", StringComparison.OrdinalIgnoreCase)) return 0;
+            var m = System.Text.RegularExpressions.Regex.Match(ChatText.Plain(Str(msg, "hasDonation")).Trim(),
+                @"^(\d[\d,]*)\s*bits?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return m.Success ? DigitsIn(m.Value) : 0;
+        }
+
         private readonly TwitchGifts _gifts = new();
+        private readonly SupportEvents _support = new();
         private Timer? _giftTimer;
 
         private static string Describe(TwitchSub s) => s.Drop ? "dropped"

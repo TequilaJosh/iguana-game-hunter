@@ -222,7 +222,7 @@
                                              ToolTip="How much it costs. 0 = free."/>
                                     <ComboBox Grid.Column="4" SelectedIndex="{Binding PayIndex, Mode=TwoWay}" FontSize="12"
                                               Margin="0,0,6,0" VerticalAlignment="Center"
-                                              ToolTip="Points, or 💎 premium gems (earned from subs, gift subs and TikTok gifts)">
+                                              ToolTip="Points, or 💎 premium gems (earned from subs, gift subs, bits and TikTok gifts)">
                                         <ComboBoxItem Content="points"/>
                                         <ComboBoxItem Content="&#128142; gems"/>
                                     </ComboBox>
@@ -254,6 +254,8 @@
                     <Button Content="All off" Click="AllOff_Click" Style="{StaticResource SmallBtn}"/>
                     <Button Content="&#129514; Tester" Click="Tester_Click" Style="{StaticResource SmallBtn}"
                             ToolTip="A small always-on-top list of the open game's pokes with a &#9654; each. It sits over the game without bringing Game Hunter forward or taking the focus off what you're doing."/>
+                    <Button x:Name="ScanBattleBtn" Content="&#128269; Scan battle" Click="ScanBattle_Click" Style="{StaticResource SmallBtn}" Visibility="Collapsed"
+                            ToolTip="Save what Dragon Quest holds during a battle to a file on your Desktop, so effects can be made to reach into the fight. Only reads the game."/>
                 </StackPanel>
                 <TextBlock Grid.Column="1" x:Name="FooterHint" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11"
                            VerticalAlignment="Center" TextWrapping="Wrap" Margin="6,0,10,0"

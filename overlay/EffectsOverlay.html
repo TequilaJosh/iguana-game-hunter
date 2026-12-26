@@ -13,6 +13,7 @@
     display: none; pointer-events: none;
   }
   #fxvideo.show, #fximg.show { display: block; }
+  #fximg.fill { width: 70vw; height: 70vh; object-fit: contain; }   /* small pictures, scaled up */
 </style>
 </head>
 <body>
@@ -23,6 +24,28 @@
 "use strict";
 (function () {
   var ws = null, retryMs = 1000;
+
+  // The "Redeem video / image" box from the overlay editor, in its 1280x720 design space.
+  // Same default as LiveOverlay.html; untouched, media stays centred and full size here.
+  var HOME = { x: 192, y: 108, w: 896, h: 504 };
+  var spot = null;
+  function applySpot() {
+    var c = spot || HOME;
+    var custom = ["x", "y", "w", "h"].some(function (p) { return typeof c[p] === "number" && c[p] !== HOME[p]; });
+    var s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    var left = window.innerWidth / 2 - 640 * s, top = window.innerHeight / 2 - 360 * s;
+    ["fxvideo", "fximg"].forEach(function (id) {
+      var st = document.getElementById(id).style;
+      st.cssText = "";
+      if (custom) {
+        st.left = (left + c.x * s) + "px"; st.top = (top + c.y * s) + "px";
+        st.width = (c.w * s) + "px"; st.height = (c.h * s) + "px";
+        st.maxWidth = "none"; st.maxHeight = "none"; st.transform = "none"; st.objectFit = "contain";
+      }
+      if (c.on === false) st.visibility = "hidden";
+    });
+  }
+  window.addEventListener("resize", applySpot);
 
   function wsUrl() {
     var p = location.protocol;
@@ -42,8 +65,12 @@
     ws.onmessage = function (ev) {
       try {
         var d = JSON.parse(ev.data);
+        if ((d.type === "snapshot" || d.type === "layout") && d.layout) {
+          spot = d.layout.fxspot || null;
+          applySpot();
+        }
         if (d.type === "video") playVideo(d.url, d.volume, d.appAudio ? d.vid : null);
-        else if (d.type === "effect" && d.effect === "custom" && d.image) showImage(d.image, d.duration);
+        else if (d.type === "effect" && d.effect === "custom" && d.image) showImage(d.image, d.duration, d.fill);
       } catch (e) { /* ignore bad frames */ }
     };
     ws.onclose = function () { schedule(); };
@@ -80,11 +107,17 @@
 
   var img = document.getElementById("fximg");
   var imgTimer = null;
-  function showImage(url, durMs) {
-    img.src = url;
-    img.classList.add("show");
+  // The time starts once the picture is there: one from the web can take a moment.
+  function showImage(url, durMs, fill) {
     if (imgTimer) clearTimeout(imgTimer);
-    imgTimer = setTimeout(function () { img.classList.remove("show"); }, durMs || 4000);
+    img.classList.remove("show");
+    img.classList.toggle("fill", !!fill);
+    img.onload = function () {
+      img.classList.add("show");
+      if (imgTimer) clearTimeout(imgTimer);
+      imgTimer = setTimeout(function () { img.classList.remove("show"); }, durMs || 4000);
+    };
+    img.src = url;
   }
 
   connect();

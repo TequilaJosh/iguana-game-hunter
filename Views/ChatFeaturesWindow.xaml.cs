@@ -106,6 +106,10 @@ namespace GameTracker.Views
             PremiumTier1Box.Text = f.PremiumTier1.ToString();
             PremiumTier2Box.Text = f.PremiumTier2.ToString();
             PremiumTier3Box.Text = f.PremiumTier3.ToString();
+            PremiumKickBox.Text = f.PremiumKickSub >= 0 ? f.PremiumKickSub.ToString() : string.Empty;
+            PremiumYouTubeBox.Text = f.PremiumYouTubeMember >= 0 ? f.PremiumYouTubeMember.ToString() : string.Empty;
+            PremiumSuperChatBox.Text = f.PremiumPerSuperChatDollar.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            PremiumBitsBox.Text = f.PremiumPerBit.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
             PremiumRateBox.Text = f.PremiumPerTikTokCoin.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
             LevelsCb.IsChecked = f.LevelsEnabled;
             LevelStartBox.Text = f.LevelStart.ToString();
@@ -538,6 +542,14 @@ namespace GameTracker.Views
             f.PremiumTier1 = ParseInt(PremiumTier1Box.Text, 100, 0, 1000000);
             f.PremiumTier2 = ParseInt(PremiumTier2Box.Text, 200, 0, 1000000);
             f.PremiumTier3 = ParseInt(PremiumTier3Box.Text, 500, 0, 1000000);
+            f.PremiumKickSub = ParseInt(PremiumKickBox.Text, -1, 0, 1000000);         // empty = same as Tier 1
+            f.PremiumYouTubeMember = ParseInt(PremiumYouTubeBox.Text, -1, 0, 1000000);
+            f.PremiumPerSuperChatDollar = double.TryParse((PremiumSuperChatBox.Text ?? "").Trim().Replace(',', '.'),
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var perDollar)
+                ? Math.Clamp(perDollar, 0, 100000) : 20.0;
+            f.PremiumPerBit = double.TryParse((PremiumBitsBox.Text ?? "").Trim().Replace(',', '.'),
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var perBit)
+                ? Math.Clamp(perBit, 0, 1000) : 1.0;
             f.PremiumPerTikTokCoin = double.TryParse((PremiumRateBox.Text ?? "").Trim().Replace(',', '.'),
                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate)
                 ? Math.Clamp(rate, 0, 1000) : 1.0;

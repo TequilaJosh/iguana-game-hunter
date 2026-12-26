@@ -1495,12 +1495,13 @@ namespace GameTracker.Services
         }
 
         /// <summary>Fire a visual effect on the overlay (confetti / fireworks / shake / custom image).
-        /// Custom images route to the dedicated effects overlay when one is connected.</summary>
-        public static void TriggerEffect(string effect, string? imageUrl = null, int durationMs = 4000)
+        /// Custom images route to the dedicated effects overlay when one is connected.
+        /// <paramref name="fill"/> scales a small image up to the space images get.</summary>
+        public static void TriggerEffect(string effect, string? imageUrl = null, int durationMs = 4000, bool fill = false)
         {
             if (!_running) return;
             var target = effect == "custom" && HasEffectsClient ? "effects" : "main";
-            Broadcast(new { type = "effect", effect, image = imageUrl ?? string.Empty, duration = durationMs, target });
+            Broadcast(new { type = "effect", effect, image = imageUrl ?? string.Empty, duration = durationMs, fill, target });
         }
 
         /// <summary>Play a video clip (served from /fxvideo/&lt;index&gt;). Routes to the dedicated

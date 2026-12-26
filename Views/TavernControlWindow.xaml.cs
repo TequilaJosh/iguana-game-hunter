@@ -160,6 +160,7 @@ namespace GameTracker.Views
                 ViewBar.Visibility = item == null || isAny ? Visibility.Collapsed : Visibility.Visible;
                 EditPokesBtn.Visibility = item?.Profile != null ? Visibility.Visible : Visibility.Collapsed;
                 RemoveGameBtn.Visibility = item?.Profile != null ? Visibility.Visible : Visibility.Collapsed;
+                ScanBattleBtn.Visibility = item?.Pack?.Name == Services.Native.DragonQuest12Native.GameTitle ? Visibility.Visible : Visibility.Collapsed;
                 if (item == null) return;
 
                 if (_currentAnyHere)
@@ -576,6 +577,8 @@ namespace GameTracker.Views
         private void CloseX_Click(object sender, RoutedEventArgs e) => Close();
 
         private void Tester_Click(object sender, RoutedEventArgs e) => PokeTesterWindow.ShowTester();
+
+        private void ScanBattle_Click(object sender, RoutedEventArgs e) => new BattleScanWindow { Owner = this }.Show();
 
         protected override void OnClosing(CancelEventArgs e)
         {

@@ -135,7 +135,9 @@ namespace GameTracker.Services.Chat
                 if (bang > 1) nick = rest.Substring(1, bang - 1);
             }
 
-            string display = nick, color = string.Empty, emotes = string.Empty, badges = string.Empty;
+            string display = nick, color = string.Empty, emotes = string.Empty, badges = string.Empty, id = string.Empty;
+            string room = string.Empty, sourceRoom = string.Empty;
+            int bits = 0;
             foreach (var kv in tags.Split(';'))
             {
                 int eq = kv.IndexOf('=');
@@ -146,6 +148,10 @@ namespace GameTracker.Services.Chat
                 else if (k == "color" && v.Length > 0) color = v;
                 else if (k == "emotes") emotes = v;
                 else if (k == "badges") badges = v;
+                else if (k == "id") id = v;
+                else if (k == "bits") int.TryParse(v, out bits);
+                else if (k == "room-id") room = v;
+                else if (k == "source-room-id") sourceRoom = v;
             }
 
             if (message.Length == 0) return;
@@ -157,7 +163,25 @@ namespace GameTracker.Services.Chat
                 UserColor = color,
                 Badges = ParseBadges(badges),
                 IsMod = IsModBadges(badges),
+                PlatformId = id,
                 Channel = _channel,   // the one channel this connection joined
+            });
+
+            // A cheer is a chat line with bits on it: shown and read as chat above, then counted as
+            // a gift. In a shared chat, one made in the other streamer's channel isn't ours.
+            if (bits <= 0 || (sourceRoom.Length > 0 && sourceRoom != room)) return;
+            MessageReceived?.Invoke(new ChatMessage
+            {
+                Platform = "twitch",
+                User = nick.Equals("ananonymouscheerer", StringComparison.OrdinalIgnoreCase) ? string.Empty : display,
+                Badges = ParseBadges(badges),
+                EventKind = ChatEventKind.Gift,
+                GiftName = "bits",
+                CoinValue = bits,
+                Bits = bits,
+                EventText = $"cheered {bits} bits",
+                SourceId = id,
+                Channel = _channel,
             });
         }
 

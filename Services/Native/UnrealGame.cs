@@ -17,7 +17,7 @@ namespace GameTracker.Services.Native
     /// game until it closes and does nothing while the mailbox is empty; a restarted Game Hunter
     /// finds it there and uses it again.
     /// </summary>
-    public sealed class UnrealGame : IDisposable
+    public sealed partial class UnrealGame : IDisposable
     {
         // UE 4.27 layouts
         private const int OClass = 0x10, OName = 0x18, OOuter = 0x20;                 // UObject
@@ -39,7 +39,7 @@ namespace GameTracker.Services.Native
         private readonly ulong _names, _objects;
         private readonly Dictionary<uint, string> _nameCache = new();
         private readonly Dictionary<string, int> _offsets = new();
-        private ulong _block, _engine;
+        private ulong _block, _engine, _battles;
 
         private UnrealGame(RemoteProcess64 mem, ulong names, ulong objects) { Mem = mem; _names = names; _objects = objects; }
 
@@ -126,6 +126,10 @@ namespace GameTracker.Services.Native
             }
         }
 
+        /// <summary>Every object of just this class whose name is the class's own too.</summary>
+        internal List<ulong> Named(string className) =>
+            Objects().Where(o => NameOf(o) == className && NameOf(ClassOf(o)) == className).ToList();
+
         /// <summary>A function to call: the class's default object, the function, and its parameters' size.</summary>
         public readonly record struct Fn(ulong Obj, ulong Func, int Size);
 
@@ -150,6 +154,7 @@ namespace GameTracker.Services.Native
                     if (wanted.Contains(full)) found[full] = o;
                 }
                 else if (_engine == 0 && n == "GameEngine" && IsA(o, "GameEngine")) _engine = o;
+                else if (_battles == 0 && n == "BattleSubsystem" && NameOf(ClassOf(o)) == n) _battles = o;
             }
             missing = string.Join(", ", wanted.Where(w => !found.ContainsKey(w) || !defaults.ContainsKey(w.Split('.')[0])));
             if (missing.Length == 0 && _engine == 0) missing = "the engine";
@@ -177,7 +182,7 @@ namespace GameTracker.Services.Native
         }
 
         /// <summary>Follow an object's named property to the object it holds (0 = none).</summary>
-        private ulong Held(ulong obj, string prop)
+        internal ulong Held(ulong obj, string prop)
         {
             if (obj == 0) return 0;
             if (!_offsets.TryGetValue(prop, out var off))
@@ -198,6 +203,9 @@ namespace GameTracker.Services.Native
 
         /// <summary>The game mode of the world on screen (0 while a map loads). Only reads memory.</summary>
         public ulong GameMode() => Held(Held(Held(_engine, "GameViewport"), "World"), "AuthorityGameMode");
+
+        /// <summary>Dragon Quest's battle keeper (0 = none). It stays between fights, with nobody in it. Only reads memory.</summary>
+        public ulong BattleLogic() => Held(_battles, "Logic");
 
         // -----------------------------------------------------------------
         //  Calling the game's functions

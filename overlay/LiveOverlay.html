@@ -550,12 +550,31 @@
     opacity: 0; transition: opacity 0.3s ease, transform 0.3s ease;
   }
   #fximg.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #fximg.fill { width: 46vw; height: 46vh; object-fit: contain; }   /* small pictures, scaled up */
   #fxvideo {
     position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
     max-width: 70vw; max-height: 70vh; z-index: 7600; pointer-events: none;
     display: none; border-radius: 10px;
   }
   #fxvideo.show { display: block; }
+
+  /* Where redeem videos/images and the big message pop up. These boxes only show in the
+     editor; positionFx() puts the real #fxvideo, #fximg and #toast on the same spot. */
+  .spot { display: none; }
+  body.editing .spot:not([hidden]) { display: flex; }
+  /* The media spot is big and lies over other blocks, so only its tab and corner take the mouse. */
+  body.editing #fxspot {
+    z-index: 70; background: rgba(124, 196, 74, 0.05); border: 0; box-shadow: none;
+    overflow: visible; pointer-events: none;
+  }
+  #fxspot .spot-tab {
+    position: absolute; right: 16px; bottom: 0; height: 26px; line-height: 26px; padding: 0 12px;
+    background: #7cc44a; color: #0a1410; font-size: 14px; font-weight: 700; white-space: nowrap;
+    border-radius: 6px 6px 0 0; max-width: calc(100% - 20px); box-sizing: border-box; overflow: hidden; pointer-events: auto; cursor: move;
+  }
+  #fxspot .rz { pointer-events: auto; }
+  body.editing #toastspot { z-index: 71; align-items: center; justify-content: center; text-align: center; }
+  #toastspot .spot-msg { font-weight: 800; line-height: 1.25; }
 
   /* Streamer voice-morph countdown pill (positionable in the overlay editor) */
   #morph {
@@ -671,6 +690,16 @@
       <canvas id="partyCanvas" style="position:absolute;inset:0;width:100%;height:100%;display:block"></canvas>
       <div id="partyHint" class="partyHint"></div>
       <div class="rz" data-el="party"></div>
+    </section>
+
+    <section id="fxspot" class="box spot" hidden>
+      <div class="spot-tab">🎬 Redeem video / image: drag this tab</div>
+      <div class="rz" data-el="fxspot"></div>
+    </section>
+
+    <section id="toastspot" class="box spot" hidden>
+      <div class="spot-msg">viewer redeemed chaos!</div>
+      <div class="rz" data-el="toastspot"></div>
     </section>
 
     <div id="status" class="status"></div>
@@ -1663,7 +1692,7 @@
     const t = document.getElementById("toast");
     if (!t) return;
     t.textContent = text || "";
-    t.classList.add("show");
+    if (isOn("toastspot")) t.classList.add("show");
     if (confetti) fxConfetti(2200);
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove("show"); }, 4200);
@@ -1749,13 +1778,19 @@
   }
 
   let fxImgTimer = null;
-  function fxImage(url, durMs) {
+  // The time starts once the picture is there: one from the web can take a moment.
+  function fxImage(url, durMs, fill) {
     const img = document.getElementById("fximg");
     if (!img || !url) return;
-    img.src = url;
-    img.classList.add("show");
     if (fxImgTimer) clearTimeout(fxImgTimer);
-    fxImgTimer = setTimeout(function () { img.classList.remove("show"); }, durMs || 4000);
+    img.classList.remove("show");
+    img.classList.toggle("fill", !!fill);
+    img.onload = function () {
+      img.classList.add("show");
+      if (fxImgTimer) clearTimeout(fxImgTimer);
+      fxImgTimer = setTimeout(function () { img.classList.remove("show"); }, durMs || 4000);
+    };
+    img.src = url;
   }
 
   let fxVidEl = null;
@@ -1817,7 +1852,7 @@
       case "confetti": fxConfetti(d.duration); break;
       case "fireworks": fxFireworks(d.duration); break;
       case "shake": fxShake(); break;
-      case "custom": if (d.image) fxImage(d.image, d.duration); break;
+      case "custom": if (d.image) fxImage(d.image, d.duration, d.fill); break;
       default: break;
     }
   }
@@ -1918,6 +1953,7 @@
     if (!stage) return;
     stageScale = Math.min(window.innerWidth / CANVAS_W, window.innerHeight / CANVAS_H);
     stage.style.transform = "translate(-50%,-50%) scale(" + stageScale + ")";
+    positionFx();
   }
   function onResize() {
     if (scaleRaf) return;
@@ -1929,10 +1965,11 @@
   // =========================================================================
   // Theme-art slots: slot 1 loads /themeart/<slug>, slot n loads /themeart/<slug>-n.
   const THEME_ART = ["themeart", "themeart2", "themeart3", "themeart4"];
-  const ELEMENTS = ["np", "ch", "chat", "cl", "gl", "poll", "feed", "cnt", "party", "morph"].concat(THEME_ART);
+  const ELEMENTS = ["np", "ch", "chat", "cl", "gl", "poll", "feed", "cnt", "party", "morph", "fxspot", "toastspot"].concat(THEME_ART);
   const ELEMENT_NAMES = { np: "Now Playing", ch: "Challenges", chat: "Live Chat", cl: "Chatters",
                           gl: "Goals", poll: "Poll", feed: "Activity Feed", cnt: "Counters",
                           party: "Party (Tavern Tales)", morph: "Voice Morph timer",
+                          fxspot: "Redeem video / image", toastspot: "Redeem message",
                           themeart: "Theme Art", themeart2: "Theme Art 2",
                           themeart3: "Theme Art 3", themeart4: "Theme Art 4" };
   function isThemeArt(k) { return THEME_ART.indexOf(k) >= 0; }
@@ -1949,6 +1986,9 @@
     cnt:  { x: 40,  y: 128, w: 196, h: 200, font: "", size: 20, color: "#e8e0c4", bgo: 100, on: false },
     party:{ x: 246, y: 556, w: 788, h: 128, font: "", size: 16, color: "#e8e0c4", bgo: 0,   on: false },
     morph:{ x: 520, y: 636, w: 240, h: 48,  font: "", size: 26, color: "#e8e0c4", bgo: 94 },
+    // EffectsOverlay.html has the same numbers for fxspot: change them together.
+    fxspot:{ x: 192, y: 108, w: 896, h: 504, font: "", size: 16, color: "#e8e0c4", bgo: 0 },
+    toastspot:{ x: 290, y: 130, w: 700, h: 100, font: "", size: 44, color: "#e8e0c4", bgo: 100 },
     themeart:{ x: 1048, y: 470, w: 210, h: 210, font: "", size: 16, color: "#e8e0c4", bgo: 0, on: false },
     themeart2:{ x: 1048, y: 250, w: 210, h: 210, font: "", size: 16, color: "#e8e0c4", bgo: 0, on: false },
     themeart3:{ x: 1048, y: 30,  w: 210, h: 210, font: "", size: 16, color: "#e8e0c4", bgo: 0, on: false },
@@ -1980,6 +2020,55 @@
     }
     for (const k of ELEMENTS) applyBox(k);
     applyElementVisibility();
+    positionFx();
+  }
+
+  // Has the streamer changed this element from its default? (Switching it off doesn't count.)
+  function isCustom(k) {
+    const c = layout[k], d = DEFAULT_LAYOUT[k];
+    for (const p in c) if (p !== "on" && c[p] !== d[p]) return true;
+    return false;
+  }
+
+  // Put the real redeem video/image and the big message where their editor boxes are. Until a
+  // box has been touched they keep their original centred look. They stay outside the stage
+  // (so a screen shake or a block can't cover them), which means working in window pixels.
+  function positionFx() {
+    const s = stageScale;
+    const left = window.innerWidth / 2 - CANVAS_W / 2 * s;
+    const top = window.innerHeight / 2 - CANVAS_H / 2 * s;
+    function place(el, c) {
+      const st = el.style;
+      st.left = (left + c.x * s) + "px"; st.top = (top + c.y * s) + "px";
+      st.width = (c.w * s) + "px"; st.height = (c.h * s) + "px";
+      st.maxWidth = "none"; st.maxHeight = "none"; st.transform = "none";
+    }
+    const media = layout.fxspot;
+    for (const id of ["fxvideo", "fximg"]) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.style.cssText = "";
+      if (isCustom("fxspot")) { place(el, media); el.style.objectFit = "contain"; }
+      // Hidden, not stopped: the clip's sound may still be wanted.
+      if (!isOn("fxspot")) el.style.visibility = "hidden";
+    }
+    const t = document.getElementById("toast");
+    if (!t) return;
+    t.style.cssText = "";
+    if (!isOn("toastspot")) t.classList.remove("show");
+    if (isCustom("toastspot")) {
+      const c = layout.toastspot;
+      place(t, c);
+      const st = t.style;
+      st.boxSizing = "border-box"; st.display = "flex"; st.alignItems = "center"; st.justifyContent = "center";
+      st.overflow = "hidden"; st.padding = (10 * s) + "px " + (14 * s) + "px";
+      st.fontSize = ((c.size || 44) * s) + "px";
+      st.fontFamily = c.font ? ("'" + c.font + "', 'Segoe UI', sans-serif") : "";
+      if (c.color && c.color !== DEFAULT_LAYOUT.toastspot.color) st.color = c.color;
+      st.background = boxFill(c);
+      if (isHex(c.borderCol)) st.borderColor = c.borderCol;
+      if (c.bgo === 0) { st.borderColor = "transparent"; st.boxShadow = "none"; st.textShadow = "0 2px 8px rgba(0,0,0,0.9)"; }
+    }
   }
 
   function syncElemChecks() {
@@ -2191,25 +2280,32 @@
       el.style.height = c.h + "px";
       return;
     }
+    if (k === "fxspot" || k === "toastspot") positionFx();
+    if (k === "fxspot") {
+      el.style.width = c.w + "px";
+      el.style.height = c.h + "px";
+      return;
+    }
     el.style.width = c.w + "px";
     el.style.height = c.h + "px";
     el.style.fontFamily = c.font ? ("'" + c.font + "', 'Segoe UI', sans-serif") : "";
     el.style.fontSize = (c.size || 22) + "px";
     el.style.color = c.color || "";
-    // Themed menu fill (from the active theme's surface→bg); opacity 0–100.
+    el.style.background = boxFill(c);
+    // Per-element border + header/accent overrides (blank reverts to the theme).
+    el.style.borderColor = isHex(c.borderCol) ? c.borderCol : "";
+    el.style.setProperty("--el-accent", isHex(c.headerCol) ? c.headerCol : "");
+  }
+
+  // Themed menu fill (from the active theme's surface→bg); opacity 0–100.
+  function boxFill(c) {
     const bgo = (typeof c.bgo === "number" ? Math.max(0, Math.min(100, c.bgo)) : 100) / 100;
     // Per-element background override (Theme Builder) — solid color; else the theme gradient.
     if (isHex(c.bgCol)) {
       const rgb = hexToRgb(c.bgCol).join(", ");
-      el.style.background = "linear-gradient(180deg, rgba(" + rgb + ", " + bgo +
-                            ") 0%, rgba(" + rgb + ", " + bgo + ") 100%)";
-    } else {
-      el.style.background = "linear-gradient(180deg, rgba(" + TH.gradA + ", " + bgo +
-                            ") 0%, rgba(" + TH.gradB + ", " + bgo + ") 100%)";
+      return "linear-gradient(180deg, rgba(" + rgb + ", " + bgo + ") 0%, rgba(" + rgb + ", " + bgo + ") 100%)";
     }
-    // Per-element border + header/accent overrides (blank reverts to the theme).
-    el.style.borderColor = isHex(c.borderCol) ? c.borderCol : "";
-    el.style.setProperty("--el-accent", isHex(c.headerCol) ? c.headerCol : "");
+    return "linear-gradient(180deg, rgba(" + TH.gradA + ", " + bgo + ") 0%, rgba(" + TH.gradB + ", " + bgo + ") 100%)";
   }
 
   // True for a valid #rrggbb string.

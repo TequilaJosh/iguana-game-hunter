@@ -500,6 +500,10 @@ namespace GameTracker.Views
             Step(5, "Inverting the mouse moves the real cursor, so OBS shows it, and only while Warcraft II is the window in front. Everything chat started ends when the match does, so nothing carries into the next one.");
             Step(6, "The TIME (S) box sets how long each timed one lasts, as for any game. ▶ tries one for real while a match is on.");
 
+            Section("Chat plays the game: Look Outside (a PC game, no BizHawk)");
+            Body("Look Outside needs a small plugin that comes with Game Hunter. Pick Look Outside (PC) in Tavern Control, close the game, click Install plugin and pick the game's Game.exe. After that the game is found by itself. Then tick \"Chat can buy these with commands\".");
+            Body("Effects go live while you're walking around or in a battle. Timed ones keep counting down while a menu is open. Blessing and Curse wait for the next battle round. \"Hurt the party\" starts switched off, and never kills anyone.");
+
             Section("Chat plays the game: Dragon Quest I & II HD-2D (a PC game, no BizHawk)");
             Body("The Steam copy of DRAGON QUEST I & II HD-2D Remake works the same way: Game Hunter finds and hooks it by itself. Pick Dragon Quest I & II HD-2D (PC) in Tavern Control's game list and tick \"Chat can buy these with commands\".");
             Body("Effects go live once you're playing a save. On the title screen and while the game loads, chat's buys are turned down and refunded. \"Hurt the party\" starts switched off.");

@@ -55,6 +55,8 @@
     <EmbeddedResource Include="overlay\fonts\SaturnBoingNew.ttf" />
     <!-- Chicken "bawk" used to censor bad words in TTS. -->
     <EmbeddedResource Include="Assets\chicken.wav" />
+    <!-- Look Outside's Tavern Control plugin, installed into the game from the Tavern Control window. -->
+    <EmbeddedResource Include="lookoutside\TavernControl.js" LogicalName="LookOutsideMod.TavernControl.js" />
     <EmbeddedResource Include="bizhawk\gamehunter.lua" />
   </ItemGroup>
   <ItemGroup>

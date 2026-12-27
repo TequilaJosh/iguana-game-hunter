@@ -206,5 +206,55 @@ namespace GameTracker.Models
                 },
             };
         }
+
+        // -----------------------------------------------------------------
+        //  Look Outside (PC, through the Tavern Control plugin)
+        // -----------------------------------------------------------------
+        // Carried out by lookoutside/TavernControl.js inside the game; fx names are its handlers.
+        private static GamePack LookOutside()
+        {
+            GameMemoryEffect N(string id, string label, string native, double secs = 0, bool enabled = true, string note = "") =>
+                new() { Id = "lo_" + id, Label = label, Native = native, Seconds = secs, Enabled = enabled, Note = note };
+
+            return new GamePack
+            {
+                Id = "lookoutside",
+                Name = "Look Outside",
+                System = Services.Native.NativeGameHost.PcSystem,
+                Match = "lookoutside",
+                Note = "Look Outside, with its Tavern Control plugin installed (the button below). Effects go live while you're walking " +
+                       "around or in a battle. Timed ones keep counting down while a menu is open.",
+                Pokes = new List<GameMemoryEffect>
+                {
+                    // ---- scares
+                    N("knock", "Knock knock", "fx=knock", note: "Someone knocks twice, then a door creaks. Nobody is there."),
+                    N("behind", "Behind you", "fx=behind", note: "Something breathes on one side, then the other."),
+                    N("blackout", "Lights out", "fx=blackout", secs: 20,
+                      note: "Dark except right around the player. Lighter during dialogue and battles so they can be read."),
+
+                    // ---- the screen and the controls
+                    N("drunk", "Drunk", "fx=drunk", secs: 25, note: "The picture sways and blurs, and the player staggers."),
+                    N("reverse", "Reverse controls", "fx=reverse", secs: 20, note: "Walking only. Menus and battles work as usual."),
+                    N("upsidedown", "Upside down", "fx=upsidedown", secs: 20),
+                    N("quake", "Earthquake", "fx=quake", secs: 8),
+                    N("laugh", "Sitcom mode", "fx=laugh", secs: 90, note: "An audience laughs whenever the party gets hurt."),
+
+                    // ---- money and snacks (these stay in the save)
+                    N("money", "Give money", "fx=money,amount=20", note: "20 dollars."),
+                    N("tmoney", "Take money", "fx=money,amount=-20", note: "20 dollars, or what there is if they have less. Refunded if they have none."),
+                    N("snack", "Give a snack", "fx=givesnack", note: "A random snack."),
+                    N("tsnack", "Steal a snack", "fx=takesnack", note: "A random snack they're carrying. Refunded if they have none."),
+
+                    // ---- the party
+                    N("heal", "Heal the party", "fx=heal,percent=30", note: "30% of everyone's health. The fallen stay fallen. Refunded if nobody is hurt."),
+                    N("hurt", "Hurt the party", "fx=hurt,percent=20", enabled: false,
+                      note: "20% of everyone's health, but it always leaves them at least 1."),
+                    N("bless", "Blessing", "fx=bless",
+                      note: "A random boost for someone in the party until the battle ends. Lands at the start of the next battle round, so it waits if there's no battle."),
+                    N("curse", "Curse", "fx=curse",
+                      note: "Panic, confusion or nausea for someone in the party, until the battle ends at most. Waits for a battle round, like Blessing."),
+                },
+            };
+        }
     }
 }

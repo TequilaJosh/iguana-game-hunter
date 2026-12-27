@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using GameTracker.Models;
 using GameTracker.Services;
+using GameTracker.Services.Native;
 
 namespace GameTracker.Views
 {
@@ -161,6 +162,8 @@ namespace GameTracker.Views
                 EditPokesBtn.Visibility = item?.Profile != null ? Visibility.Visible : Visibility.Collapsed;
                 RemoveGameBtn.Visibility = item?.Profile != null ? Visibility.Visible : Visibility.Collapsed;
                 ScanBattleBtn.Visibility = item?.Pack?.Name == Services.Native.DragonQuest12Native.GameTitle ? Visibility.Visible : Visibility.Collapsed;
+                LookModPanel.Visibility = item?.Key == "lookoutside" && !_currentAnyHere ? Visibility.Visible : Visibility.Collapsed;
+                RefreshLookMod();
                 if (item == null) return;
 
                 if (_currentAnyHere)
@@ -426,6 +429,70 @@ namespace GameTracker.Views
             FooterHint.Text = result == GameEffectService.FireResult.Fired
                 ? $"Fired {r.Label}. Did it do what it says? If so, tick it on."
                 : GameEffectService.Explain(result, r.Label);
+        }
+
+        // ---- Look Outside's plugin ----
+
+        private void RefreshLookMod()
+        {
+            if (_current?.Key != "lookoutside") return;
+            var state = LookOutsideMod.Check(_working.LookOutsideFolder);
+            LookModText.Text = state switch
+            {
+                LookOutsideMod.State.NoFolder => "These effects need a small plugin in Look Outside. Close the game, press Install plugin and pick the game's Game.exe.",
+                LookOutsideMod.State.Installed => "The plugin is installed. Start the game and it's picked up by itself.",
+                LookOutsideMod.State.Different => "The installed plugin is switched off, or isn't the one that goes with this version of the app. Close the game and press Update plugin.",
+                _ => "These effects need a small plugin in Look Outside. Close the game and press Install plugin.",
+            };
+            LookInstallBtn.Content = state == LookOutsideMod.State.Different ? "Update plugin" : "Install plugin";
+            LookInstallBtn.Visibility = state == LookOutsideMod.State.Installed ? Visibility.Collapsed : Visibility.Visible;
+            LookRemoveBtn.Visibility = state is LookOutsideMod.State.Installed or LookOutsideMod.State.Different ? Visibility.Visible : Visibility.Collapsed;
+            LookFolderBtn.Visibility = state == LookOutsideMod.State.NoFolder ? Visibility.Collapsed : Visibility.Visible;
+            LookFolderBtn.ToolTip = "Now: " + _working.LookOutsideFolder + "\nPick the Game.exe of another copy of Look Outside";
+        }
+
+        private bool PickLookFolder()
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Where is Look Outside? Pick its Game.exe",
+                Filter = "Look Outside (Game.exe)|Game.exe",
+            };
+            if (System.IO.Directory.Exists(_working.LookOutsideFolder)) dlg.InitialDirectory = _working.LookOutsideFolder;
+            if (dlg.ShowDialog(this) != true) return false;
+            var folder = System.IO.Path.GetDirectoryName(dlg.FileName);
+            if (!LookOutsideMod.IsGameFolder(folder))
+            {
+                FooterHint.Text = "That Game.exe isn't Look Outside's. Pick the one with the js and data folders beside it.";
+                return false;
+            }
+
+            // Remembered straight away, not only when the window is saved.
+            _working.LookOutsideFolder = folder!;
+            var saved = SettingsService.LoadGameEffects();
+            saved.LookOutsideFolder = folder!;
+            SettingsService.SaveGameEffects(saved);
+            return true;
+        }
+
+        private void LookInstall_Click(object sender, RoutedEventArgs e)
+        {
+            if (!LookOutsideMod.IsGameFolder(_working.LookOutsideFolder) && !PickLookFolder()) return;
+            FooterHint.Text = LookOutsideMod.Install(_working.LookOutsideFolder) ?? "Plugin installed. Start the game and load a save.";
+            RefreshLookMod();
+        }
+
+        private void LookRemove_Click(object sender, RoutedEventArgs e)
+        {
+            if (MessageBox.Show(this, "Remove the Tavern Control plugin from Look Outside?\n\nYour saves aren't touched.",
+                     "Look Outside", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            FooterHint.Text = LookOutsideMod.Remove(_working.LookOutsideFolder) ?? "Plugin removed.";
+            RefreshLookMod();
+        }
+
+        private void LookFolder_Click(object sender, RoutedEventArgs e)
+        {
+            if (PickLookFolder()) RefreshLookMod();
         }
 
         private void AllOn_Click(object sender, RoutedEventArgs e) { foreach (var r in _rows) r.Enabled = true; }

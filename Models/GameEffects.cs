@@ -371,6 +371,9 @@ namespace GameTracker.Models
         /// <summary>Where EmuHawk.exe is, for the "Start BizHawk" button (empty until picked).</summary>
         public string EmuHawkPath { get; set; } = string.Empty;
 
+        /// <summary>Look Outside's folder, for installing its plugin (empty until picked).</summary>
+        public string LookOutsideFolder { get; set; } = string.Empty;
+
         /// <summary>Per-effect overrides, keyed by catalog id.</summary>
         public List<GameEffectOption> Options { get; set; } = new();
 

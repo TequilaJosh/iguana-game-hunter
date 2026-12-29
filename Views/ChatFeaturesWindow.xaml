@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:views="clr-namespace:GameTracker.Views"
         Title="Chat Features"
         Width="640" Height="640"
         MinWidth="560" MinHeight="480"
@@ -396,6 +397,7 @@
                     </StackPanel>
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"
                                Text="One cooldown for every kind of redeem: point and 💎 redeems, Tavern Control effects and sound alerts. After any of them goes through, nobody can redeem anything, the same one again included, until this many seconds have passed. Someone who tries is told how long is left and isn't charged; a redeem that gets refunded doesn't start the cooldown. People on the never-charge list skip it. 0 = off."/>
+                    <views:ListSearch x:Name="RedeemSearch" Hint="Search phrases, sounds, videos…" Margin="0,0,0,8"/>
                     <ItemsControl x:Name="RedeemList">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -472,8 +474,15 @@
                                                        FontSize="11" VerticalAlignment="Center" Margin="0,0,10,0"
                                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding VideoPath}"/>
                                             <Button Grid.Column="2" Content="&#x2715; video" Tag="{Binding}" Click="ClearVideo_Click"
-                                                    Style="{StaticResource Btn}" ToolTip="Remove the video"/>
+                                                    Style="{StaticResource Btn}" ToolTip="Remove the video (all of them, if there are several)"/>
                                         </Grid>
+                                        <DockPanel Margin="0,5,0,0">
+                                            <Button Content="&#127922; More phrases &amp; files" Tag="{Binding}" Click="Media_Click"
+                                                    Style="{StaticResource Btn}" Margin="0,0,8,0"
+                                                    ToolTip="Up to 5 phrases, 5 sounds and 5 videos for this redeem, played at random or in order"/>
+                                            <TextBlock Text="{Binding MediaSummary}" Foreground="{DynamicResource ThemeTextDim}" FontSize="11"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding MediaSummary}"/>
+                                        </DockPanel>
                                         <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
                                             <TextBlock Text="&#127897; Voice morph" Foreground="{DynamicResource ThemeTextDim}" FontSize="11"
                                                        VerticalAlignment="Center" Margin="0,0,6,0"

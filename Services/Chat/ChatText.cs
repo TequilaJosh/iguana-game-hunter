@@ -32,6 +32,39 @@ namespace GameTracker.Services.Chat
             return null;
         }
 
+        /// <summary>
+        /// Which GIF a picture is, for telling two copies of one chat line apart from two GIFs. The
+        /// same GIF comes with a different address from Twitch than from Social Stream Ninja.
+        /// </summary>
+        public static string ImageKey(string? url)
+        {
+            var bare = (url ?? string.Empty).Split('?')[0];
+            if (GiphyId.Match(bare) is { Success: true } m) return "giphy:" + m.Groups[1].Value;
+            m = GiphyMedia.Match(bare);
+            return m.Success ? "giphy:" + m.Groups[1].Value : bare;
+        }
+
+        // media1.giphy.com/media/<id>/giphy.webp, or with a tracking part first: /media/v1.<...>/<id>/200.gif
+        private static readonly Regex GiphyMedia = new(@"giphy\.com/media/(?:v\d+\.[^/]+/)?([A-Za-z0-9]+)/",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// Social Stream Ninja puts a message's picture (a chat GIF, an enlarged emote) in a field of
+        /// its own, often with no text at all. Added to the end, unless the message already shows it.
+        /// </summary>
+        public static List<ChatSegment> WithImage(List<ChatSegment> segs, string? url)
+        {
+            url = WebUtility.HtmlDecode((url ?? string.Empty).Trim());
+            if (!url.StartsWith("http", System.StringComparison.OrdinalIgnoreCase)) return segs;
+            var bare = url.Split('?')[0];
+            if (bare.EndsWith(".mp4", System.StringComparison.OrdinalIgnoreCase) ||
+                bare.EndsWith(".webm", System.StringComparison.OrdinalIgnoreCase)) return segs;
+            var key = ImageKey(url);
+            if (segs.Any(s => s.Url.Length > 0 && ImageKey(s.Url) == key)) return segs;
+            segs.Add(ChatSegment.Gif(url));
+            return segs;
+        }
+
         // Pull GIF links out of text segments into their own Gif segments so they render
         // as images. Non-GIF links stay as text (normal clickable/plain links).
         public static List<ChatSegment> ExtractGifs(List<ChatSegment> segs)
@@ -115,15 +148,27 @@ namespace GameTracker.Services.Chat
 
         /// <summary>
         /// Build segments for a Twitch IRC message using its "emotes" tag
-        /// (id:start-end,.../id2:... with code-point offsets) so emotes render as images.
+        /// (id:start-end,.../id2:... with code-point offsets) so emotes render as images, and its
+        /// "gifs" tag (start-end|id|url,...) for GIFs from Twitch's own picker. A GIF's place in the
+        /// text holds a caption, "[Yes GIF by Somebody]", which the picture replaces. Twitch asks
+        /// for its address to be used exactly as sent.
         /// </summary>
-        public static List<ChatSegment> ParseTwitch(string? message, string? emotesTag)
+        public static List<ChatSegment> ParseTwitch(string? message, string? emotesTag, string? gifsTag = null)
         {
             var msg = message ?? string.Empty;
-            if (string.IsNullOrEmpty(emotesTag)) return Parse(msg);
+            if (string.IsNullOrEmpty(emotesTag) && string.IsNullOrEmpty(gifsTag)) return Parse(msg);
 
-            var ranges = new List<(int start, int end, string id)>();
-            foreach (var block in emotesTag.Split('/'))
+            var ranges = new List<(int start, int end, string id, string gif)>();
+            // The address can hold commas of its own: a new GIF starts at ",<number>-<number>|".
+            foreach (var one in Regex.Split(gifsTag ?? string.Empty, @",(?=\d+-\d+\|)"))
+            {
+                var p = one.Split('|', 3);
+                int dash = p[0].IndexOf('-');
+                if (p.Length < 3 || dash <= 0 || !p[2].StartsWith("https://", System.StringComparison.OrdinalIgnoreCase)) continue;
+                if (int.TryParse(p[0].Substring(0, dash), out int s) && int.TryParse(p[0].Substring(dash + 1), out int e))
+                    ranges.Add((s, e, string.Empty, p[2]));
+            }
+            foreach (var block in (emotesTag ?? string.Empty).Split('/'))
             {
                 int colon = block.IndexOf(':');
                 if (colon <= 0) continue;
@@ -134,7 +179,7 @@ namespace GameTracker.Services.Chat
                     if (dash <= 0) continue;
                     if (int.TryParse(r.Substring(0, dash), out int s) &&
                         int.TryParse(r.Substring(dash + 1), out int e))
-                        ranges.Add((s, e, id));
+                        ranges.Add((s, e, id, string.Empty));
                 }
             }
             if (ranges.Count == 0) return Parse(msg);
@@ -143,11 +188,11 @@ namespace GameTracker.Services.Chat
             var cps = CodePoints(msg);                 // Twitch offsets are code-point based
             var segs = new List<ChatSegment>();
             int pos = 0;
-            foreach (var (start, end, id) in ranges)
+            foreach (var (start, end, id, gif) in ranges)
             {
                 if (start < pos || start < 0 || end >= cps.Count || end < start) continue;
                 if (start > pos) AddText(segs, Join(cps, pos, start - pos));
-                segs.Add(ChatSegment.Emote(
+                segs.Add(gif.Length > 0 ? ChatSegment.Gif(gif) : ChatSegment.Emote(
                     $"https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/2.0",
                     Join(cps, start, end - start + 1)));
                 pos = end + 1;

@@ -183,11 +183,7 @@ namespace GameTracker.Services
                         all.Add(s);
                     }
                     all = all.OrderBy(s => s.Started).TakeLast(Kept).ToList();
-                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                    var tmp = FilePath + ".tmp";
-                    File.WriteAllText(tmp, JsonConvert.SerializeObject(all, Formatting.Indented));
-                    if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
-                    else File.Move(tmp, FilePath);
+                    SafeFile.Write(FilePath, JsonConvert.SerializeObject(all, Formatting.Indented));
                     lock (Gate) Ended.RemoveRange(0, ended);
                 }
                 catch { lock (Gate) _dirty = true; }   // tried again in a minute
@@ -200,7 +196,7 @@ namespace GameTracker.Services
             try
             {
                 if (!File.Exists(FilePath)) return new();
-                return JsonConvert.DeserializeObject<List<Snapshot>>(File.ReadAllText(FilePath))?
+                return JsonConvert.DeserializeObject<List<Snapshot>>(SafeFile.Read(FilePath))?
                     .Where(s => s?.TopChatters != null && s.ByPlatform != null && s.Games != null && s.TopGifters != null).ToList();
             }
             catch { return null; }

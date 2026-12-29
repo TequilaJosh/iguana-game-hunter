@@ -104,8 +104,15 @@ namespace GameTracker.Services
                 Price = follow ? global.Price : hit.Price,
                 Gems = follow ? global.Gems : hit.Gems,
                 Command = string.IsNullOrWhiteSpace(hit.Command) ? global.Command : hit.Command,
+                MorePhrases = string.IsNullOrWhiteSpace(hit.Command) ? global.MorePhrases : hit.MorePhrases,
+                OneCommand = string.IsNullOrWhiteSpace(hit.Command) ? global.OneCommand : hit.OneCommand,
                 SoundPath = Inherit(hit.SoundPath, global.SoundPath),
                 VideoPath = Inherit(hit.VideoPath, global.VideoPath),
+                // The rest of the files come from wherever the first one does.
+                MoreSounds = string.IsNullOrWhiteSpace(hit.SoundPath) ? global.MoreSounds : hit.MoreSounds,
+                MoreVideos = string.IsNullOrWhiteSpace(hit.VideoPath) ? global.MoreVideos : hit.MoreVideos,
+                MediaInOrder = string.IsNullOrWhiteSpace(hit.SoundPath) && string.IsNullOrWhiteSpace(hit.VideoPath)
+                    ? global.MediaInOrder : hit.MediaInOrder,
                 Volume = hit.Volume,
             };
 
@@ -163,6 +170,23 @@ namespace GameTracker.Services
             };
         }
 
+        /// <summary>
+        /// Every phrase that buys this effect with these settings, the standard copy included. Only
+        /// looks: unlike ChoiceFor it never fills anything in, so searching changes no settings.
+        /// </summary>
+        public static List<string> PhrasesOf(GameEffectSettings set, GameMemoryEffect p) =>
+            PhrasesOf(set.PackChoices.FirstOrDefault(c => string.Equals(c.Id, p.Id, StringComparison.OrdinalIgnoreCase)), p);
+
+        public static List<string> PhrasesOf(PackEffectChoice? c, GameMemoryEffect p)
+        {
+            var standard = PackEffectChoice.CommandFrom(p.Label);
+            if (c == null) return RedeemMedia.All(standard, null);
+            var phrases = RedeemMedia.All(string.IsNullOrWhiteSpace(c.Command) ? standard : c.Command, c.MorePhrases);
+            var copy = c.StandardCopy(p.Label);
+            if (copy.Length > 0 && !phrases.Contains(copy, StringComparer.OrdinalIgnoreCase)) phrases.Add(copy);
+            return phrases;
+        }
+
         /// <summary>A pack label as chat should see it: "Blind them (test me)" → "Blind them".</summary>
         public static string ChatLabel(string label) =>
             Regex.Replace(label ?? string.Empty, @"\s*\(test me\)", "", RegexOptions.IgnoreCase).Trim();
@@ -171,12 +195,14 @@ namespace GameTracker.Services
         public sealed class Item
         {
             public string cmd = string.Empty;     // "!fullheal"
+            public string cmd2 = string.Empty;    // a second command that does the same ("" = none)
             public string label = string.Empty;   // "Full heal"
             public string note = string.Empty;    // one line on what it does ("" = none)
             public int price;                     // 0 = free
             public string cur = "free";           // points | gems | free
             public double secs;                   // how long it lasts (0 = instant)
             public long fired;                    // unix ms it was last bought (0 = not yet)
+            public string amt = string.Empty;     // chat picks how much: "per 20, up to 200" ("" = it doesn't)
             public int cd;                        // cooldown after a buy, in seconds
         }
 
@@ -218,12 +244,15 @@ namespace GameTracker.Services
 
             // Redeems first: their commands win over a pack effect on the same word.
             var redeemCmds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var redeemWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // mid-sentence ones, without the "!"
             var redeemPokes = new List<Item>();
             foreach (var r in f.Redeems)
             {
                 var cmd = (r.Command ?? string.Empty).Trim();
                 if (!Usable(cmd)) continue;
-                redeemCmds.Add(cmd);
+                redeemCmds.UnionWith(r.Phrases);
+                if (r.MatchAnywhere) redeemWords.UnionWith(r.Phrases.Select(p => p.TrimStart('!')));
+                var cmd2 = r.Phrases.Skip(1).FirstOrDefault(Usable) ?? string.Empty;
                 if (string.IsNullOrWhiteSpace(r.GameEffect)) continue;
 
                 var (price, cur) = RedeemPrice(r, f);
@@ -236,42 +265,59 @@ namespace GameTracker.Services
                     if (def.Destructive && !set.AllowDestructive) continue;
                     var secs = r.GameEffectSeconds > 0 ? r.GameEffectSeconds
                              : opt is { Seconds: > 0 } ? opt.Seconds : def.Seconds;
-                    menu.anyItems.Add(Make(cmd, def.Label, def.Blurb, price, cur, secs, def.Id));
+                    menu.anyItems.Add(Make(cmd, cmd2, def.Label, def.Blurb, price, cur, secs, def.Id));
                     continue;
                 }
 
                 // A poke: it belongs to one game, so it's only on the menu while that game is open.
                 var poke = GameEffectService.FindPoke(r.GameEffect);
                 if (poke == null || !poke.Enabled) continue;
-                redeemPokes.Add(Make(cmd, ChatLabel(poke.Label), poke.Note, price, cur,
+                redeemPokes.Add(Make(cmd, cmd2, ChatLabel(poke.Label), poke.Note, price, cur,
                     r.GameEffectSeconds > 0 ? r.GameEffectSeconds : poke.DurationSeconds, poke.Id));
             }
 
             // Chat tries a redeem first, then the game's own effects (pack, then the streamer's
             // own), then Any game — so a command already taken isn't listed twice.
             var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // The first two of its commands that reach it: not a redeem's, and not an earlier effect's.
+            // A copy of a standard command gives way to anything set up on the same word.
+            var any = AnySellables(set);
+            var chosen = mine.Concat(any).Where(s => s.Choice.Enabled).SelectMany(s => s.Choice.Phrases)
+                           .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            (string First, string Second)? Free(Sellable s)
+            {
+                var free = s.Choice.Phrases.Where(p => Usable(p) && !redeemCmds.Contains(p) && taken.Add(p)).ToList();
+                var copy = s.Choice.StandardCopy(s.Poke.Label);
+                if (copy.Length > 0 && !redeemCmds.Contains(copy) && !redeemWords.Contains(copy.TrimStart('!')) &&
+                    !chosen.Contains(copy) && taken.Add(copy)) free.Add(copy);
+                return free.Count == 0 ? null : (free[0], free.Count > 1 ? free[1] : string.Empty);
+            }
+
             foreach (var s in mine)
             {
                 var c = s.Choice;
-                if (!c.Enabled || !Usable(c.Command)) continue;
+                if (!c.Enabled) continue;
                 if (c.Gems && !f.PremiumEnabled) continue;        // chat couldn't pay for it
-                if (redeemCmds.Contains(c.Command)) continue;     // the redeem answers instead
-                if (!taken.Add(c.Command)) continue;
+                if (Free(s) is not { } cmd) continue;
                 var (price, cur) = ChoicePrice(c, f);
-                menu.gameItems.Add(Make(c.Command, ChatLabel(s.Poke.Label), s.Poke.Note, price, cur,
-                    s.Poke.DurationSeconds, s.Poke.Id));
+                var amount = c.Amounts ? EffectAmount.Of(s.Poke) : null;
+                var poke = amount == null ? s.Poke : EffectAmount.With(s.Poke, EffectAmount.StepOf(c, amount));
+                var item = Make(cmd.First, cmd.Second, ChatLabel(poke.Label), poke.Note, price, cur, poke.DurationSeconds, poke.Id);
+                if (amount != null) item.amt = EffectAmount.Offer(c, amount);
+                menu.gameItems.Add(item);
             }
             menu.gameItems.AddRange(redeemPokes);
 
             var anyChoices = new List<Item>();
-            foreach (var s in AnySellables(set))
+            foreach (var s in any)
             {
                 var c = s.Choice;
-                if (!c.Enabled || !Usable(c.Command)) continue;
+                if (!c.Enabled) continue;
                 if (c.Gems && !f.PremiumEnabled) continue;
-                if (redeemCmds.Contains(c.Command) || !taken.Add(c.Command)) continue;
+                if (Free(s) is not { } cmd) continue;
                 var (price, cur) = ChoicePrice(c, f);
-                anyChoices.Add(Make(c.Command, s.Poke.Label, s.Poke.Note, price, cur, s.Poke.Seconds, s.Poke.Id));
+                anyChoices.Add(Make(cmd.First, cmd.Second, s.Poke.Label, s.Poke.Note, price, cur, s.Poke.Seconds, s.Poke.Id));
             }
             menu.anyItems.InsertRange(0, anyChoices);
 
@@ -314,13 +360,14 @@ namespace GameTracker.Services
             return (0, "free");
         }
 
-        private static Item Make(string cmd, string label, string? note, int price, string cur,
+        private static Item Make(string cmd, string cmd2, string label, string? note, int price, string cur,
                                  double secs, string effectId)
         {
             var fired = GameEffectService.LastFiredUtc(effectId);
             return new Item
             {
                 cmd = cmd,
+                cmd2 = cmd2,
                 label = string.IsNullOrWhiteSpace(label) ? cmd : label.Trim(),
                 note = (note ?? string.Empty).Trim(),
                 price = price,

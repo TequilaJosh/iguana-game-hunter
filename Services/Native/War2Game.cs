@@ -133,6 +133,7 @@ namespace GameTracker.Services.Native
             foreach (var name in ProcessNames)
                 foreach (var p in Process.GetProcessesByName(name))
                 {
+                    using var process = p;
                     var mem = RemoteProcess.Open(p);
                     if (mem == null) { why = "Windows wouldn't let Game Hunter into Warcraft II (is it running as administrator?)"; continue; }
                     var g = new War2Game(mem, War2Layout.Gog);

@@ -46,7 +46,7 @@ namespace GameTracker.Services
             try
             {
                 _map = File.Exists(FilePath)
-                    ? JsonConvert.DeserializeObject<Dictionary<string, Entry>>(File.ReadAllText(FilePath)) ?? new()
+                    ? JsonConvert.DeserializeObject<Dictionary<string, Entry>>(SafeFile.Read(FilePath)) ?? new()
                     : new();
             }
             catch
@@ -155,12 +155,7 @@ namespace GameTracker.Services
                 lock (Gate)
                 {
                     if (!_dirty || _map == null || (!now && DateTime.UtcNow - _saved < SaveEvery)) return;
-                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                    // Write beside it and swap in, so a crash mid-write can't eat everyone's levels.
-                    var tmp = FilePath + ".tmp";
-                    File.WriteAllText(tmp, JsonConvert.SerializeObject(_map, Formatting.Indented));
-                    if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
-                    else File.Move(tmp, FilePath);
+                    SafeFile.Write(FilePath, JsonConvert.SerializeObject(_map, Formatting.Indented));
                     _dirty = false;
                     _saved = DateTime.UtcNow;
                 }

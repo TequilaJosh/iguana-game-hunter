@@ -30,6 +30,8 @@ namespace GameTracker.Services.Chat
         public static readonly TimeSpan EchoWindow = TimeSpan.FromSeconds(20);
         /// <summary>With no message id to go by, the same line sooner than this is the same message.</summary>
         public static readonly TimeSpan MinGap = TimeSpan.FromSeconds(4);
+        /// <summary>The same for a command that's meant to be spammed.</summary>
+        public static readonly TimeSpan SpamGap = TimeSpan.FromMilliseconds(400);
         /// <summary>Lines closer together than this came in a burst: a replay, not people typing.</summary>
         public static readonly TimeSpan BurstGap = TimeSpan.FromMilliseconds(120);
 
@@ -67,8 +69,9 @@ namespace GameTracker.Services.Chat
         /// <param name="relayId">SSN's own id for it: the same when its buffer is replayed.</param>
         /// <param name="direct">This connection is the platform's own chat, which never replays.</param>
         /// <param name="directUp">The platform's own chat is connected, so only it can say a line was repeated.</param>
+        /// <param name="spammable">A command people send several times in a row on purpose.</param>
         public Result Check(string key, string via, string? platformId, string? relayId,
-                            bool direct, bool directUp, DateTime now)
+                            bool direct, bool directUp, DateTime now, bool spammable = false)
         {
             Prune(now);
             bool burst = !direct && _lastFrom.TryGetValue(via, out var last) && now - last < BurstGap;
@@ -107,7 +110,7 @@ namespace GameTracker.Services.Chat
                 if (directUp) repeat = false;
                 // A new platform id is a new message. Without one, go by the timing.
                 else if (string.IsNullOrEmpty(platformId))
-                    repeat = since >= MinGap && !burst && now >= _settledAt;
+                    repeat = since >= (spammable ? SpamGap : MinGap) && !burst && now >= _settledAt;
             }
 
             if (!repeat)

@@ -21,18 +21,18 @@ namespace GameTracker.Services
     /// needs a window or UI thread. Per-alert volume is applied as gain on the samples,
     /// never through IWavePlayer.Volume (see Play).
     /// </summary>
-    public sealed class SoundService
+    public sealed class SoundService : IDisposable
     {
-        // Each alert plus, when it's allowed to fire mid-sentence, a cached whole-word
-        // matcher for its bare command (built once in SetAlerts, not per message).
+        // Each alert plus, when it's allowed to fire mid-sentence, cached whole-word
+        // matchers for its bare phrases (built once in SetAlerts, not per message).
         private sealed class Entry
         {
             public SoundAlert Alert = null!;
-            public Regex? Word;
+            public List<Regex> Words = new();
         }
 
         private List<Entry> _alerts = new();
-        private readonly List<IWavePlayer> _active = new(); // keep players alive until they finish
+        private readonly List<IWavePlayer> _active = new(); // keep players alive until they finish (lock it)
 
         /// <summary>When true, incoming chat commands won't trigger sounds (panic/anti-spam).</summary>
         public bool Muted { get; set; }
@@ -57,9 +57,7 @@ namespace GameTracker.Services
         {
             try
             {
-                using var e = new MMDeviceEnumerator();
-                return e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                        .Select(d => d.FriendlyName).ToList();
+                return AudioDevices.Names(DataFlow.Render);
             }
             catch { return new List<string>(); }
         }
@@ -71,19 +69,15 @@ namespace GameTracker.Services
             lock (_devGate)
             {
                 var name = OutputDevice ?? string.Empty;
-                if (name != _outDevName)
+                // Not found last time: look again, it may have been plugged in since.
+                if (name != _outDevName || (_outDev == null && name.Length > 0))
                 {
                     try { _outDev?.Dispose(); } catch { }
                     _outDev = null;
                     _outDevName = name;
                     if (name.Length > 0)
                     {
-                        try
-                        {
-                            var e = new MMDeviceEnumerator();
-                            _outDev = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                                       .FirstOrDefault(d => d.FriendlyName == name);
-                        }
+                        try { _outDev = AudioDevices.Named(DataFlow.Render, name); }
                         catch { _outDev = null; }
                     }
                 }
@@ -99,12 +93,31 @@ namespace GameTracker.Services
         /// <summary>Immediately stop and dispose every currently-playing alert.</summary>
         public void StopAll()
         {
-            foreach (var p in _active.ToList())
+            List<IWavePlayer> playing;
+            lock (_active) { playing = _active.ToList(); _active.Clear(); }
+            foreach (var p in playing)
             {
                 try { p.Stop(); } catch { }
                 try { p.Dispose(); } catch { }
             }
-            _active.Clear();
+        }
+
+        /// <summary>The window that owned this is closing: stop its sounds and let the device go.</summary>
+        public void Dispose()
+        {
+            StopAll();
+            ForgetDevice();
+        }
+
+        // The device was unplugged, or its driver restarted: the next sound looks it up afresh.
+        private void ForgetDevice()
+        {
+            lock (_devGate)
+            {
+                try { _outDev?.Dispose(); } catch { }
+                _outDev = null;
+                _outDevName = "\0";
+            }
         }
 
         public void SetAlerts(IEnumerable<SoundAlert>? alerts)
@@ -122,7 +135,8 @@ namespace GameTracker.Services
                 .Select(a => new Entry
                 {
                     Alert = a,
-                    Word = (_matchAnywhereGlobally || a.MatchAnywhere) ? WordMatcher(a.Command) : null,
+                    Words = (_matchAnywhereGlobally || a.MatchAnywhere)
+                        ? a.Phrases.Select(WordMatcher).OfType<Regex>().ToList() : new(),
                 })
                 .ToList();
 
@@ -138,9 +152,13 @@ namespace GameTracker.Services
         {
             var hit = Match(message);
             if (hit == null) return null;
-            Play(hit.FilePath, hit.Volume);
+            Play(NextFile(hit), hit.Volume);
             return hit.Command;
         }
+
+        /// <summary>The file this alert plays this time: a random one, or the next in order.</summary>
+        public static string NextFile(SoundAlert a) =>
+            RedeemMedia.Pick("sound:" + a.Command, a.FilePath, a.MoreSounds, a.MediaInOrder);
 
         /// <summary>
         /// The alert this message triggers, by the same rules as <see cref="CheckAndPlay"/>, without
@@ -151,11 +169,13 @@ namespace GameTracker.Services
         {
             if (Muted || string.IsNullOrWhiteSpace(message) || _alerts.Count == 0) return null;
 
-            var first = message.TrimStart().Split(new[] { ' ', '\t', '\r', '\n' }, 2)[0];
-            var hit = _alerts.FirstOrDefault(e =>
-                string.Equals(e.Alert.Command.Trim(), first, StringComparison.OrdinalIgnoreCase));
+            // The longest phrase it starts with, so "!boom loud" isn't taken for "!boom".
+            var hit = _alerts.Select(e => (Entry: e, Length: e.Alert.Phrases.Max(p => ChatWordMatch.Typed(message, p))))
+                             .Where(x => x.Length > 0)
+                             .OrderByDescending(x => x.Length)
+                             .Select(x => x.Entry).FirstOrDefault();
 
-            hit ??= _alerts.FirstOrDefault(e => e.Word != null && e.Word.IsMatch(message));
+            hit ??= _alerts.FirstOrDefault(e => e.Words.Any(w => w.IsMatch(message)));
             return hit?.Alert;
         }
 
@@ -181,16 +201,23 @@ namespace GameTracker.Services
                 return;
             }
 
-            var output = BuildOutput();
+            IWavePlayer output;
+            try { output = BuildOutput(); }
+            catch (Exception ex)
+            {
+                reader.Dispose();
+                onError?.Invoke("Couldn't play: " + ex.Message);
+                return;
+            }
             void Cleanup()
             {
                 try { output.Dispose(); } catch { }
                 try { reader.Dispose(); } catch { }
-                _active.Remove(output);
+                lock (_active) _active.Remove(output);
             }
             output.PlaybackStopped += (_, e) =>
             {
-                if (e.Exception != null) onError?.Invoke("Couldn't play: " + e.Exception.Message);
+                if (e.Exception != null) { ForgetDevice(); onError?.Invoke("Couldn't play: " + e.Exception.Message); }
                 Cleanup();
             };
 
@@ -205,13 +232,14 @@ namespace GameTracker.Services
                 {
                     Volume = (float)Math.Clamp(volume, 0.0, 1.0),
                 });
-                _active.Add(output);
+                lock (_active) _active.Add(output);
                 output.Play();
             }
             catch (Exception ex)
             {
-                onError?.Invoke("Couldn't play: " + ex.Message);
                 Cleanup();
+                ForgetDevice();
+                onError?.Invoke("Couldn't play: " + ex.Message);
             }
         }
     }

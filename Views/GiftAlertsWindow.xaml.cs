@@ -18,6 +18,7 @@ namespace GameTracker.Views
         public GiftAlertsWindow()
         {
             InitializeComponent();
+            Closed += (_, _) => _tester.Dispose();   // a test sound still playing stops with the window
             _features = SettingsService.LoadChatFeatures();
             EnabledChk.IsChecked = _features.GiftAlertsEnabled;
             FeedChk.IsChecked = _features.EventFeedEnabled;

@@ -69,11 +69,15 @@ namespace GameTracker.Services
             try
             {
                 _points = File.Exists(File_)
-                    ? JsonConvert.DeserializeObject<Dictionary<string, long>>(File.ReadAllText(File_))
+                    ? JsonConvert.DeserializeObject<Dictionary<string, long>>(SafeFile.Read(File_))
                       ?? new Dictionary<string, long>()
                     : new Dictionary<string, long>();
             }
-            catch { _points = new Dictionary<string, long>(); }
+            catch
+            {
+                SafeFile.SetAside(File_);   // unreadable: keep it, rather than saving an empty list over everyone's points
+                _points = new Dictionary<string, long>();
+            }
             _points = JoinSpellings(_points, (a, b) => a + b);
             return _points;
         }
@@ -113,8 +117,7 @@ namespace GameTracker.Services
             {
                 lock (Gate)
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(File_)!);
-                    File.WriteAllText(File_, JsonConvert.SerializeObject(Load(), Formatting.Indented));
+                    SafeFile.Write(File_, JsonConvert.SerializeObject(Load(), Formatting.Indented));
                 }
             }
             catch { /* best-effort */ }

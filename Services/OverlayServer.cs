@@ -52,6 +52,7 @@ namespace GameTracker.Services
         {
             public WebSocket Socket = null!;
             public readonly SemaphoreSlim SendLock = new(1, 1);
+            public int Waiting;               // messages not sent yet
             public volatile bool IsEffects;   // set by a {"type":"hello","client":"effects"} message
             public volatile bool IsMenu;      // the Tavern Control menu (/menu) says hello as "menu"
         }
@@ -140,6 +141,8 @@ namespace GameTracker.Services
             catch (Exception ex)
             {
                 _running = false;
+                try { _cts?.Cancel(); } catch { }
+                try { _listener?.Stop(); } catch { }   // or the port stays taken and trying again fails too
                 LastError = ex.Message;             // e.g. "address already in use"
                 return false;
             }
@@ -195,7 +198,11 @@ namespace GameTracker.Services
                 tcp.NoDelay = true;
                 using var stream = tcp.GetStream();
 
-                var (method, path, headers, body) = await ReadRequest(stream, ct);
+                // A browser opens spare connections it may never use; those don't get to stay.
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                patience.CancelAfter(RequestPatience);
+                var (method, path, headers, body) = await ReadRequest(stream, patience.Token);
+                patience.CancelAfter(Timeout.InfiniteTimeSpan);
                 if (method == null)
                 {
                     tcp.Close();
@@ -322,6 +329,7 @@ namespace GameTracker.Services
         // treated as ASCII text and capped: this server feeds overlays on the same machine,
         // it doesn't accept uploads.
         private const int MaxBodyBytes = 64 * 1024;
+        private static readonly TimeSpan RequestPatience = TimeSpan.FromSeconds(30);
 
         private static async Task<(string? method, string path, Dictionary<string, string> headers, string body)>
             ReadRequest(NetworkStream stream, CancellationToken ct)
@@ -509,8 +517,16 @@ namespace GameTracker.Services
                     range.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase))
                 {
                     var spec = range.Substring(6).Split('-');
-                    if (long.TryParse(spec[0], out var s)) { start = s; partial = true; }
-                    if (spec.Length > 1 && long.TryParse(spec[1], out var e2) && e2 >= start) end = e2;
+                    if (long.TryParse(spec[0], out var s))
+                    {
+                        start = s; partial = true;
+                        // Asking past the end means "to the end".
+                        if (spec.Length > 1 && long.TryParse(spec[1], out var e2) && e2 >= start) end = Math.Min(e2, len - 1);
+                    }
+                    else if (spec.Length > 1 && long.TryParse(spec[1], out var tail) && tail > 0)
+                    {
+                        start = Math.Max(0, len - tail); partial = true;   // "-500": the last 500 bytes
+                    }
                 }
                 if (start < 0 || start >= len) { start = 0; end = len - 1; partial = false; }
                 long count = end - start + 1;
@@ -798,7 +814,16 @@ namespace GameTracker.Services
             var client = new Client { Socket = socket };
 
             lock (Gate) Clients.Add(client);
+            try { await Serve(client, ct); }
+            finally
+            {
+                lock (Gate) Clients.Remove(client);
+                try { socket.Dispose(); } catch { }
+            }
+        }
 
+        private static async Task Serve(Client client, CancellationToken ct)
+        {
             // Send the current snapshot immediately so the overlay renders at once.
             var menu = MenuWire();
             object snapshot;
@@ -818,15 +843,12 @@ namespace GameTracker.Services
             await SendText(client, JsonConvert.SerializeObject(snapshot), ct);
 
             await ReceiveLoop(client, ct);
-
-            lock (Gate) Clients.Remove(client);
-            try { socket.Dispose(); } catch { }
         }
 
         private static async Task ReceiveLoop(Client client, CancellationToken ct)
         {
             var buffer = new byte[4096];
-            var sb = new StringBuilder();
+            var text = new Utf8Text();
             try
             {
                 while (client.Socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
@@ -847,12 +869,8 @@ namespace GameTracker.Services
                     }
                     if (r.MessageType != WebSocketMessageType.Text) continue;
 
-                    sb.Append(Encoding.UTF8.GetString(buffer, 0, r.Count));
-                    if (!r.EndOfMessage) continue;
-
-                    var msg = sb.ToString();
-                    sb.Clear();
-                    HandleClientMessage(client, msg, ct);
+                    text.Add(buffer, r.Count, r.EndOfMessage);
+                    if (r.EndOfMessage) HandleClientMessage(client, text.Take(), ct);
                 }
             }
             catch { /* drop the client */ }
@@ -1653,10 +1671,22 @@ namespace GameTracker.Services
                 _ = SendText(c, json, _cts?.Token ?? CancellationToken.None);
         }
 
+        private const int MaxWaiting = 300;
+
         private static async Task SendText(Client client, string json, CancellationToken ct)
         {
+            // An overlay that stopped reading (a frozen or suspended browser) would have every
+            // update since pile up here. Drop it: a live page connects again and gets it all afresh.
+            if (Interlocked.Increment(ref client.Waiting) > MaxWaiting)
+            {
+                Interlocked.Decrement(ref client.Waiting);
+                lock (Gate) Clients.Remove(client);
+                try { client.Socket.Abort(); } catch { }
+                return;
+            }
             // SendAsync must not be called concurrently on one socket -> serialize.
-            await client.SendLock.WaitAsync(ct).ConfigureAwait(false);
+            try { await client.SendLock.WaitAsync(ct).ConfigureAwait(false); }
+            catch { Interlocked.Decrement(ref client.Waiting); return; }
             try
             {
                 if (client.Socket.State != WebSocketState.Open) return;
@@ -1672,6 +1702,7 @@ namespace GameTracker.Services
             }
             finally
             {
+                Interlocked.Decrement(ref client.Waiting);
                 try { client.SendLock.Release(); } catch { }
             }
         }

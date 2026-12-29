@@ -87,8 +87,10 @@ namespace GameTracker.Views
                     Source = bmp, Height = 80, Stretch = Stretch.Uniform,
                     Margin = new Thickness(1, 2, 1, 2), ToolTip = "GIF",
                 };
-                img.ImageFailed += (_, _) => { };
-                return new InlineUIContainer(img) { BaselineAlignment = BaselineAlignment.Bottom };
+                var box = new InlineUIContainer(img) { BaselineAlignment = BaselineAlignment.Bottom };
+                // A picture that can't be shown says so, rather than leaving a name with nothing after it.
+                img.ImageFailed += (_, _) => box.Child = new TextBlock { Text = "[gif]", Foreground = Body };
+                return box;
             }
             catch { return new Run("[gif]") { Foreground = Body }; }
         }

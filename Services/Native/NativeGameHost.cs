@@ -73,7 +73,7 @@ namespace GameTracker.Services.Native
         }
 
         /// <summary>Every PC game Game Hunter can hook, looked for in this order.</summary>
-        private static readonly NativeGameKind[] Kinds = { War2Native.Kind, War2Native.RemasterKind, DragonQuest12Native.Kind, LookOutsideNative.Kind };
+        private static readonly NativeGameKind[] Kinds = { War2Native.Kind, War2Native.RemasterKind, CncNative.Kind, DragonQuest12Native.Kind, LookOutsideNative.Kind };
 
         private static void Run()
         {

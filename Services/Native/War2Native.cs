@@ -12,7 +12,7 @@ namespace GameTracker.Services.Native
         public static readonly NativeGameKind Kind = new()
         {
             Title = "Warcraft II",
-            IsRunning = () => War2Game.ProcessNames.Any(n => Process.GetProcessesByName(n).Length > 0),
+            IsRunning = () => War2Game.ProcessNames.Any(RemoteProcess.IsRunning),
             Attach = () =>
             {
                 var g = War2Game.Attach(out var why);
@@ -28,7 +28,7 @@ namespace GameTracker.Services.Native
         public static readonly NativeGameKind RemasterKind = new()
         {
             Title = "Warcraft II Remastered",
-            IsRunning = () => GameEffectService.Settings.War2Remaster && Process.GetProcessesByName(War2Game.RemasterProcess).Length > 0,
+            IsRunning = () => GameEffectService.Settings.War2Remaster && RemoteProcess.IsRunning(War2Game.RemasterProcess),
             Attach = () =>
             {
                 var g = War2Game.AttachRemaster(out var why);

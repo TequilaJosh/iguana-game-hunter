@@ -59,6 +59,9 @@ namespace GameTracker.Views
             EffectList.ItemsSource = _rows;
             PokeList.ItemsSource = _pokes;
             PreviewList.ItemsSource = _preview;
+            // Only one of the two lists has anything in it at a time.
+            PokeSearch.Attach(_pokes, p => (TavernMenuService.PhrasesOf(_working, p), new[] { p.Label, p.Address, p.Id, p.Note }));
+            PokeSearch.Attach(_preview, p => (TavernMenuService.PhrasesOf(_working, p.Poke), new[] { p.Label, p.Poke.Address, p.Poke.Id, p.Note }));
 
             // Switches take effect as they're clicked, so a test fires under the rules on screen.
             EnabledChk.Click += (_, _) => _working.Enabled = EnabledChk.IsChecked == true;
@@ -188,6 +191,7 @@ namespace GameTracker.Views
             public string Status { get; init; } = string.Empty;
             public string Note { get; init; } = string.Empty;
             public bool On { get; init; }
+            public GameMemoryEffect Poke { get; init; } = new();
 
             public static PokePreview From(GameMemoryEffect p)
             {
@@ -196,6 +200,7 @@ namespace GameTracker.Views
                 if (p.Values.Length > 0) bits.Add("picks one at random");
                 return new PokePreview
                 {
+                    Poke = p,
                     Label = p.Label,
                     Status = string.Join(" · ", bits),
                     Note = p.Note,
@@ -274,6 +279,12 @@ namespace GameTracker.Views
         }
 
         private void LoadPokes(PokeGame? game)
+        {
+            FillPokes(game);
+            PokeSearch.Refresh();   // what's typed goes for this game's pokes too
+        }
+
+        private void FillPokes(PokeGame? game)
         {
             _pokeRom = game?.RomHash ?? string.Empty;
             _pokeGameName = game?.GameName ?? string.Empty;
@@ -359,6 +370,7 @@ namespace GameTracker.Views
                 Size = 1,
             };
             CurrentProfile().Effects.Add(poke);
+            PokeSearch.Clear();
             _pokes.Add(poke);
         }
 
@@ -375,6 +387,7 @@ namespace GameTracker.Views
             if (pack == null) return;
 
             var added = AddPack(CurrentProfile(), pack, _working.Profiles);
+            PokeSearch.Clear();
             foreach (var p in added) _pokes.Add(p);
             PackBtn.ToolTip = $"All the {pack.Name} pokes are in already.";
 

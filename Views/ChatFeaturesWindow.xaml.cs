@@ -73,6 +73,7 @@ namespace GameTracker.Views
         public ChatFeaturesWindow(bool pointsTab = false)
         {
             InitializeComponent();
+            Closed += (_, _) => _tester.Dispose();   // a test sound still playing stops with the window
             if (pointsTab) TabPoints.IsChecked = true; else TabGeneral.IsChecked = true;
             var f = SettingsService.LoadChatFeatures();
 
@@ -130,10 +131,17 @@ namespace GameTracker.Views
                     SoundPath = r.SoundPath, ImagePath = r.ImagePath, VideoPath = r.VideoPath,
                     MorphPreset = r.MorphPreset, Volume = r.Volume, Hotkey = r.Hotkey,
                     MatchAnywhere = r.MatchAnywhere,
+                    MorePhrases = r.MorePhrases.ToList(), MoreSounds = r.MoreSounds.ToList(),
+                    MoreVideos = r.MoreVideos.ToList(), MediaInOrder = r.MediaInOrder,
                     GameEffect = r.GameEffect, GameEffectSeconds = r.GameEffectSeconds,
                     GameEffectArgs = r.GameEffectArgs,
                 });
             RedeemList.ItemsSource = _redeems;
+            RedeemSearch.Attach(_redeems, r => (RedeemMedia.All(r.Command, r.MorePhrases),
+                RedeemMedia.All(r.SoundPath, r.MoreSounds).Concat(RedeemMedia.All(r.VideoPath, r.MoreVideos)).Append(r.ImagePath)
+                    .Select(p => Path.GetFileName(p ?? string.Empty))
+                    .Append(r.Effect).Append(r.MorphPreset).Append(r.GameEffect)
+                    .Append(GameEffectCatalog.Find(r.GameEffect)?.Label ?? GameEffectService.FindPoke(r.GameEffect)?.Label)));
 
             RefreshMorphChoices();
             RefreshGameEffectChoices();
@@ -399,8 +407,11 @@ namespace GameTracker.Views
 
         // ---- redeems ----
 
-        private void AddRedeem_Click(object sender, RoutedEventArgs e) =>
+        private void AddRedeem_Click(object sender, RoutedEventArgs e)
+        {
+            RedeemSearch.Clear();   // so the new one is where it's expected: at the end of them all
             _redeems.Add(new RedeemItem { Command = "!", Effect = "confetti", Cost = 100 });
+        }
 
         private void RemoveRedeem_Click(object sender, RoutedEventArgs e)
         {
@@ -458,7 +469,32 @@ namespace GameTracker.Views
 
         private void ClearVideo_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is FrameworkElement fe && fe.Tag is RedeemItem r) r.VideoPath = string.Empty;
+            if (sender is FrameworkElement fe && fe.Tag is RedeemItem r)
+            {
+                r.MoreVideos = new();
+                r.VideoPath = string.Empty;
+            }
+        }
+
+        /// <summary>Up to five phrases, sounds and videos for this redeem, and how to pick between them.</summary>
+        private void Media_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: RedeemItem r }) return;
+            var dlg = new RedeemMediaWindow(r.Command,
+                "Any of these sets it off (up to 5). Several in one message still play it once. With \"mid-sentence\" ticked they work anywhere in a message, no ! needed.",
+                RedeemMedia.All(r.Command, r.MorePhrases), RedeemMedia.All(r.SoundPath, r.MoreSounds),
+                RedeemMedia.All(r.VideoPath, r.MoreVideos), r.MediaInOrder, r.Volume) { Owner = this };
+            if (dlg.ShowDialog() != true) return;
+            bool hadVideo = !string.IsNullOrWhiteSpace(r.VideoPath);
+            r.Command = dlg.Phrases[0];
+            r.MorePhrases = dlg.Phrases.Skip(1).ToList();
+            r.MoreSounds = dlg.Sounds.Skip(1).ToList();
+            r.SoundPath = dlg.Sounds.FirstOrDefault() ?? string.Empty;
+            r.MoreVideos = dlg.Videos.Skip(1).ToList();
+            r.VideoPath = dlg.Videos.FirstOrDefault() ?? string.Empty;
+            r.MediaInOrder = dlg.InOrder;
+            // The first video turns the default confetti into "Video", as the Video button does.
+            if (!hadVideo && r.VideoPath.Length > 0 && (string.IsNullOrWhiteSpace(r.Effect) || r.Effect == "confetti")) r.Effect = "video";
         }
 
         private void TestRedeem_Click(object sender, RoutedEventArgs e)
@@ -471,8 +507,11 @@ namespace GameTracker.Views
             saved.VideoAudioThroughApp = VideoAudioAppCb.IsChecked == true;   // test with what's ticked now
             SettingsService.SaveChatFeatures(saved);
 
-            if (!string.IsNullOrWhiteSpace(r.SoundPath))
-                _tester.Play(r.SoundPath, r.Volume, msg => Dispatcher.Invoke(() => StatusText.Text = msg));
+            // One of its files, picked the way chat's would be, without using up chat's turn.
+            var snd = RedeemMedia.Pick("try:sound:" + r.Command, r.SoundPath, r.MoreSounds, r.MediaInOrder);
+            var vid = RedeemMedia.Pick("try:video:" + r.Command, r.VideoPath, r.MoreVideos, r.MediaInOrder);
+            if (snd.Length > 0)
+                _tester.Play(snd, r.Volume, msg => Dispatcher.Invoke(() => StatusText.Text = msg));
 
             if (OverlayServer.IsRunning)
             {
@@ -481,8 +520,8 @@ namespace GameTracker.Views
                 OverlayServer.TriggerEffect(r.Effect,
                     r.Effect == "custom" && idx >= 0 && !string.IsNullOrWhiteSpace(r.ImagePath)
                         ? "/fx/" + idx : null);
-                if (idx >= 0 && !string.IsNullOrWhiteSpace(r.VideoPath))
-                    OverlayServer.PlayVideo("/fxvideo/" + idx, (int)(Math.Clamp(r.Volume, 0, 1) * 100));
+                if (vid.Length > 0)
+                    OverlayServer.PlayVideo(OverlayServer.PickedVideoUrl(vid), (int)(Math.Clamp(r.Volume, 0, 1) * 100));
                 if (!string.IsNullOrWhiteSpace(r.MorphPreset))
                     VoiceMorphService.ActivateByName(r.MorphPreset);
                 StatusText.Text = "Fired " + r.Effect + " on the overlay.";
@@ -505,6 +544,10 @@ namespace GameTracker.Views
                         Volume = Math.Clamp(r.Volume, 0, 1),
                         Hotkey = r.Hotkey,
                         MatchAnywhere = r.MatchAnywhere,
+                        MorePhrases = RedeemMedia.More(r.Command, r.MorePhrases),
+                        MoreSounds = RedeemMedia.More(r.SoundPath, r.MoreSounds),
+                        MoreVideos = RedeemMedia.More(r.VideoPath, r.MoreVideos),
+                        MediaInOrder = r.MediaInOrder,
                         GameEffect = (r.GameEffect ?? string.Empty).Trim(),
                         GameEffectSeconds = Math.Max(0, r.GameEffectSeconds),
                         GameEffectArgs = (r.GameEffectArgs ?? string.Empty).Trim(),
@@ -712,9 +755,26 @@ namespace GameTracker.Views
                 get => _video;
                 set { _video = value; Raise(nameof(VideoPath)); Raise(nameof(VideoName)); }
             }
-            public string SoundName => string.IsNullOrWhiteSpace(_sound) ? "(none)" : Path.GetFileName(_sound);
+
+            private System.Collections.Generic.List<string> _morePhrases = new(), _moreSounds = new(), _moreVideos = new();
+            private bool _inOrder;
+            /// <summary>The second to fifth phrase, sound and video; the first of each is above.</summary>
+            public System.Collections.Generic.List<string> MorePhrases { get => _morePhrases; set { _morePhrases = value; Raise(nameof(MediaSummary)); } }
+            public System.Collections.Generic.List<string> MoreSounds { get => _moreSounds; set { _moreSounds = value; Raise(nameof(SoundName)); Raise(nameof(MediaSummary)); } }
+            public System.Collections.Generic.List<string> MoreVideos { get => _moreVideos; set { _moreVideos = value; Raise(nameof(VideoName)); Raise(nameof(MediaSummary)); } }
+            public bool MediaInOrder { get => _inOrder; set { _inOrder = value; Raise(nameof(MediaSummary)); } }
+            public string MediaSummary
+            {
+                get
+                {
+                    var also = MorePhrases.Count > 0 ? "also: " + string.Join(", ", MorePhrases) : "up to 5 phrases, sounds and videos";
+                    return MoreSounds.Count + MoreVideos.Count > 0 ? also + (MediaInOrder ? "  ·  files in order" : "  ·  random file") : also;
+                }
+            }
+
+            public string SoundName => RedeemMedia.Describe(_sound, _moreSounds);
             public string ImageName => string.IsNullOrWhiteSpace(_image) ? "(none)" : Path.GetFileName(_image);
-            public string VideoName => string.IsNullOrWhiteSpace(_video) ? "(none)" : Path.GetFileName(_video);
+            public string VideoName => RedeemMedia.Describe(_video, _moreVideos);
 
             public event PropertyChangedEventHandler? PropertyChanged;
             private void Raise(string n) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));

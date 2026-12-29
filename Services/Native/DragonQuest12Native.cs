@@ -19,10 +19,10 @@ namespace GameTracker.Services.Native
         public static readonly NativeGameKind Kind = new()
         {
             Title = GameTitle,
-            IsRunning = () => Find() != null,
+            IsRunning = () => { using var p = Find(); return p != null; },
             Attach = () =>
             {
-                var p = Find();
+                using var p = Find();
                 if (p == null) return (null, "it closed");
                 var rp = RemoteProcess64.Open(p, out var why);
                 if (rp == null) return (null, why);
@@ -51,24 +51,27 @@ namespace GameTracker.Services.Native
         /// </summary>
         private static Process? Find()
         {
+            Process? game = null;
             foreach (var p in Process.GetProcesses())
             {
-                var n = p.ProcessName;
+                if (game != null) { p.Dispose(); continue; }
+                string n;
+                try { n = p.ProcessName; } catch { p.Dispose(); continue; }   // it closed just now
                 bool likely = n.EndsWith("-Shipping", StringComparison.OrdinalIgnoreCase) ||
                               n.Contains("DQ", StringComparison.OrdinalIgnoreCase) ||
                               n.Contains("DRAGON", StringComparison.OrdinalIgnoreCase);
                 if (!likely) { p.Dispose(); continue; }
                 try
                 {
-                    if (p.MainWindowHandle == IntPtr.Zero) continue;   // the launcher, or still starting up
+                    if (p.MainWindowHandle == IntPtr.Zero) { p.Dispose(); continue; }   // the launcher, or still starting up
                     string path = string.Empty;
                     try { path = p.MainModule?.FileName ?? string.Empty; } catch { }
-                    if (IsDq12(path) || IsDq12(p.MainWindowTitle)) return p;
+                    if (IsDq12(path) || IsDq12(p.MainWindowTitle)) { game = p; continue; }
                 }
                 catch { }
                 p.Dispose();
             }
-            return null;
+            return game;
         }
 
         /// <summary>

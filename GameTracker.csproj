@@ -24,6 +24,8 @@
     <PackageReference Include="NAudio.Vorbis" Version="1.5.0" />
     <!-- Real-time voice morphing + extra TTS voice effects (pitch vocoder, robot, whisper…). -->
     <PackageReference Include="NWaves" Version="0.9.6" />
+    <!-- The "clip that" voice command: Windows' built-in, offline speech recognizer. -->
+    <PackageReference Include="System.Speech" Version="8.0.0" />
     <!-- Text-to-speech uses the Windows OneCore engine (Windows.Media.SpeechSynthesis),
          available via the Windows 10 target above; playback goes through NAudio. -->
   </ItemGroup>
@@ -55,6 +57,8 @@
     <EmbeddedResource Include="overlay\fonts\SaturnBoingNew.ttf" />
     <!-- Chicken "bawk" used to censor bad words in TTS. -->
     <EmbeddedResource Include="Assets\chicken.wav" />
+    <!-- The Command & Conquer mod with its source (GPL v3). Made by package.sh in the mod's folder. -->
+    <EmbeddedResource Include="Assets\CncMod\*" LogicalName="CncMod.%(Filename)%(Extension)" />
     <!-- Look Outside's Tavern Control plugin, installed into the game from the Tavern Control window. -->
     <EmbeddedResource Include="lookoutside\TavernControl.js" LogicalName="LookOutsideMod.TavernControl.js" />
     <EmbeddedResource Include="bizhawk\gamehunter.lua" />

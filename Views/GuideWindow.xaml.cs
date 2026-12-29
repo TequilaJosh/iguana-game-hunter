@@ -26,6 +26,7 @@ namespace GameTracker.Views
         private readonly Action<string, double> _onState;
 
         private readonly DispatcherTimer _scrollTimer;
+        private bool _closed;
         private string _currentUrl = string.Empty;
         private double _currentScroll;
         private bool _restorePending;
@@ -66,7 +67,9 @@ namespace GameTracker.Views
                 Directory.CreateDirectory(dataFolder);
 
                 var env = await CoreWebView2Environment.CreateAsync(null, dataFolder);
+                if (_closed) return;
                 await Web.EnsureCoreWebView2Async(env);
+                if (_closed) return;   // closed while the browser was starting: nothing to run it for
                 Web.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
 
                 // Resume the saved guide page if there is one, else search the title.
@@ -75,6 +78,7 @@ namespace GameTracker.Views
             }
             catch (Exception ex)
             {
+                if (_closed) return;
                 MessageBox.Show(
                     "Couldn't start the in-app browser (WebView2).\n\n" + ex.Message +
                     "\n\nIf this keeps happening, install the Microsoft Edge WebView2 Runtime.",
@@ -85,7 +89,8 @@ namespace GameTracker.Views
         private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
         {
             _currentUrl = Web.Source?.ToString() ?? _currentUrl;
-            _currentScroll = 0;
+            // Closed before it got to the saved place: that place still stands.
+            _currentScroll = _restorePending && e.IsSuccess ? _savedScroll : 0;
 
             // Restore scroll once, on the initial resume navigation.
             if (_restorePending)
@@ -94,6 +99,7 @@ namespace GameTracker.Views
                 if (e.IsSuccess && _savedScroll > 1)
                 {
                     await Task.Delay(350); // let the page lay out first
+                    if (_closed) return;
                     try
                     {
                         await Web.CoreWebView2.ExecuteScriptAsync(
@@ -178,9 +184,11 @@ namespace GameTracker.Views
 
         protected override void OnClosed(EventArgs e)
         {
+            _closed = true;
             _scrollTimer.Stop();
             // _currentScroll is kept fresh by the 2s poll; persist the last known spot.
             SaveState();
+            try { Web.Dispose(); } catch { }   // ends its browser processes now, not whenever memory is next cleaned up
             base.OnClosed(e);
         }
     }

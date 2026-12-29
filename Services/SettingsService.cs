@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using Newtonsoft.Json;
 using GameTracker.Models;
 
@@ -26,6 +27,7 @@ namespace GameTracker.Services
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "LazerGuanas Game Hunter");
         private static readonly string SettingsFile = Path.Combine(Folder, "settings.json");
+        private static readonly string BackupFile = SettingsFile + ".bak";   // the save before the last one
 
         private class AppSettings
         {
@@ -58,6 +60,7 @@ namespace GameTracker.Services
             public string? OverlayTracker { get; set; }                // JSON: tracker overlay config (null = default)
             public string? OverlayMenu { get; set; }                   // JSON: Tavern Control menu overlay config (null = default)
             public GameEffectSettings GameEffects { get; set; } = new(); // chat-controlled BizHawk effects
+            public VoiceClipSettings VoiceClips { get; set; } = new(); // say "clip that" for a Twitch clip
         }
 
         // Replace initialized collections instead of appending to them — otherwise lists
@@ -67,27 +70,52 @@ namespace GameTracker.Services
             ObjectCreationHandling = ObjectCreationHandling.Replace,
         };
 
+        // Settings are read and saved from several threads: the windows, the overlay's editors, and
+        // the menu that looks at them every second. Everything below goes through this one lock, and
+        // a change holds it from reading to saving (Exclusive), so two changes at once both stick.
+        private static readonly object Gate = new();
+        private static string? _lastGood;       // the text last read or saved without trouble
+        private static bool _setAside;
+
+        private readonly struct Hold : IDisposable { public void Dispose() => Monitor.Exit(Gate); }
+        private static Hold Exclusive() { Monitor.Enter(Gate); return default; }
+
+        private static AppSettings? Parse(string? text) =>
+            string.IsNullOrWhiteSpace(text) ? null : JsonConvert.DeserializeObject<AppSettings>(text, LoadSettings);
+
         private static AppSettings LoadAll()
         {
-            try
+            lock (Gate)
             {
-                if (File.Exists(SettingsFile))
-                    return JsonConvert.DeserializeObject<AppSettings>(
-                               File.ReadAllText(SettingsFile), LoadSettings)
-                           ?? new AppSettings();
+                if (!File.Exists(SettingsFile)) return new AppSettings();
+                string? text = null;
+                try
+                {
+                    text = SafeFile.Read(SettingsFile);
+                    if (Parse(text) is { } s) { _lastGood = text; return s; }
+                }
+                catch { /* below */ }
+
+                // There are settings but they can't be read. Never carry on with the defaults if there's
+                // anything better: the next thing saved would put them over everything the streamer set up.
+                if (text != null && !_setAside) { _setAside = true; SafeFile.SetAside(SettingsFile); }
+                try { if (Parse(_lastGood) is { } s) return s; } catch { }
+                try { if (Parse(SafeFile.Read(BackupFile)) is { } s) return s; } catch { }
+                return new AppSettings();
             }
-            catch { /* fall through to defaults */ }
-            return new AppSettings();
         }
 
         private static void SaveAll(AppSettings s)
         {
-            try
+            lock (Gate)
             {
-                Directory.CreateDirectory(Folder);
-                File.WriteAllText(SettingsFile, JsonConvert.SerializeObject(s, Formatting.Indented));
+                try
+                {
+                    var text = JsonConvert.SerializeObject(s, Formatting.Indented);
+                    if (SafeFile.Write(SettingsFile, text, BackupFile)) { _lastGood = text; _setAside = false; }
+                }
+                catch { /* best-effort */ }
             }
-            catch { /* best-effort */ }
         }
 
         // Ticker banner config as raw JSON (edited live in /ticker?edit), mirroring the layout.
@@ -95,6 +123,7 @@ namespace GameTracker.Services
 
         public static void SaveOverlayTicker(string? tickerJson)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.OverlayTicker = tickerJson;
             SaveAll(s);
@@ -105,6 +134,7 @@ namespace GameTracker.Services
 
         public static void SaveOverlayFrame(string? frameJson)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.OverlayFrame = frameJson;
             SaveAll(s);
@@ -115,6 +145,7 @@ namespace GameTracker.Services
 
         public static void SaveTrackers(List<TrackerSet> sets)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Trackers = sets ?? new List<TrackerSet>();
             SaveAll(s);
@@ -124,6 +155,7 @@ namespace GameTracker.Services
 
         public static void SaveTrackerActiveId(string? id)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.TrackerActiveId = id ?? "";
             SaveAll(s);
@@ -132,6 +164,7 @@ namespace GameTracker.Services
         /// <summary>Both at once — the tracker changes them together on every edit.</summary>
         public static void SaveTrackers(List<TrackerSet> sets, string? activeId)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Trackers = sets ?? new List<TrackerSet>();
             s.TrackerActiveId = activeId ?? "";
@@ -143,6 +176,7 @@ namespace GameTracker.Services
 
         public static void SaveOverlayMenu(string? menuJson)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.OverlayMenu = menuJson;
             SaveAll(s);
@@ -152,6 +186,7 @@ namespace GameTracker.Services
 
         public static void SaveOverlayTracker(string? trackerJson)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.OverlayTracker = trackerJson;
             SaveAll(s);
@@ -161,6 +196,7 @@ namespace GameTracker.Services
 
         public static void SaveHotkeys(HotkeyConfig hotkeys)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Hotkeys = hotkeys;
             SaveAll(s);
@@ -170,6 +206,7 @@ namespace GameTracker.Services
 
         public static void SaveChat(ChatSettings chat)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Chat = chat;
             SaveAll(s);
@@ -180,6 +217,7 @@ namespace GameTracker.Services
 
         public static void SaveSuggestionTypes(List<string> types)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.SuggestionTypes = types;
             SaveAll(s);
@@ -189,6 +227,7 @@ namespace GameTracker.Services
 
         public static void SaveAppliedSeeds(List<string> keys)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.SeedsApplied = keys;
             SaveAll(s);
@@ -198,6 +237,7 @@ namespace GameTracker.Services
 
         public static void SaveWheelPresets(List<WheelPreset> presets)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.WheelPresets = presets ?? new List<WheelPreset>();
             SaveAll(s);
@@ -207,6 +247,7 @@ namespace GameTracker.Services
 
         public static void SaveWheelGamePresets(List<WheelPreset> presets)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.WheelGamePresets = presets ?? new List<WheelPreset>();
             SaveAll(s);
@@ -216,6 +257,7 @@ namespace GameTracker.Services
 
         public static void SaveSoundAlerts(List<SoundAlert> alerts)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.SoundAlerts = alerts;
             SaveAll(s);
@@ -226,6 +268,7 @@ namespace GameTracker.Services
 
         public static void SaveSoundAlertsMatchAnywhere(bool on)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.SoundAlertsMatchAnywhere = on;
             SaveAll(s);
@@ -236,6 +279,7 @@ namespace GameTracker.Services
 
         public static void SaveSoundAlertsOutputDevice(string? device)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.SoundAlertsOutputDevice = device ?? "";
             SaveAll(s);
@@ -250,6 +294,7 @@ namespace GameTracker.Services
 
         public static void SaveOverlayPort(int port)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.OverlayPort = (port is >= 1 and <= 65535) ? port : 3620;
             SaveAll(s);
@@ -264,6 +309,7 @@ namespace GameTracker.Services
 
         public static void SaveOverlayChatLines(int lines)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.OverlayChatLines = (lines is >= 5 and <= 100) ? lines : 20;
             SaveAll(s);
@@ -274,6 +320,7 @@ namespace GameTracker.Services
 
         public static void SaveOverlayLayout(string? layoutJson)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.OverlayLayout = layoutJson;
             SaveAll(s);
@@ -284,6 +331,7 @@ namespace GameTracker.Services
 
         public static void SaveOverlayPresets(string? presetsJson)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.OverlayPresets = presetsJson;
             SaveAll(s);
@@ -292,6 +340,7 @@ namespace GameTracker.Services
         /// <summary>One-time default migrations for users updating from older versions.</summary>
         public static void RunMigrations()
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             if (s.MigrationRev >= 4) return;
 
@@ -343,6 +392,7 @@ namespace GameTracker.Services
 
         public static void SaveGameEffects(GameEffectSettings effects)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.GameEffects = effects;
             SaveAll(s);
@@ -359,6 +409,7 @@ namespace GameTracker.Services
 
         public static void SaveChatFeatures(ChatFeatureSettings features)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Features = features;
             SaveAll(s);
@@ -368,6 +419,7 @@ namespace GameTracker.Services
 
         public static void SaveTextPanels(List<TextPanel> panels)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.TextPanels = panels;
             SaveAll(s);
@@ -377,6 +429,7 @@ namespace GameTracker.Services
 
         public static void SaveTheme(ThemeSettings theme)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Theme = theme;
             SaveAll(s);
@@ -389,6 +442,7 @@ namespace GameTracker.Services
         public static void SaveCustomTheme(ThemeSettings theme)
         {
             if (theme == null || string.IsNullOrWhiteSpace(theme.PresetName)) return;
+            using var hold = Exclusive();
             var s = LoadAll();
             s.CustomThemes ??= new();
             s.CustomThemes.RemoveAll(t => string.Equals(t.PresetName, theme.PresetName, StringComparison.OrdinalIgnoreCase));
@@ -400,6 +454,7 @@ namespace GameTracker.Services
         public static void DeleteCustomTheme(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return;
+            using var hold = Exclusive();
             var s = LoadAll();
             if (s.CustomThemes == null) return;
             s.CustomThemes.RemoveAll(t => string.Equals(t.PresetName, name, StringComparison.OrdinalIgnoreCase));
@@ -410,8 +465,19 @@ namespace GameTracker.Services
 
         public static void SaveMorph(MorphSettings morph)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Morph = morph;
+            SaveAll(s);
+        }
+
+        public static VoiceClipSettings LoadVoiceClips() => LoadAll().VoiceClips ?? new VoiceClipSettings();
+
+        public static void SaveVoiceClips(VoiceClipSettings voiceClips)
+        {
+            using var hold = Exclusive();
+            var s = LoadAll();
+            s.VoiceClips = voiceClips;
             SaveAll(s);
         }
 
@@ -419,6 +485,7 @@ namespace GameTracker.Services
 
         public static void SaveGoals(List<StreamGoal> goals)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Goals = goals;
             SaveAll(s);
@@ -433,6 +500,7 @@ namespace GameTracker.Services
 
         public static void SaveCounters(List<GameCounter> counters)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Counters = counters;
             SaveAll(s);
@@ -453,6 +521,7 @@ namespace GameTracker.Services
 
         public static void SaveTts(ChatTtsSettings tts)
         {
+            using var hold = Exclusive();
             var s = LoadAll();
             s.Tts = tts;
             SaveAll(s);

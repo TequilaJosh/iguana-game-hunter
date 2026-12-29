@@ -32,7 +32,9 @@ namespace GameTracker.Services
         private readonly object _gate = new();
         private bool _speaking;
         private IWavePlayer? _out;
-        private readonly List<IDisposable> _parts = new();   // readers/streams for the current utterance
+        private List<IDisposable>? _parts;   // readers/streams for the current utterance
+        private int _turn;                   // counts lines (and stops), so an old one can't touch the new one's sound
+        private bool _disposed;
 
         // Lines that may wait to be read. Ten is the floor in every case: five dropped too much
         // of a busy chat, and a backlog is only ever a few seconds of reading.
@@ -75,9 +77,7 @@ namespace GameTracker.Services
         {
             try
             {
-                using var e = new MMDeviceEnumerator();
-                return e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                        .Select(d => d.FriendlyName).ToList();
+                return AudioDevices.Names(DataFlow.Render);
             }
             catch { return new List<string>(); }
         }
@@ -87,19 +87,15 @@ namespace GameTracker.Services
         private IWavePlayer BuildOutput()
         {
             var name = OutputDevice ?? string.Empty;
-            if (name != _outDevName)
+            // Not found last time: look again, it may have been plugged in since.
+            if (name != _outDevName || (_outDev == null && name.Length > 0))
             {
                 try { _outDev?.Dispose(); } catch { }
                 _outDev = null;
                 _outDevName = name;
                 if (name.Length > 0)
                 {
-                    try
-                    {
-                        var e = new MMDeviceEnumerator();
-                        _outDev = e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                                   .FirstOrDefault(d => d.FriendlyName == name);
-                    }
+                    try { _outDev = AudioDevices.Named(DataFlow.Render, name); }
                     catch { _outDev = null; }
                 }
             }
@@ -136,6 +132,8 @@ namespace GameTracker.Services
             lock (_gate) { _bleep.Clear(); foreach (var w in set) _bleep.Add(w); }
         }
 
+        private bool HasBadWords { get { lock (_gate) return _bleep.Count > 0; } }
+
         private static string LettersOnly(string s) =>
             new string(s.Where(char.IsLetter).ToArray());
 
@@ -162,7 +160,7 @@ namespace GameTracker.Services
         }
 
         // Build a combined provider: clean speech segments with a beep tone over each bad word.
-        private async Task<ISampleProvider> BuildBleepedAsync(List<(bool beep, string text)> parts)
+        private async Task<ISampleProvider> BuildBleepedAsync(List<(bool beep, string text)> parts, List<IDisposable> mine)
         {
             var built = new ISampleProvider?[parts.Count];
             WaveFormat? fmt = null;
@@ -171,7 +169,7 @@ namespace GameTracker.Services
                 if (parts[i].beep) continue;
                 var stream = (await _synth.SynthesizeTextToStreamAsync(parts[i].text)).AsStreamForRead();
                 var reader = new WaveFileReader(stream);
-                _parts.Add(reader); _parts.Add(stream);
+                mine.Add(reader); mine.Add(stream);
                 var sp = reader.ToSampleProvider();
                 fmt ??= sp.WaveFormat;
                 built[i] = sp;
@@ -346,9 +344,10 @@ namespace GameTracker.Services
         private async void Pump()
         {
             Item it;
+            int turn;
             lock (_gate)
             {
-                if (_speaking || _q.Count == 0) return;
+                if (_disposed || _speaking || _q.Count == 0) return;
 
                 // An alert is playing: wait it out rather than read chat under it, then pump again.
                 var wait = _holdUntilUtc - DateTime.UtcNow;
@@ -366,109 +365,150 @@ namespace GameTracker.Services
 
                 it = _q.Dequeue();
                 _speaking = true;
+                turn = ++_turn;
             }
+            var mine = new List<IDisposable>();   // this line's own sound, let go when it ends
+            IWavePlayer? output = null;
             try
             {
-                var fx = Find(it.Effect);
-                if (!string.IsNullOrEmpty(it.Voice))
-                {
-                    var v = SpeechSynthesizer.AllVoices.FirstOrDefault(x => x.DisplayName == it.Voice);
-                    if (v != null) _synth.Voice = v;
-                }
-                bool morphMode = it.Morph != null;
-                // In morph-test mode the modulation (incl. pitch) comes from the morph chain,
-                // so synthesize a clean, neutral voice and let the filters do the work.
-                _synth.Options.AudioPitch = morphMode ? 1.0 : Math.Clamp(fx.Pitch, 0.0, 2.0);
-                _synth.Options.SpeakingRate = morphMode ? 1.0 : Math.Clamp(fx.Rate * (1.0 + it.Rate * 0.05), 0.5, 6.0);
-                _synth.Options.AudioVolume = Math.Clamp(it.Volume, 0, 100) / 100.0;
+                var sp = await RenderAsync(it, mine);
 
-                ISampleProvider sp;
-                var parts = (!morphMode && BleepBadWords && _bleep.Count > 0) ? Segment(it.Text) : null;
-                if (parts != null && parts.Any(p => p.beep))
-                {
-                    sp = await BuildBleepedAsync(parts);
-                }
-                else
-                {
-                    var stream = (await _synth.SynthesizeTextToStreamAsync(it.Text)).AsStreamForRead();
-                    var reader = new WaveFileReader(stream);
-                    _parts.Add(reader); _parts.Add(stream);
-                    sp = reader.ToSampleProvider();
-                }
-                int sr = sp.WaveFormat.SampleRate;
-                if (morphMode)
-                {
-                    var filters = VoiceMorphService.BuildFilters(it.Morph!, sr);
-                    if (filters.Length > 0) sp = new NWavesProvider(sp, filters);
-                }
-                else
-                sp = fx.Dsp switch
-                {
-                    "robot" => new RingModProvider(sp),
-                    "echo" => new EchoProvider(sp),
-                    "tremolo" => new TremoloProvider(sp),
-                    "nw:whisper" => new NWavesProvider(sp, new NWaves.Effects.WhisperEffect(hopSize: 128, fftSize: 512)),
-                    "nw:distortion" => new NWavesProvider(sp,
-                        new NWaves.Effects.DistortionEffect(NWaves.Effects.DistortionMode.SoftClipping, 18)),
-                    "nw:autowah" => new NWavesProvider(sp, new NWaves.Effects.AutowahEffect(sr)),
-                    "nw:flanger" => new NWavesProvider(sp, new NWaves.Effects.FlangerEffect(sr)),
-                    "nw:vibrato" => new NWavesProvider(sp, new NWaves.Effects.VibratoEffect(sr)),
-                    // Matches the YHWH mixer default: warm tone + light chorus, reverb and echo.
-                    "nw:yhwh" => new NWavesProvider(sp,
-                        new WetDryFilter(new OnePoleLowpassFilter(sr, 1100f), 0.30f),
-                        new WetDryFilter(new NWaves.Effects.ChorusEffect(sr, new[] { 0.6f, 1.1f }, new[] { 0.002f, 0.0025f }), 0.19f),
-                        new WetDryFilter(new ReverbFilter(sr, roomSize: 0.90f, damp: 0.20f, wet: 0.90f), 0.10f),
-                        new WetDryFilter(new NWaves.Effects.EchoEffect(sr, 0.28f, 0.40f), 0.10f)),
-                    "nw:cathedral" => new NWavesProvider(sp,
-                        new ReverbFilter(sr, roomSize: 0.94f, damp: 0.15f, wet: 0.60f),
-                        new NWaves.Effects.EchoEffect(sr, 0.35f, 0.35f)),
-                    "nw:angelic" => new NWavesProvider(sp,
-                        new NWaves.Effects.ChorusEffect(sr, new[] { 0.8f, 1.2f, 1.6f }, new[] { 0.0025f, 0.003f, 0.0035f }),
-                        new ReverbFilter(sr, roomSize: 0.85f, damp: 0.30f, wet: 0.50f)),
-                    // Skeletor — matches the mixer preset: heavy raspy grit + a strong wobble.
-                    "nw:skeletor" => new NWavesProvider(sp,
-                        new WetDryFilter(new NWaves.Effects.DistortionEffect(NWaves.Effects.DistortionMode.SoftClipping, 22), 0.76f),
-                        new WetDryFilter(new NWaves.Effects.TremoloEffect(sr, 0.7f, 6), 0.69f)),
-                    _ => sp,
-                };
+                // Stopped while Windows was still making the sound: say nothing.
+                lock (_gate) if (turn != _turn) { Release(null, mine); return; }
 
-                _out = BuildOutput();
-                _out.PlaybackStopped += (_, _) =>
+                var player = output = BuildOutput();
+                player.PlaybackStopped += (_, e) => Finish(turn, player, mine, e.Exception != null);
+                player.Init(sp);
+                lock (_gate)
                 {
-                    CleanupPlayback();
-                    lock (_gate) { _speaking = false; }
-                    Pump();
-                };
-                _out.Init(sp);
-                _out.Play();
+                    if (turn != _turn) { Release(player, mine); return; }
+                    _out = player;
+                    _parts = mine;
+                    OwnSpeech.Began(this, it.Text);
+                }
+                player.Play();
             }
-            catch
-            {
-                CleanupPlayback();
-                lock (_gate) { _speaking = false; }
-            }
+            catch { Finish(turn, output, mine, failed: true); }
         }
 
-        private void CleanupPlayback()
+        // A line is over (or couldn't be read): let go of its sound, and on to the next one. After
+        // Stop another line may already be talking; then only this one's own things are touched.
+        private void Finish(int turn, IWavePlayer? player, List<IDisposable> mine, bool failed)
         {
-            try { _out?.Dispose(); } catch { }
-            _out = null;
-            foreach (var d in _parts) { try { d.Dispose(); } catch { } }
-            _parts.Clear();
+            Release(player, mine);
+            lock (_gate)
+            {
+                if (failed) _outDevName = "\0";   // the device may be gone: look it up again
+                if (turn != _turn) return;
+                _speaking = false;
+                _out = null;
+                _parts = null;
+                OwnSpeech.Ended(this);
+            }
+            Pump();
+        }
+
+        private static void Release(IWavePlayer? player, List<IDisposable> mine)
+        {
+            try { player?.Dispose(); } catch { }
+            foreach (var d in mine) { try { d.Dispose(); } catch { } }
+        }
+
+        /// <summary>The line as sound, in its voice and with its effect.</summary>
+        private async Task<ISampleProvider> RenderAsync(Item it, List<IDisposable> mine)
+        {
+            var fx = Find(it.Effect);
+            if (!string.IsNullOrEmpty(it.Voice))
+            {
+                var v = SpeechSynthesizer.AllVoices.FirstOrDefault(x => x.DisplayName == it.Voice);
+                if (v != null) _synth.Voice = v;
+            }
+            bool morphMode = it.Morph != null;
+            // In morph-test mode the modulation (incl. pitch) comes from the morph chain,
+            // so synthesize a clean, neutral voice and let the filters do the work.
+            _synth.Options.AudioPitch = morphMode ? 1.0 : Math.Clamp(fx.Pitch, 0.0, 2.0);
+            _synth.Options.SpeakingRate = morphMode ? 1.0 : Math.Clamp(fx.Rate * (1.0 + it.Rate * 0.05), 0.5, 6.0);
+            _synth.Options.AudioVolume = Math.Clamp(it.Volume, 0, 100) / 100.0;
+
+            ISampleProvider sp;
+            var parts = (!morphMode && BleepBadWords && HasBadWords) ? Segment(it.Text) : null;
+            if (parts != null && parts.Any(p => p.beep))
+            {
+                sp = await BuildBleepedAsync(parts, mine);
+            }
+            else
+            {
+                var stream = (await _synth.SynthesizeTextToStreamAsync(it.Text)).AsStreamForRead();
+                var reader = new WaveFileReader(stream);
+                mine.Add(reader); mine.Add(stream);
+                sp = reader.ToSampleProvider();
+            }
+            int sr = sp.WaveFormat.SampleRate;
+            if (morphMode)
+            {
+                var filters = VoiceMorphService.BuildFilters(it.Morph!, sr);
+                if (filters.Length > 0) sp = new NWavesProvider(sp, filters);
+            }
+            else
+            sp = fx.Dsp switch
+            {
+                "robot" => new RingModProvider(sp),
+                "echo" => new EchoProvider(sp),
+                "tremolo" => new TremoloProvider(sp),
+                "nw:whisper" => new NWavesProvider(sp, new NWaves.Effects.WhisperEffect(hopSize: 128, fftSize: 512)),
+                "nw:distortion" => new NWavesProvider(sp,
+                    new NWaves.Effects.DistortionEffect(NWaves.Effects.DistortionMode.SoftClipping, 18)),
+                "nw:autowah" => new NWavesProvider(sp, new NWaves.Effects.AutowahEffect(sr)),
+                "nw:flanger" => new NWavesProvider(sp, new NWaves.Effects.FlangerEffect(sr)),
+                "nw:vibrato" => new NWavesProvider(sp, new NWaves.Effects.VibratoEffect(sr)),
+                // Matches the YHWH mixer default: warm tone + light chorus, reverb and echo.
+                "nw:yhwh" => new NWavesProvider(sp,
+                    new WetDryFilter(new OnePoleLowpassFilter(sr, 1100f), 0.30f),
+                    new WetDryFilter(new NWaves.Effects.ChorusEffect(sr, new[] { 0.6f, 1.1f }, new[] { 0.002f, 0.0025f }), 0.19f),
+                    new WetDryFilter(new ReverbFilter(sr, roomSize: 0.90f, damp: 0.20f, wet: 0.90f), 0.10f),
+                    new WetDryFilter(new NWaves.Effects.EchoEffect(sr, 0.28f, 0.40f), 0.10f)),
+                "nw:cathedral" => new NWavesProvider(sp,
+                    new ReverbFilter(sr, roomSize: 0.94f, damp: 0.15f, wet: 0.60f),
+                    new NWaves.Effects.EchoEffect(sr, 0.35f, 0.35f)),
+                "nw:angelic" => new NWavesProvider(sp,
+                    new NWaves.Effects.ChorusEffect(sr, new[] { 0.8f, 1.2f, 1.6f }, new[] { 0.0025f, 0.003f, 0.0035f }),
+                    new ReverbFilter(sr, roomSize: 0.85f, damp: 0.30f, wet: 0.50f)),
+                // Skeletor — matches the mixer preset: heavy raspy grit + a strong wobble.
+                "nw:skeletor" => new NWavesProvider(sp,
+                    new WetDryFilter(new NWaves.Effects.DistortionEffect(NWaves.Effects.DistortionMode.SoftClipping, 22), 0.76f),
+                    new WetDryFilter(new NWaves.Effects.TremoloEffect(sr, 0.7f, 6), 0.69f)),
+                _ => sp,
+            };
+
+            return sp;
         }
 
         public void StopAll()
         {
-            lock (_gate) { _q.Clear(); _holdUntilUtc = DateTime.MinValue; }
-            try { _out?.Stop(); } catch { }
-            lock (_gate) { _speaking = false; }
+            IWavePlayer? stop;
+            lock (_gate)
+            {
+                _q.Clear();
+                _holdUntilUtc = DateTime.MinValue;
+                _turn++;            // whatever is being read, or made ready to be, is no longer wanted
+                _speaking = false;
+                stop = _out;
+                _out = null;
+                _parts = null;
+                OwnSpeech.Ended(this);
+            }
+            try { stop?.Stop(); } catch { }   // its own Finish lets go of the sound
         }
 
         public void Dispose()
         {
+            IWavePlayer? playing;
+            List<IDisposable>? parts;
+            lock (_gate) { _disposed = true; playing = _out; parts = _parts; }
             StopAll();
-            CleanupPlayback();
+            if (parts != null) Release(playing, parts);
             try { _outDev?.Dispose(); } catch { }
+            _outDev = null;
             try { _synth.Dispose(); } catch { }
         }
     }

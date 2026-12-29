@@ -47,9 +47,11 @@
   .it { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.45em;
         line-height: 1.25; padding: 0.1em 0.3em; border-radius: 0.3em; min-width: 0; }
   .it .cmd { font-weight: 800; color: var(--accent); white-space: nowrap; flex: none; }
+  .it .cmd .c2 { display: block; font-size: 0.85em; opacity: 0.8; }   /* the second command, under the first */
   .it .nm { color: var(--ink); opacity: 0.85; font-size: 0.85em; white-space: nowrap; overflow: hidden;
             text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
   .it .sec { font-size: 0.68em; color: var(--dim); white-space: nowrap; flex: none; }
+  .it .amt { margin-left: -0.15em; }
   .it .pr { margin-left: auto; font-weight: 800; white-space: nowrap; flex: none; padding-left: 0.3em; }
   .it .pr.points { color: var(--pts); }
   .it .pr.gems { color: var(--gem); }
@@ -78,6 +80,8 @@
   #board.bar .sh { margin: 0; border: none; padding: 0.1em 0.5em; border-radius: 1em; flex: none;
                    background: rgba(255,255,255,0.08); }
   #board.bar .it { flex-wrap: nowrap; flex: none; padding: 0; }
+  #board.bar .it { align-items: center; }
+  #board.bar .it .cmd { line-height: 1.1; }
   #board.bar .it .pr { margin-left: 0.15em; }
   #board.bar .it .nt { display: none; }
 
@@ -204,14 +208,14 @@
   var SAMPLE = {
     open: true, ready: true, status: "", game: "Sample Game", pointsName: "Points", premiumName: "Gems",
     gameItems: [
-      { cmd: "!fullheal", label: "Full heal", note: "Back to full health", price: 100, cur: "points", secs: 0, fired: 0, cd: 20 },
-      { cmd: "!hurtthem", label: "Hurt them", note: "Takes a chunk of health", price: 150, cur: "points", secs: 0, fired: 0, cd: 20 },
-      { cmd: "!blindthem", label: "Blind them", note: "The screen flickers dark", price: 25, cur: "gems", secs: 30, fired: 0, cd: 20 },
-      { cmd: "!givegold", label: "Give gold", note: "", price: 0, cur: "free", secs: 0, fired: 0, cd: 20 }
+      { cmd: "!fh", cmd2: "!fullheal", label: "Full heal", note: "Back to full health", price: 100, cur: "points", secs: 0, fired: 0, cd: 20 },
+      { cmd: "!hurtthem", cmd2: "!hurt", label: "Hurt them", amt: "per 20, up to 200", note: "Takes a chunk of health", price: 150, cur: "points", secs: 0, fired: 0, cd: 20 },
+      { cmd: "!blindthem", cmd2: "!blind", label: "Blind them", note: "The screen flickers dark", price: 25, cur: "gems", secs: 30, fired: 0, cd: 20 },
+      { cmd: "!givegold", cmd2: "!gold", label: "Give gold", note: "", price: 0, cur: "free", secs: 0, fired: 0, cd: 20 }
     ],
     anyItems: [
-      { cmd: "!invert", label: "Invert controls", note: "Left is right and up is down", price: 200, cur: "points", secs: 15, fired: 0, cd: 20 },
-      { cmd: "!drunk", label: "Drunk mode", note: "Random extra inputs", price: 300, cur: "points", secs: 15, fired: 0, cd: 20 }
+      { cmd: "!invertcontrols", cmd2: "!flip", label: "Invert controls", note: "Left is right and up is down", price: 200, cur: "points", secs: 15, fired: 0, cd: 20 },
+      { cmd: "!drunkmode", cmd2: "!drunk", label: "Drunk mode", note: "Random extra inputs", price: 300, cur: "points", secs: 15, fired: 0, cd: 20 }
     ]
   };
 
@@ -331,8 +335,9 @@
   var firstMenu = true;
 
   function itemEl(it, m) {
-    var el = document.createElement("div"); el.className = "it";
+    var el = document.createElement("div"); el.className = "it"; el.dataset.key = it.cmd;
     var cmd = document.createElement("span"); cmd.className = "cmd"; cmd.textContent = it.cmd; el.appendChild(cmd);
+    if (it.cmd2) { var c2 = document.createElement("span"); c2.className = "c2"; c2.textContent = it.cmd2; cmd.appendChild(c2); }
     if (config.names && it.label && it.label.toLowerCase() !== (it.cmd || "").replace(/^!/, "").toLowerCase()) {
       var nm = document.createElement("span"); nm.className = "nm"; nm.textContent = it.label; el.appendChild(nm);
     }
@@ -340,7 +345,11 @@
       var sc = document.createElement("span"); sc.className = "sec"; sc.textContent = "⏱" + secsText(it.secs); el.appendChild(sc);
     }
     var pr = null;
-    if (config.prices) { pr = priceEl(it, m); el.appendChild(pr); }
+    if (config.prices) {
+      pr = priceEl(it, m); el.appendChild(pr);
+      // Chat picks how much: what the price is for, and the most at once.
+      if (it.amt) { var am = document.createElement("span"); am.className = "sec amt"; am.textContent = it.amt; el.appendChild(am); }
+    }
     if (config.notes && it.note && config.layout !== "bar") {
       var nt = document.createElement("div"); nt.className = "nt"; nt.textContent = it.note; el.appendChild(nt);
     }
@@ -366,23 +375,32 @@
   // Cooldowns count down here rather than waiting for the app to send the menu again.
   setInterval(tickCooldowns, 250);
   function tickCooldowns() {
+    if (!cooling.length) return;
+    // "100 Points" and "⏳ 20s" aren't as wide as each other: on a running bar, what's on screen stays put.
+    var at = marquee ? anchor() : null;
     var now = Date.now();
     cooling = cooling.filter(function (c) {
-      var left = c.until - now;
-      if (left <= 0) {
-        c.el.classList.remove("cool");
-        if (c.price) c.price.innerHTML = c.html;
-        return false;
-      }
-      c.el.classList.add("cool");
-      c.bar.style.transform = "scaleX(" + Math.max(0, left / (c.cd * 1000)) + ")";
-      if (c.price) c.price.textContent = "⏳ " + Math.ceil(left / 1000) + "s";
-      return true;
+      var left = c.until - now, on = left > 0;
+      // The bar's second copy counts down along with the first.
+      [c, c.twin].forEach(function (k) {
+        if (!k) return;
+        k.el.classList.toggle("cool", on);
+        if (on) k.bar.style.transform = "scaleX(" + Math.max(0, left / (c.cd * 1000)) + ")";
+        if (!k.price) return;
+        if (!on) k.price.innerHTML = c.html;
+        else {
+          var text = "⏳ " + Math.ceil(left / 1000) + "s";
+          if (k.price.textContent !== text) k.price.textContent = text;
+        }
+      });
+      return on;
     });
+    if (at) { marquee.measure(); backTo(at); }
   }
 
   // ---- rendering ----
   function render() {
+    var at = marquee ? anchor() : null;      // where a running bar is now, before it's redrawn
     var c = config, root = document.documentElement.style;
     root.setProperty("--accent", accentColor());
     root.setProperty("--border", c.accent || hex(theme.accentDeep, accentColor()));
@@ -422,6 +440,7 @@
     statusEl.textContent = status;
     statusEl.style.display = status && (EDIT || !c.hideIdle) ? "" : "none";
 
+    stopMotion();
     cooling = [];
     var frag = document.createDocumentFragment();
     if (sample) {
@@ -464,11 +483,38 @@
         : "nothing is for sale" + (menu.hint ? ": " + menu.hint : "") + ".";
     }
 
-    layoutAndRun();
+    // The menu is sent again each time something is bought. It carries on from where it was;
+    // only another game's menu, or another layout, starts from the beginning.
+    var kind = c.layout + "|" + ((m && m.game) || "");
+    if (kind !== place.kind) { place = { kind: kind, y: 0, dir: -1, hold: 1.5, x: 0, page: 0, since: 0 }; at = null; }
+    layoutAndRun(at);
   }
 
   // ---- sizing, shrinking, scrolling and pages ----
   var fitSize = 0;
+  var place = { kind: "", y: 0, dir: -1, hold: 1.5, x: 0, page: 0, since: 0 };   // how far along it is
+  var marquee = null;        // the running bar: { loop, measure }
+
+  // The first item in view on a running bar, and where it is, so it can be put back there.
+  function anchor() {
+    var kids = listEl.children;
+    for (var i = 0; i < kids.length; i++) {
+      var left = kids[i].offsetLeft + place.x;
+      if (left >= 0 && kids[i].dataset.key) return { key: kids[i].dataset.key, left: left };
+    }
+    return null;
+  }
+  function backTo(at) {
+    var kids = listEl.children;
+    for (var i = 0; at && marquee && i < kids.length; i++) {
+      if (kids[i].dataset.key !== at.key) continue;
+      place.x = at.left - kids[i].offsetLeft;
+      while (place.x > 0) place.x -= marquee.loop;
+      while (-place.x >= marquee.loop) place.x += marquee.loop;
+      break;
+    }
+    listEl.style.transform = "translateX(" + place.x + "px)";
+  }
 
   function measure() {
     // Returns true when the list doesn't fit the room it has.
@@ -488,7 +534,8 @@
     return h > avail;
   }
 
-  function layoutAndRun() {
+  function layoutAndRun(at) {
+    if (at === undefined && marquee) at = anchor();
     stopMotion();
     fitSize = config.size;
     boardEl.style.fontSize = fitSize + "px";
@@ -502,17 +549,21 @@
         over = measure();
       }
     }
+    // Two commands make a bar twice as tall. Near the foot of the screen it grows upward instead.
+    boardEl.style.top = (config.layout === "bar" ? Math.max(0, Math.min(config.y, CANVAS_H - boardEl.offsetHeight - 2)) : config.y) + "px";
     if (EDIT) syncSizeLabel();
     if (!over) { pageEl.textContent = ""; return; }
     if (config.long === "pages") startPages();
-    else startScroll();     // "scroll", or "shrink" that hit the floor: never cut anything off for good
+    else startScroll(at);   // "scroll", or "shrink" that hit the floor: never cut anything off for good
   }
 
-  var raf = 0, pageTimer = null;
+  var raf = 0, pageTimer = null, motion = 0;
   function stopMotion() {
+    marquee = null;
+    motion++;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
-    if (pageTimer) clearInterval(pageTimer);
+    if (pageTimer) clearTimeout(pageTimer);
     pageTimer = null;
     listEl.style.transform = "";
     listEl.classList.remove("fading");
@@ -521,42 +572,54 @@
     pageEl.textContent = "";
   }
 
-  function startScroll() {
-    if (config.layout === "bar") { startMarquee(); return; }
+  function startScroll(at) {
+    if (config.layout === "bar") { startMarquee(at); return; }
     var over = listEl.scrollHeight - viewEl.clientHeight;
     if (over <= 2) return;
-    var y = 0, last = null, dir = -1, hold = 1.5;
+    var p = place, last = null;
+    p.y = Math.max(-over, Math.min(0, p.y));
+    listEl.style.transform = "translateY(" + p.y + "px)";
     function frame(t) {
       if (last === null) last = t;
       var dt = Math.min(0.05, (t - last) / 1000); last = t;
-      if (hold > 0) hold -= dt;                 // pause at each end before turning round
+      if (p.hold > 0) p.hold -= dt;             // pause at each end before turning round
       else {
-        y += dir * config.speed * dt;
-        if (y < -over) { y = -over; dir = 1; hold = 1.5; }
-        if (y > 0) { y = 0; dir = -1; hold = 1.5; }
+        p.y += p.dir * config.speed * dt;
+        if (p.y < -over) { p.y = -over; p.dir = 1; p.hold = 1.5; }
+        if (p.y > 0) { p.y = 0; p.dir = -1; p.hold = 1.5; }
       }
-      listEl.style.transform = "translateY(" + y + "px)";
+      listEl.style.transform = "translateY(" + p.y + "px)";
       raf = requestAnimationFrame(frame);
     }
     raf = requestAnimationFrame(frame);
   }
 
   // The bar runs round like a ticker: a second copy follows the first, so it never runs dry.
-  function startMarquee() {
+  function startMarquee(at) {
     var originals = Array.prototype.slice.call(listEl.children);
     var gap = document.createElement("div"); gap.className = "sh clone"; gap.textContent = "•";
     gap.style.background = "none";
     listEl.appendChild(gap);
-    originals.forEach(function (n) { var k = n.cloneNode(true); k.classList.add("clone"); listEl.appendChild(k); });
-    var loop = gap.offsetLeft + gap.offsetWidth + parseFloat(getComputedStyle(listEl).columnGap || 0);
-    if (!(loop > 0)) return;
-    var x = 0, last = null;
+    originals.forEach(function (n) {
+      var k = n.cloneNode(true); k.classList.add("clone"); listEl.appendChild(k);
+      cooling.forEach(function (c) {
+        if (c.el === n) c.twin = { el: k, bar: k.querySelector(".cdb"), price: c.price && k.querySelector(".pr") };
+      });
+    });
+    var space = parseFloat(getComputedStyle(listEl).columnGap || 0);
+    var run = { loop: 0, measure: function () { run.loop = gap.offsetLeft + gap.offsetWidth + space; } };
+    run.measure();
+    if (!(run.loop > 0)) return;
+    marquee = run;
+    if (-place.x >= run.loop) place.x = 0;
+    backTo(at);
+    var last = null;
     function frame(t) {
       if (last === null) last = t;
       var dt = Math.min(0.05, (t - last) / 1000); last = t;
-      x -= config.speed * dt;
-      if (-x >= loop) x += loop;
-      listEl.style.transform = "translateX(" + x + "px)";
+      place.x -= config.speed * dt;
+      if (-place.x >= run.loop) place.x += run.loop;
+      listEl.style.transform = "translateX(" + place.x + "px)";
       raf = requestAnimationFrame(frame);
     }
     raf = requestAnimationFrame(frame);
@@ -584,22 +647,29 @@
       cur.items.push(k);
     });
     if (pages.length < 2) return;
-    var idx = 0;
+    var idx = place.page % pages.length, mine = motion, every = config.pageSecs * 1000;
     function show(n) {
       var p = pages[n];
       kids.forEach(function (k) { k.style.visibility = p.items.indexOf(k) >= 0 ? "" : "hidden"; });
       listEl.style.transform = bar ? "translateX(" + (-p.start) + "px)" : "translateY(" + (-p.start) + "px)";
       pageEl.textContent = (n + 1) + " / " + pages.length;
     }
-    show(0);
-    pageTimer = setInterval(function () {
-      listEl.classList.add("fading");
-      setTimeout(function () {
-        idx = (idx + 1) % pages.length;
-        show(idx);
-        listEl.classList.remove("fading");
-      }, 350);
-    }, config.pageSecs * 1000);
+    show(idx);
+    if (!place.since) place.since = Date.now();
+    function wait() {       // what's left of this page's time, not all of it over again
+      pageTimer = setTimeout(function () {
+        listEl.classList.add("fading");
+        place.page = idx = (idx + 1) % pages.length;
+        place.since = Date.now() + 350;
+        pageTimer = setTimeout(function () {
+          if (mine !== motion) return;
+          show(idx);
+          listEl.classList.remove("fading");
+          wait();
+        }, 350);
+      }, Math.max(0, place.since + every - Date.now()));
+    }
+    wait();
   }
 
   function applyConfig(c) {

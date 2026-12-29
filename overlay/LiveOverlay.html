@@ -1241,7 +1241,7 @@
         img.className = "gif";
         img.src = seg.url;
         img.alt = "GIF";
-        img.loading = "lazy";
+        img.addEventListener("load", scheduleScroll);   // it's taller than the line was: keep the newest in view
         img.addEventListener("error", function () {
           if (img.parentNode) img.replaceWith(document.createTextNode("[gif]"));
         });

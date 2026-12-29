@@ -151,6 +151,50 @@ namespace GameTracker.Models
         }
 
         // -----------------------------------------------------------------
+        //  Command & Conquer Remastered (PC, through the Tavern Control mod)
+        // -----------------------------------------------------------------
+        // Carried out by the mod (Services/Native/CncNative talks to it) in Red Alert and
+        // Tiberian Dawn. Ideas from Luitpold.
+        private static GamePack CommandAndConquer()
+        {
+            GameMemoryEffect N(string id, string label, string native, double secs = 0, bool enabled = true, string note = "") =>
+                new() { Id = "cnc_" + id, Label = label, Native = native, Seconds = secs, Enabled = enabled, Note = note };
+
+            var pokes = new List<GameMemoryEffect>
+            {
+                N("money_p", "Give money", "fx=money,side=player,amount=5000", note: "5,000 credits for the player."),
+                N("tmoney_p", "Take money", "fx=money,side=player,amount=-5000", note: "Up to 5,000 credits off the player."),
+                N("money_e", "Give the enemy money", "fx=money,side=enemy,amount=5000", note: "5,000 credits for the enemy."),
+                N("tech_e", "Give the enemy tech", "fx=tech,count=2",
+                  note: "Two units the enemy shouldn't have on this level turn up at their base, and come hunting."),
+                N("apc_all", "Delete all APCs", "fx=apc,which=all", note: "Every APC of the player's blows up."),
+                N("apc_sel", "Delete selected APCs", "fx=apc,which=selected", note: "Only the APCs the player has selected right now."),
+                N("wall_sell", "Sell a wall", "fx=sellwall,count=3", note: "Three joined pieces of the player's wall are sold, leaving a gap."),
+                N("wall_attack", "Attack a wall", "fx=attackwall,count=5",
+                  note: "The enemy units nearest a random wall of the player's are sent to break it."),
+                N("vortex_r", "Chrono vortex", "fx=vortex,at=random", secs: 60, note: "Red Alert only. Opens somewhere on the map and wanders about, zapping things."),
+                N("vortex_m", "Chrono vortex on the mouse", "fx=vortex,at=mouse", secs: 60, note: "Red Alert only. Opens right where the player is pointing."),
+                N("random_build", "Random units", "fx=randombuild", secs: 600,
+                  note: "For ten minutes, whatever vehicle or soldier the player orders, a random one comes out."),
+                N("invert_mouse", "Invert the mouse", "fx=invert_mouse", secs: 20,
+                  note: "Only while the game is the window in front. Moves the real cursor, so OBS shows it."),
+                N("tower_loud", "Loud towers", "fx=towerloud", secs: 120, enabled: false, note: "Guard towers, turrets and pillboxes fire at full volume wherever the player is looking."),
+                N("tower_mute", "Silent towers", "fx=towermute", secs: 120, enabled: false, note: "Guard towers, turrets and pillboxes make no sound when they fire."),
+            };
+
+            return new GamePack
+            {
+                Id = "cnc",
+                Name = "Command & Conquer",
+                System = Services.Native.NativeGameHost.PcSystem,
+                Match = "commandconquer",
+                Note = "Command & Conquer Remastered: Red Alert and Tiberian Dawn, with the Tavern Control mod switched on in " +
+                       "the game's Options, Mods. Works in missions and skirmishes started with the mod on.",
+                Pokes = pokes,
+            };
+        }
+
+        // -----------------------------------------------------------------
         //  Dragon Quest I & II HD-2D Remake (PC, Steam)
         // -----------------------------------------------------------------
         // Carried out by DragonQuest12Native through the game's own functions. Item ids are the game's own.

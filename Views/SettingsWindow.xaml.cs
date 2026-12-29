@@ -96,6 +96,7 @@ namespace GameTracker.Views
             // so they keep the current page visible behind the editor window.
             if (sender == NavPoints) { OpenFeatures(true); return; }
             if (sender == NavVoiceMorph) { VoiceMorph_Click(sender, e); return; }
+            if (sender == NavVoiceClips) { VoiceClips_Click(sender, e); return; }
             if (sender == NavGoals) { Goals_Click(sender, e); return; }
             if (sender == NavCounters) { Counters_Click(sender, e); return; }
             if (sender == NavTracker) { Tracker_Click(sender, e); return; }
@@ -346,6 +347,7 @@ namespace GameTracker.Views
             Step(1, "Settings → Chat → ⚙ Features is the control room for chat: the chatter-count header (total or per platform, on the overlay or not), points, perks, replies, and redeems.");
             Step(2, "Chat style: classic log, or colored boxes — pick up to 10 rotating colors (click a swatch for the color picker).");
             Step(3, "Point redeems: map a !command to Confetti, Fireworks, Screen shake, a Custom image, a Video, or one of your saved voice morphs. Set the point cost (0 = free), and use ▶ to test any of them instantly.");
+            Body("🎲 More phrases & files, on every redeem row (also in Sound Alerts, and in Tavern Control's 🔔 menu): up to 5 phrases that set it off, 5 sounds and 5 videos. Pick whether it plays a random one each time or works through them in order. Several of its phrases in one message still play it once.");
             Step(4, "Tick \"mid-sentence\" on a redeem and it fires on its word anywhere in a message, exactly like a sound alert — so a video or a sound can play when someone just says the word, no ! and no command. Ticking it sets the cost to 0, because nobody typed a command to buy anything; type a cost back in if you want it to charge anyway. Whole words only (\"boom\" won't fire on \"boombox\"), typing the command still works, and a chatter who can't afford a priced one is passed over quietly instead of being told off.");
             Step(5, "One message can set off several redeems — every mid-sentence word in it fires, in the order the words appear. They take turns: each alert waits for the one before it to finish, and an alert with sound waits for TTS to stop reading (and keeps it quiet while it plays) so nothing is drowned out. Hotkey redeems join the same queue; the 🔇 panic button empties it.");
 
@@ -390,6 +392,16 @@ namespace GameTracker.Views
             Step(6, "You do NOT need to hear the morph yourself for OBS to get it — Application Audio Capture grabs the app's sound regardless of which Output device you picked or whether it's your default. If you WANT to monitor it, set Output to the headphones you're actually wearing.");
             Body("Gotchas: (a) Keep a morph active while testing — a redeem/preview auto-reverts after its Timer and then there's nothing distinctive to hear. (b) \"Application Audio Capture (BETA)\" needs Windows 10 (2004+) or Windows 11 and OBS 28 or newer; if it isn't in the source list, that's why — use a free virtual audio cable instead (send the morph Output to the cable and capture it with an Audio Input Capture source). (c) If the meter still won't move, confirm Game Tracker is the selected Window and that a morph is actually active (the Voice Morph window shows \"morph active\").");
             Step(7, "Attach saved morphs to point redeems on the 🪙 Points & Redeems page — viewers spend points to change YOUR voice. The overlay shows the morph name with a live countdown, and your voice reverts automatically at zero.");
+
+            Section("Voice Clips — say \"clip that\"");
+            Body("Say a phrase out loud while you're live and Twitch makes a clip of the last 30 seconds or so. It's off until you switch it on, and the mic is only listened to while it's on (or while you're testing).");
+            Step(1, "Settings → 🎬 Voice Clips → Sign in. Approve the code on Twitch with the account you stream on. The permission is for making clips and nothing else.");
+            Step(2, "Pick your microphone. OBS, Discord and Voice Morph can all use the same one at the same time. Pick the mic itself, not a mix that has your PC's sound in it.");
+            Step(3, "Press \"Start test\" and say your phrase a few times. ✔ means it would have clipped; nothing is clipped during a test. If it misses you, lower Strictness; if other words set it off, raise it.");
+            Step(4, "Tick \"Listen for my phrase and make a clip\". Say it on its own after a short pause, or at the end of a sentence (\"oh my god, clip that\"). Two words or more work much better than one.");
+            Step(5, "The clip goes where chat's !clip goes: your Discord (if \"Post clips\" is on), the stream stats, the overlay, and the recap with its link. Text-to-speech reading your phrase aloud can't set it off.");
+            Step(6, "Chat can do it too: !clipit or !clipthat makes the same Twitch clip, for anyone, even with the voice phrase switched off (you still need to be signed in). They share the wait between clips with the voice command. When a clip is ready, however it was asked for, its link is posted to chat; that needs Social Stream Ninja connected and \"Reply in chat\" on. The older !clip still just marks the moment.");
+            Step(7, "Nothing happening? The line under the tick box and the bar at the bottom of the main window say why: not signed in, not live, clips switched off on your channel, or no mic. If it says speech recognition isn't installed, add it in Windows Settings → Time & language → Language & region → ⋯ next to your language → Language options → Speech.");
 
             Section("Appearance — themes");
             Img("settings-appearance.png");
@@ -473,6 +485,9 @@ namespace GameTracker.Views
             Body("For the games Game Hunter already knows — ten PlayStation games, Super Mario Bros. 3, eighteen SNES games and forty-four Game Boy, Game Boy Color and Game Boy Advance games — chat can buy effects with their own commands, Crowd-Control style, with no redeems to set up and no addresses to look at.");
             Step(1, "Settings → 🕹 Tavern Control → 🕹 Tavern Control. Pick the game from the list (the one BizHawk has open comes first) and tick \"Chat can buy these with commands\". Each game is off until you switch it on.");
             Step(2, "Every effect is one row: a tick for whether chat can buy it, its command (made from its name, e.g. !fullheal — type your own; it's kept exactly as typed, so heal, 1 or a work too), its price, and whether that price is in points or 💎 gems. 0 = free. \"All on\" and \"All off\" flip the whole list. The 🔔 gives it a sound and/or a video (with a volume) that plays when it starts — pick files, or reuse one of your sound alerts, redeems or gift alerts with \"Use an alert you already have\" — after a wait in line too, never for a refunded buy — taking its turn with redeem alerts; ▶ Play it now in that menu tries it.");
+            Body("🔍 Search: type in the box above the effects to narrow the list. Commands count first, then names; the ! and capitals don't matter. Games with a match show under the box, and clicking one takes you there. While you search, All on and All off change only the rows showing. Nothing hidden is lost when you save. Point redeems, Sound Alerts and the poke list have the same box.");
+            Body("Two commands each: the 2nd COMMAND box starts as a copy of the standard command, so you can make one descriptive and the other quick to type. Either buys the effect at the same price. Commands you set yourself always win over these copies. Clear the box to have only one. The menu overlay shows the second under the first when they differ; !effects shows only the first.");
+            Body("Let chat pick how much: effects that give or take an amount (HP, gold, lives, ammo) have a ± button. It's off until you click it. Then set what the price buys and the most at once: at 100 points for every 20, \"!hurtthem 60\" costs 300, and \"!hurtthem\" on its own does 20. If they ask for more than the most, they get the most and pay for that.");
             Step(3, "▶ fires one for real and free, so you can see what it does before chat can. It only works when that game is open in BizHawk. Rows named (test me) haven't been seen working yet and come switched off — try them, then tick the ones that behave.");
             Step(4, "Viewers type !effects to see what's on sale for the game you're playing, with prices, then type the command. Points or gems come off first; if the effect can't happen (BizHawk closed, cooldown, too many running) they get them back and are told why.");
             Step(5, "Gem prices need premium coins switched on (Features → Points & Redeems → PREMIUM COINS). With them off, gem-priced effects are left off the !effects list and can't be bought.");
@@ -499,6 +514,10 @@ namespace GameTracker.Views
             Step(4, "The effects: give or take 10,000 gold, lumber or oil (for you or the enemy), instant build, spawn units (\"!spawn 5\" for up to 10, at that many times the price), kill enemy units, four archers at a building, invincible units for a minute, five minutes of Chaos mode (whatever is trained goes to the other side), blindness for 30 seconds, an inverted mouse and random selection. Kill your units comes switched off.");
             Step(5, "Inverting the mouse moves the real cursor, so OBS shows it, and only while Warcraft II is the window in front. Everything chat started ends when the match does, so nothing carries into the next one.");
             Step(6, "The TIME (S) box sets how long each timed one lasts, as for any game. ▶ tries one for real while a match is on.");
+
+            Section("Chat plays the game: Command & Conquer Remastered (a PC game, no BizHawk)");
+            Body("Red Alert and Tiberian Dawn, through a small mod that comes with Game Hunter. Pick Command & Conquer (PC) in Tavern Control and click the button there to install it, tick \"Chat can buy these with commands\", then switch it on in each game: Options → Mods → tick Tavern Control.");
+            Body("Start a new mission or skirmish with the mod on, and effects go live. Bought at any other time, they're refunded. \"Remove mod\" in the same place takes it out again.");
 
             Section("Chat plays the game: Look Outside (a PC game, no BizHawk)");
             Body("Look Outside needs a small plugin that comes with Game Hunter. Pick Look Outside (PC) in Tavern Control, close the game, click Install plugin and pick the game's Game.exe. After that the game is found by itself. Then tick \"Chat can buy these with commands\".");
@@ -906,6 +925,8 @@ namespace GameTracker.Views
             if (w.OpenHelpRequested) ShowHelpSection(GameEffectsSection);
         }
 
+        private void ScanPalworld_Click(object sender, RoutedEventArgs e) => new GameScanWindow { Owner = this }.Show();
+
         private void TavernControl_Click(object sender, RoutedEventArgs e) =>
             new TavernControlWindow { Owner = this }.ShowDialog();
 
@@ -1131,6 +1152,16 @@ namespace GameTracker.Views
         }
 
         private CountersWindow? _countersWindow;
+
+        private VoiceClipWindow? _voiceClipWindow;
+
+        private void VoiceClips_Click(object sender, RoutedEventArgs e)
+        {
+            if (_voiceClipWindow != null) { _voiceClipWindow.Activate(); return; }
+            _voiceClipWindow = new VoiceClipWindow { Owner = this };
+            _voiceClipWindow.Closed += (_, _) => _voiceClipWindow = null;
+            _voiceClipWindow.Show();
+        }
 
         private void Counters_Click(object sender, RoutedEventArgs e)
         {

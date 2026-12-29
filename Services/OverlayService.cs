@@ -251,6 +251,8 @@ namespace GameTracker.Services
                 {
                     if (seg.Kind == ChatSegmentKind.Emote && !string.IsNullOrEmpty(seg.Url))
                         body.Append($"<img class=\"emote\" src=\"{Enc(seg.Url)}\" alt=\"{Enc(seg.Text)}\">");
+                    else if (seg.Kind == ChatSegmentKind.Gif && !string.IsNullOrEmpty(seg.Url))
+                        body.Append($"<img class=\"gif\" src=\"{Enc(seg.Url)}\" alt=\"[gif]\">");
                     else
                         body.Append(Enc(seg.Text));
                 }
@@ -291,6 +293,7 @@ namespace GameTracker.Services
 ".user{font-weight:700;margin-right:5px;}" +
 ".msg{color:#ffffff;}" +
 ".emote{height:1.2em;vertical-align:middle;margin:0 1px;}" +
+".gif{display:block;max-width:220px;height:110px;object-fit:contain;object-position:left;margin:3px 0;}" +
 "</style></head><body><div id=\"vp\">" +
 "<div class=\"box\"><div class=\"head\">● LIVE CHAT</div>" +
 "<div class=\"wrap\">" + rows + "</div></div></div>" + ScaleScript + "</body></html>";

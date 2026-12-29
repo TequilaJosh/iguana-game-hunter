@@ -136,6 +136,9 @@ namespace GameTracker.Views
             // window is open.
             GameChaosService.Say += OnChaosSaid;
 
+            // A finished clip, by voice or by chat command, is posted to chat with its link.
+            VoiceClipService.ClipMade += OnClipMade;
+
             // Chat features: counts, chatters list, points, style, redeems.
             _features = SettingsService.LoadChatFeatures();
             AlertQueue.GapSeconds = _features.AlertGapSeconds;
@@ -213,7 +216,8 @@ namespace GameTracker.Views
             bool twitch = string.Equals(m.Platform, "twitch", StringComparison.OrdinalIgnoreCase);
             bool direct = twitch && m.Via.Length == 0 && m.PlatformId.Length > 0;
             return _repeats.Check(ChatKey(m), ViaOf(m, direct), m.PlatformId, m.SourceId,
-                                  direct, twitch && _twitch.IsConnected, DateTime.UtcNow);
+                                  direct, twitch && _twitch.IsConnected, DateTime.UtcNow,
+                                  spammable: ChatWordMatch.Typed(InvisibleChars.Replace(m.Text ?? string.Empty, ""), SpiderSecret.Command) > 0);
         }
 
         private static string ViaOf(ChatMessage m, bool direct) =>
@@ -233,7 +237,7 @@ namespace GameTracker.Views
             text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim().ToLowerInvariant();
             var content = text.Length > 0
                 ? text
-                : string.Concat(m.Segments.Select(s => s.Url + "⁤"));
+                : string.Concat(m.Segments.Select(s => ChatText.ImageKey(s.Url) + "⁤"));
             return PointsService.Plain((m.Platform ?? string.Empty).Trim().ToLowerInvariant() + "␟" +
                    (m.User ?? string.Empty).Trim().ToLowerInvariant() + "␟" + content);
         }
@@ -359,7 +363,8 @@ namespace GameTracker.Views
             for (var i = 0; i < _features.Redeems.Count; i++)
             {
                 if (!_features.Redeems[i].MatchAnywhere) continue;
-                if (ChatWordMatch.For(_features.Redeems[i].Command) is { } word) list.Add((i, word));
+                foreach (var phrase in _features.Redeems[i].Phrases)
+                    if (ChatWordMatch.For(phrase) is { } word) list.Add((i, word));
             }
             _redeemAnywhere = list;
         }
@@ -384,7 +389,7 @@ namespace GameTracker.Views
                 soundHit = null;
             if (soundHit != null)
             {
-                var path = soundHit.FilePath;
+                var path = SoundService.NextFile(soundHit);
                 var vol = soundHit.Volume;
                 AlertQueue.Enqueue(AlertQueue.LengthOf(path, null), () =>
                 {
@@ -396,7 +401,7 @@ namespace GameTracker.Views
             if (_features.PostClips)
             {
                 var link = ClipLinkRx.Match(text);
-                if (link.Success)
+                if (link.Success && !_ownClips.Any(own => link.Value.EndsWith(own, StringComparison.OrdinalIgnoreCase)))
                 {
                     var url = link.Value.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                         ? link.Value : "https://" + link.Value;
@@ -432,6 +437,15 @@ namespace GameTracker.Views
                 StreamStatsService.CountClip();
                 OverlayServer.Toast($"🎬 {m.User} clipped it!", confetti: false);
                 OverlayServer.PushActivity("clip", m.User, $"{m.User} clipped it 🎬", m.Platform);
+                return;
+            }
+
+            // "!clipit" / "!clipthat" -> a real Twitch clip, the same as saying the phrase out loud.
+            // The link is posted to chat once Twitch has made it.
+            if (string.Equals(cmd, "!clipit", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cmd, "!clipthat", StringComparison.OrdinalIgnoreCase))
+            {
+                _ = ClipFromChat(m);
                 return;
             }
 
@@ -535,23 +549,26 @@ namespace GameTracker.Views
             // too, in the order the words appear. Three redeem words in one line now play all
             // three — one after another on the alert queue, not three videos at once.
             var hits = new List<(int Index, int At, bool MidSentence)>();
-            var typed = _features.Redeems.FindIndex(r =>
-                string.Equals(r.Command.Trim(), cmd, StringComparison.OrdinalIgnoreCase));
+            // Any of a redeem's phrases counts; the longest one typed wins, so "!boom loud" isn't "!boom".
+            var line = InvisibleChars.Replace(text, string.Empty);
+            int typed = -1, typedLength = 0;
+            for (int i = 0; i < _features.Redeems.Count; i++)
+                foreach (var phrase in _features.Redeems[i].Phrases)
+                    if (ChatWordMatch.Typed(line, phrase) is var length && length > typedLength)
+                        (typed, typedLength) = (i, length);
             if (typed >= 0) hits.Add((typed, -1, false));   // -1: the command goes first
 
             // Tavern Control: a ready-made effect for the game that's loaded, bought with its
             // own command. A redeem on the same command wins, so nothing set up before changes.
-            if (typed < 0 && TryPackCommand(m, cmd, parts.Length > 1 ? parts[1] : string.Empty)) return;
+            if (typed < 0 && TryPackCommand(m, line)) return;
 
             // The secret one. Only its picture gives it away: no reply, no message, no feed line.
             // Anything the streamer set up on the same command came first.
             if (typed < 0 && string.Equals(cmd, SpiderSecret.Command, StringComparison.OrdinalIgnoreCase))
             {
-                bool free = _features.IsFreeUser(m.User);
-                if (AlertQueue.HasRoom && (free || RedeemCooldown.Left == 0) &&
-                    SpiderSecret.TryWake(DateTime.UtcNow, free) && (free || RedeemCooldown.TryTake(out _, out _)))
-                    AlertQueue.Enqueue(TimeSpan.FromMilliseconds(SpiderSecret.ShowMs), () =>
-                        OverlayServer.TriggerEffect("custom", SpiderSecret.Next(), SpiderSecret.ShowMs, fill: true), audible: false);
+                // No cooldown stops it and it starts none. It's next in line, straight after what's playing.
+                AlertQueue.EnqueueNext(TimeSpan.FromMilliseconds(SpiderSecret.ShowMs), () =>
+                    OverlayServer.TriggerEffect("custom", SpiderSecret.Next(), SpiderSecret.ShowMs, fill: true));
                 return;
             }
 
@@ -564,7 +581,11 @@ namespace GameTracker.Views
                 {
                     if (i == typed) continue;               // already firing as the command
                     var hit = word.Match(text);
-                    if (hit.Success) hits.Add((i, hit.Index, true));
+                    if (!hit.Success) continue;
+                    // Several of its phrases in one message still set it off once, where the first one is.
+                    var had = hits.FindIndex(h => h.Index == i);
+                    if (had < 0) hits.Add((i, hit.Index, true));
+                    else if (hit.Index < hits[had].At) hits[had] = (i, hit.Index, true);
                 }
             }
 
@@ -716,23 +737,24 @@ namespace GameTracker.Views
                 }
             }
 
-            AlertQueue.Enqueue(AlertQueue.LengthOf(r), () =>
+            var (snd, vid) = RedeemMedia.Next(r);   // one of its files: a random one, or the next in order
+            AlertQueue.Enqueue(AlertQueue.LengthOf(snd, vid), () =>
             {
-                if (!_sound.Muted && !string.IsNullOrWhiteSpace(r.SoundPath))
-                    _sound.Play(r.SoundPath, r.Volume);
+                if (!_sound.Muted && !string.IsNullOrWhiteSpace(snd))
+                    _sound.Play(snd, r.Volume);
                 OverlayServer.TriggerEffect(r.Effect,
                     r.Effect == "custom" && !string.IsNullOrWhiteSpace(r.ImagePath) ? "/fx/" + idx : null);
-                if (!string.IsNullOrWhiteSpace(r.VideoPath))
-                    OverlayServer.PlayVideo("/fxvideo/" + idx, (int)(Math.Clamp(r.Volume, 0, 1) * 100));
+                if (!string.IsNullOrWhiteSpace(vid))
+                    OverlayServer.PlayVideo(OverlayServer.PickedVideoUrl(vid), (int)(Math.Clamp(r.Volume, 0, 1) * 100));
                 if (!string.IsNullOrWhiteSpace(r.MorphPreset))
                     VoiceMorphService.ActivateByName(r.MorphPreset);   // overlay shows the countdown
                 StreamStatsService.CountRedeem();
-                if (!string.IsNullOrWhiteSpace(r.VideoPath)) StreamStatsService.CountVideo();
+                if (!string.IsNullOrWhiteSpace(vid)) StreamStatsService.CountVideo();
                 if (!string.IsNullOrWhiteSpace(r.MorphPreset)) StreamStatsService.CountMorph();
                 OverlayServer.Toast($"{user} redeemed {name}!", confetti: false);
                 OverlayServer.PushActivity("redeem", user, $"{user} redeemed {name}", platform);
                 SendChatReply($"@{user} redeemed {name}!", platform);
-            }, audible: AlertQueue.IsAudible(r));
+            }, audible: AlertQueue.IsAudible(snd, vid));
         }
 
         // ─── Stream events: gifts (tiered alerts), follows, subs → feed + toast + recap ───
@@ -887,7 +909,8 @@ namespace GameTracker.Views
             if (!TavernLive()) return null;
             var menu = TavernMenuService.Build(_features);
             static string Price(TavernMenuService.Item i) =>
-                i.cur == "gems" ? $"💎{i.price}" : i.cur == "points" ? i.price.ToString() : "free";
+                (i.cur == "gems" ? $"💎{i.price}" : i.cur == "points" ? i.price.ToString() : "free") +
+                (i.amt.Length > 0 ? " " + i.amt : "");
             var all = menu.gameItems.Select(i => (Head: menu.game, Item: i))
                           .Concat(menu.anyItems.Select(i => (Head: "Any game", Item: i))).ToList();
             if (all.Count == 0)
@@ -907,20 +930,33 @@ namespace GameTracker.Views
             return text.Trim();
         }
 
-        private bool TryPackCommand(ChatMessage m, string cmd, string rest)
+        private bool TryPackCommand(ChatMessage m, string line)
         {
             // This game's own effects first (its pack, then the streamer's own), then Any game —
             // the same order the /menu overlay lists them in. An Any game effect switched off on
             // the Game Effects page isn't in the list, so its command stays an ordinary word.
             var set = GameEffectService.Settings;
+            // Any of an effect's phrases buys it; the longest one typed wins.
+            TavernMenuService.Sellable? hit = null;
+            int length = 0;
             foreach (var s in TavernMenuService.GameSellables(set).Concat(TavernMenuService.AnySellables(set)))
             {
-                var c = s.Choice;
-                if (!c.Enabled || !string.Equals(c.Command, cmd, StringComparison.OrdinalIgnoreCase)) continue;
-                BuyPackEffect(m, s.Poke, c, rest);
-                return true;
+                if (!s.Choice.Enabled) continue;
+                foreach (var phrase in s.Choice.Phrases)
+                    if (ChatWordMatch.Typed(line, phrase) is var n && n > length) (hit, length) = (s, n);
             }
-            return false;
+            // Nobody set that word up for anything, a mid-sentence redeem or a sound alert included:
+            // then it may be the standard command an effect also answers to.
+            if (hit == null && !_redeemAnywhere.Any(r => r.Word.IsMatch(line)) && _sound.Match(line) == null)
+                foreach (var s in TavernMenuService.GameSellables(set).Concat(TavernMenuService.AnySellables(set)))
+                {
+                    if (!s.Choice.Enabled) continue;
+                    length = ChatWordMatch.Typed(line, s.Choice.StandardCopy(s.Poke.Label));
+                    if (length > 0) { hit = s; break; }
+                }
+            if (hit == null) return false;
+            BuyPackEffect(m, hit.Poke, hit.Choice, line.Substring(length));
+            return true;
         }
 
         private void BuyPackEffect(ChatMessage m, GameMemoryEffect poke, PackEffectChoice c, string rest = "")
@@ -931,7 +967,7 @@ namespace GameTracker.Views
             // Some effects come by the handful ("!spawn 5"): a number after the command, up to the
             // effect's limit, and the price is that many times over.
             int count = 1;
-            string? extraArgs = null;
+            string? extraArgs = null, capped = null;
             if (poke.CountMax > 1)
             {
                 var first = rest.Trim().Split(' ', 2)[0].TrimStart('x', 'X', '#');
@@ -939,9 +975,24 @@ namespace GameTracker.Views
                 extraArgs = "count=" + count;
                 if (count > 1) what = $"{count}× {what}";
             }
+            int price = (int)Math.Min(int.MaxValue, (long)c.Price * count);
+
+            // Effects the streamer opened up take an amount ("!heal 60"): the price goes with it, and
+            // no number means one lot, the amount the price is for.
+            if (c.Amounts && EffectAmount.Of(poke) is { } kind)
+            {
+                int step = EffectAmount.StepOf(c, kind), most = EffectAmount.MaxOf(c, kind);
+                var asked = EffectAmount.Asked(rest);
+                int amount = asked <= 0 ? step : EffectAmount.Fit(kind, Math.Min(asked, most));
+                price = EffectAmount.PriceOf(c.Price, amount, step);
+                extraArgs = EffectAmount.Arg(amount);
+                what = ChatLabel(EffectAmount.With(poke, amount).Label);
+                if (asked > most) capped = $"@{user} {most:#,0} is the most at once, so that's what you're getting: {what}";
+            }
             c = new PackEffectChoice { Id = c.Id, Enabled = c.Enabled, Command = c.Command, Gems = c.Gems,
-                                       Price = (int)Math.Min(int.MaxValue, (long)c.Price * count),
-                                       SoundPath = c.SoundPath, VideoPath = c.VideoPath, Volume = c.Volume };
+                                       Price = price,
+                                       SoundPath = c.SoundPath, VideoPath = c.VideoPath, Volume = c.Volume,
+                                       MoreSounds = c.MoreSounds, MoreVideos = c.MoreVideos, MediaInOrder = c.MediaInOrder };
 
             // On the never-charge list (Chat Features): it goes ahead as normal, nothing is taken
             // (and so nothing is refunded if it doesn't fire).
@@ -983,6 +1034,7 @@ namespace GameTracker.Views
             }
             if (gems) PremiumService.Save();
             if (points) PointsService.Save();
+            if (capped != null) SendChatReply(capped, m.Platform);
 
             var platform = m.Platform;
 
@@ -1222,7 +1274,7 @@ namespace GameTracker.Views
                            (_features.PremiumEnabled ? $"{PremiumBalanceCommand()} = your {_features.PremiumName} · " : "") +
                            (_features.LevelsEnabled ? $"{LevelCommand()} = your level · " : "") +
                            (TavernLive() ? "!effects = what you can do to the game · " : "") +
-                           "!request <game> = suggest a game · " +
+                           "!request <game> = suggest a game · !clipit = clip the stream · " +
                            "type the number (or !vote <#>) = vote in the poll · !roll 3d6 = roll dice · !ghhelp redeems = spendable rewards";
                     break;
 
@@ -1928,26 +1980,28 @@ namespace GameTracker.Views
             }
         }
 
+        // Links of the clips we posted to chat ourselves. They've gone to Discord already, so
+        // seeing one come back in chat doesn't post it there again.
+        private readonly List<string> _ownClips = new();
+
+        private void OnClipMade(DateTime askedAt, string url, string? chatter) => Dispatcher.BeginInvoke(() =>
+        {
+            var slug = url.TrimEnd('/').Split('/')[^1];
+            _ownClips.Add(slug);
+            if (_ownClips.Count > 40) _ownClips.RemoveAt(0);
+            SendChatReply(chatter == null ? $"🎬 New clip: {url}" : $"🎬 New clip from @{chatter}: {url}");
+        });
+
+        private async System.Threading.Tasks.Task ClipFromChat(ChatMessage m)
+        {
+            var why = await VoiceClipService.ClipForChatAsync(m.User ?? string.Empty);
+            if (why != null) SendChatReply($"@{m.User} {why}", m.Platform);
+        }
+
         // Post a clip to Discord (fire-and-forget). Prefers the companion bot's ingest
         // endpoint when configured; otherwise falls back to a plain channel webhook.
-        private void PostClip(string user, string? url, string? note, string type)
-        {
-            if (!string.IsNullOrWhiteSpace(_features.BotIngestUrl) &&
-                !string.IsNullOrWhiteSpace(_features.BotIngestToken))
-            {
-                _ = DiscordService.PostClipToBotAsync(_features.BotIngestUrl, _features.BotIngestToken,
-                    new { user, url, note, type });
-                return;
-            }
-            if (DiscordService.LooksLikeWebhook(_features.DiscordWebhook))
-            {
-                var tail = string.IsNullOrEmpty(note) ? "" : $" — {note}";
-                var body = url != null
-                    ? $"🎬 **{user}** shared a clip{tail}:\n{url}"
-                    : $"🎬 **{user}** clipped this moment{(string.IsNullOrEmpty(note) ? "" : $": {note}")} — {DateTime.Now:h:mm tt}";
-                _ = DiscordService.PostAsync(_features.DiscordWebhook, body);
-            }
-        }
+        private void PostClip(string user, string? url, string? note, string type) =>
+            ClipSharing.Post(_features, user, url, note, type);
 
         // Map a message's platform to an SSN send target. Unknown/aggregate sources
         // ("social", "restream", empty) have no reliable SSN label -> send to all.
@@ -2014,30 +2068,34 @@ namespace GameTracker.Views
         /// <summary>Connect every source that has a saved value and isn't already connected.</summary>
         public void ConnectSaved()
         {
-            if (!string.IsNullOrWhiteSpace(TwitchBox.Text) && !_twitch.IsConnected)
+            if (!string.IsNullOrWhiteSpace(TwitchBox.Text) && !Wanted(TwitchBtn))
                 Twitch_Click(this, new RoutedEventArgs());
-            if (!string.IsNullOrWhiteSpace(SsnBox.Text) && !_ssn.IsConnected)
+            if (!string.IsNullOrWhiteSpace(SsnBox.Text) && !Wanted(SsnBtn))
                 Ssn_Click(this, new RoutedEventArgs());
-            if (!string.IsNullOrWhiteSpace(RestreamBox.Text) && !_restream.IsConnected)
+            if (!string.IsNullOrWhiteSpace(RestreamBox.Text) && !Wanted(RestreamBtn))
                 Restream_Click(this, new RoutedEventArgs());
         }
 
+        // The button says what a click does. A source that lost its connection keeps trying to come
+        // back, and "Disconnect" has to stop that too, not only a connection that's up.
+        private static bool Wanted(System.Windows.Controls.Button b) => b.Content as string == "Disconnect";
+
         private async void Twitch_Click(object sender, RoutedEventArgs e)
         {
-            if (_twitch.IsConnected) { await _twitch.DisconnectAsync(); TwitchBtn.Content = "Connect"; }
-            else { SaveChat(); TwitchBtn.Content = "Disconnect"; await _twitch.ConnectAsync(TwitchBox.Text); }
+            if (Wanted(TwitchBtn)) { await _twitch.DisconnectAsync(); TwitchBtn.Content = "Connect"; }
+            else { SaveChat(); if (TwitchBox.Text.Trim().Length > 0) TwitchBtn.Content = "Disconnect"; await _twitch.ConnectAsync(TwitchBox.Text); }
         }
 
         private async void Ssn_Click(object sender, RoutedEventArgs e)
         {
-            if (_ssn.IsConnected) { await _ssn.DisconnectAsync(); SsnBtn.Content = "Connect"; }
-            else { SaveChat(); SsnBtn.Content = "Disconnect"; await _ssn.ConnectAsync(SsnBox.Text); }
+            if (Wanted(SsnBtn)) { await _ssn.DisconnectAsync(); SsnBtn.Content = "Connect"; }
+            else { SaveChat(); if (SsnBox.Text.Trim().Length > 0) SsnBtn.Content = "Disconnect"; await _ssn.ConnectAsync(SsnBox.Text); }
         }
 
         private async void Restream_Click(object sender, RoutedEventArgs e)
         {
-            if (_restream.IsConnected) { await _restream.DisconnectAsync(); RestreamBtn.Content = "Connect"; }
-            else { SaveChat(); RestreamBtn.Content = "Disconnect"; await _restream.ConnectAsync(RestreamBox.Text); }
+            if (Wanted(RestreamBtn)) { await _restream.DisconnectAsync(); RestreamBtn.Content = "Connect"; }
+            else { SaveChat(); if (RestreamBox.Text.Trim().Length > 0) RestreamBtn.Content = "Disconnect"; await _restream.ConnectAsync(RestreamBox.Text); }
         }
 
         private void Pin_Click(object sender, RoutedEventArgs e)
@@ -2073,8 +2131,10 @@ namespace GameTracker.Views
             AlertQueue.SpeechBusy = null;      // this window owned the voice the queue asks about
             AlertQueue.HoldSpeech = null;
             GameChaosService.Say -= OnChaosSaid;
+            VoiceClipService.ClipMade -= OnClipMade;
             AlertQueue.Clear();
             _tts.Dispose();
+            _sound.Dispose();
             _twitch.Dispose();
             _ssn.Dispose();
             _restream.Dispose();

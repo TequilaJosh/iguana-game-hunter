@@ -15,7 +15,7 @@ namespace GameTracker.Services
         /// <summary>Line the alert up to play. False when the effect has none (or its files are gone).</summary>
         public static bool Enqueue(PackEffectChoice c, SoundService sound)
         {
-            var (snd, vid) = Files(c);
+            var (snd, vid) = Files(c, "pack");
             if (snd == null && vid == null) return false;
             var vol = Math.Clamp(c.Volume, 0, 100);
             AlertQueue.Enqueue(AlertQueue.LengthOf(snd, vid), () => Play(snd, vid, vol, sound), audible: true);
@@ -25,7 +25,7 @@ namespace GameTracker.Services
         /// <summary>Play it now (the ▶ in Tavern Control's alert menu), skipping the line.</summary>
         public static string? PlayNow(PackEffectChoice c, SoundService sound)
         {
-            var (snd, vid) = Files(c);
+            var (snd, vid) = Files(c, "try");
             if (snd == null && vid == null)
                 return c.HasAlert ? "Its file isn't there any more — pick it again." : "No sound or video picked yet.";
             if (vid != null && !OverlayServer.IsRunning) return "The overlay isn't running, so the video can't show.";
@@ -34,7 +34,8 @@ namespace GameTracker.Services
         }
 
         /// <summary>An alert already set up elsewhere in the app, to reuse on an effect.</summary>
-        public sealed record Existing(string Group, string Name, string Sound, string Video, int Volume);
+        public sealed record Existing(string Group, string Name, string Sound, string Video, int Volume,
+                                      List<string> MoreSounds, List<string> MoreVideos, bool InOrder);
 
         /// <summary>
         /// Every alert already set up that has a sound or a video: sound alerts, redeems, gift
@@ -47,16 +48,20 @@ namespace GameTracker.Services
         {
             static int Pct(double v) => (int)Math.Round(Math.Clamp(v, 0, 1) * 100);
             static string Clean(string? p) => string.IsNullOrWhiteSpace(p) ? string.Empty : p.Trim();
+            static List<string> Rest(string? first, List<string>? more) => RedeemMedia.More(first, more);
+            var none = new List<string>();
             var all = new List<Existing>();
             foreach (var a in sounds ?? Enumerable.Empty<SoundAlert>())
-                all.Add(new("Sound alerts", a.Command, Clean(a.FilePath), string.Empty, Pct(a.Volume)));
+                all.Add(new("Sound alerts", a.Command, Clean(a.FilePath), string.Empty, Pct(a.Volume),
+                            Rest(a.FilePath, a.MoreSounds), none, a.MediaInOrder));
             foreach (var r in features?.Redeems ?? new List<EffectRedeem>())
-                all.Add(new("Redeems", r.Command, Clean(r.SoundPath), Clean(r.VideoPath), Pct(r.Volume)));
+                all.Add(new("Redeems", r.Command, Clean(r.SoundPath), Clean(r.VideoPath), Pct(r.Volume),
+                            Rest(r.SoundPath, r.MoreSounds), Rest(r.VideoPath, r.MoreVideos), r.MediaInOrder));
             foreach (var t in features?.CoinTiers ?? new List<CoinAlertTier>())
                 all.Add(new("Gift alerts", string.IsNullOrWhiteSpace(t.Name) ? $"{t.MinCoins}+ coins" : t.Name,
-                            Clean(t.SoundPath), string.Empty, Pct(t.Volume)));
+                            Clean(t.SoundPath), string.Empty, Pct(t.Volume), none, none, false));
             return all.Where(a => a.Sound.Length > 0 || a.Video.Length > 0)
-                      .GroupBy(a => (a.Sound.ToLowerInvariant(), a.Video.ToLowerInvariant()))
+                      .GroupBy(a => string.Join("|", new[] { a.Sound, a.Video, a.InOrder.ToString() }.Concat(a.MoreSounds).Append("").Concat(a.MoreVideos)).ToLowerInvariant())
                       .Select(g => g.First() with { Name = string.IsNullOrWhiteSpace(g.First().Name) ? FileName(g.First()) : g.First().Name.Trim() })
                       .ToList();
         }
@@ -67,15 +72,16 @@ namespace GameTracker.Services
         public static string Describe(Existing a)
         {
             var parts = new List<string>();
-            if (a.Video.Length > 0) parts.Add("\U0001F3AC " + Path.GetFileName(a.Video));
-            if (a.Sound.Length > 0) parts.Add("\U0001F50A " + Path.GetFileName(a.Sound));
+            if (a.Video.Length > 0) parts.Add("\U0001F3AC " + RedeemMedia.Describe(a.Video, a.MoreVideos));
+            if (a.Sound.Length > 0) parts.Add("\U0001F50A " + RedeemMedia.Describe(a.Sound, a.MoreSounds));
             return $"{a.Name}  —  {string.Join(" + ", parts)}";
         }
 
-        private static (string? sound, string? video) Files(PackEffectChoice c)
+        private static (string? sound, string? video) Files(PackEffectChoice c, string where)
         {
-            var snd = PackEffectChoice.Media(c.SoundPath);
-            var vid = PackEffectChoice.Media(c.VideoPath);
+            // One of its files: a random one, or the next in order.
+            var snd = PackEffectChoice.Media(RedeemMedia.Pick($"{where}:sound:{c.Id}", PackEffectChoice.Media(c.SoundPath), c.MoreSounds, c.MediaInOrder));
+            var vid = PackEffectChoice.Media(RedeemMedia.Pick($"{where}:video:{c.Id}", PackEffectChoice.Media(c.VideoPath), c.MoreVideos, c.MediaInOrder));
             return (snd != null && File.Exists(snd) ? snd : null, vid != null && File.Exists(vid) ? vid : null);
         }
 

@@ -46,12 +46,15 @@ namespace GameTracker.Services.Native
 
         private RemoteProcess64(IntPtr h, int pid, string name) { _h = h; Pid = pid; Name = name; }
 
-        /// <summary>Open a running 64-bit program, or null with the reason.</summary>
-        public static RemoteProcess64? Open(Process p, out string why)
+        /// <summary>
+        /// Open a running 64-bit program, or null with the reason. <paramref name="readOnly"/> asks Windows
+        /// for reading alone, so nothing here could change the program even by mistake.
+        /// </summary>
+        public static RemoteProcess64? Open(Process p, out string why, bool readOnly = false)
         {
             why = string.Empty;
-            var h = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION |
-                                PROCESS_SUSPEND_RESUME | SYNCHRONIZE,
+            var h = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION | SYNCHRONIZE |
+                                (readOnly ? 0 : PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_SUSPEND_RESUME),
                                 false, p.Id);
             if (h == IntPtr.Zero) { why = "Windows wouldn't let Game Hunter open it (try running both the same way, not one as admin)"; return null; }
             if (IsWow64Process(h, out var wow) && wow) { CloseHandle(h); why = "it's a 32-bit program"; return null; }
@@ -146,6 +149,9 @@ namespace GameTracker.Services.Native
             }
             return hits;
         }
+
+        /// <summary>A stretch that may have unreadable pages in it: those come back as zeroes.</summary>
+        internal byte[] ReadLoose(ulong addr, int size) => TryRead(addr, size, out var b) ? b : ReadByPage(addr, size);
 
         /// <summary>A stretch with unreadable pages in it: those come back as zeroes.</summary>
         private byte[] ReadByPage(ulong addr, int size)

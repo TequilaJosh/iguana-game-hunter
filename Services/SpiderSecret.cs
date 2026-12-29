@@ -5,17 +5,16 @@ using System.Linq;
 namespace GameTracker.Services
 {
     /// <summary>
-    /// The secret "!spider": free, listed nowhere (no help, menu, editor or reply), it puts a
-    /// random spider on the overlay. The pictures come straight from Tenor when shown, so they
+    /// The secret "!spood": free, listed nowhere (no help, menu, editor or reply), it puts a
+    /// random spider on the overlay. No cooldown holds it back, and it cuts to the front of the
+    /// alert line: sent three times in a row, three spiders come out one after another.
+    /// The pictures come straight from Tenor when shown, so they
     /// aren't copied into the app.
     /// </summary>
     public static class SpiderSecret
     {
-        public const string Command = "!spider";
+        public const string Command = "!spood";
         public const int ShowMs = 6000;
-
-        /// <summary>It's free, so one at a time: seconds before the next spider can come out.</summary>
-        public static readonly TimeSpan Rest = TimeSpan.FromSeconds(20);
 
         public static readonly string[] Gifs =
         {
@@ -28,16 +27,6 @@ namespace GameTracker.Services
 
         private static readonly Queue<string> _bag = new();
         private static string _last = string.Empty;
-        private static DateTime _restUntil = DateTime.MinValue;
-
-        /// <summary>Has the last spider rested long enough? Claims the turn if so.</summary>
-        public static bool TryWake(DateTime now, bool skipRest = false)
-        {
-            if (skipRest) return true;
-            if (now < _restUntil) return false;
-            _restUntil = now + Rest;
-            return true;
-        }
 
         /// <summary>A random one. All of them come round before any repeats, and never the same twice running.</summary>
         public static string Next()

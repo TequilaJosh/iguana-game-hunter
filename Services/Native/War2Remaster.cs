@@ -36,6 +36,7 @@ namespace GameTracker.Services.Native
             why = "Warcraft II Remastered isn't running";
             foreach (var p in Process.GetProcessesByName(RemasterProcess))
             {
+                using var process = p;
                 var mem = RemoteProcess.Open(p);
                 if (mem == null) { why = "Windows or the game wouldn't let Game Hunter in"; continue; }
                 try

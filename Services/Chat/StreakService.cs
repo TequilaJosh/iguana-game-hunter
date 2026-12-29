@@ -31,11 +31,11 @@ namespace GameTracker.Services.Chat
             try
             {
                 _map = File.Exists(File_)
-                    ? JsonConvert.DeserializeObject<Dictionary<string, Entry>>(File.ReadAllText(File_))
+                    ? JsonConvert.DeserializeObject<Dictionary<string, Entry>>(SafeFile.Read(File_))
                       ?? new Dictionary<string, Entry>()
                     : new Dictionary<string, Entry>();
             }
-            catch { _map = new Dictionary<string, Entry>(); }
+            catch { SafeFile.SetAside(File_); _map = new Dictionary<string, Entry>(); }
             // The same name spelled two ways: the later visit, and the longer streak.
             _map = PointsService.JoinSpellings(_map, (a, b) => new Entry
             {
@@ -49,8 +49,7 @@ namespace GameTracker.Services.Chat
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(File_)!);
-                File.WriteAllText(File_, JsonConvert.SerializeObject(_map, Formatting.Indented));
+                SafeFile.Write(File_, JsonConvert.SerializeObject(_map, Formatting.Indented));
             }
             catch { /* best-effort */ }
         }

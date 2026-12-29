@@ -123,11 +123,14 @@ namespace GameTracker
             // Start the live mic morph chain if the streamer has it enabled.
             try { Services.VoiceMorphService.Start(); } catch { /* engine is optional */ }
 
+            // The "clip that" voice command: opens the mic only if the streamer switched it on.
+            try { Services.VoiceClipService.Start(); } catch { }
+
             // The chaos clock for chat-controlled game effects (does nothing until the
             // streamer sets a number of minutes and BizHawk has a game open).
             try { Services.GameChaosService.Start(); } catch { }
 
-            // Tavern Control for PC games that aren't in BizHawk (Warcraft II): it hooks the game
+            // Tavern Control for PC games that aren't in BizHawk (Warcraft II, Command & Conquer...): it hooks the game
             // by itself whenever one it knows is running, and does nothing otherwise.
             try { Services.Native.NativeGameHost.Start(); } catch { }
 
@@ -182,6 +185,7 @@ namespace GameTracker
             // Free the overlay port and release the single-instance guard so the next
             // launch starts clean.
             try { Services.VoiceMorphService.Stop(); } catch { }
+            try { Services.VoiceClipService.Stop(); } catch { }
             try { Services.OverlayServer.Stop(); } catch { }
             try { _showRegistration?.Unregister(null); } catch { }
             try { _showEvent?.Dispose(); } catch { }

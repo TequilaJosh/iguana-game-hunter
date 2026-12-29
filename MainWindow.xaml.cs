@@ -40,6 +40,15 @@ namespace GameTracker
             Services.UpdateService.CaptureStateBeforeRestart = SaveOpenWindows;
             Loaded += (_, _) => RestoreOpenWindows();
 
+            // The "clip that" voice command: what happened goes in the status bar, a clip in the recap.
+            Services.VoiceClipService.Said += OnVoiceClipNews;
+            Services.VoiceClipService.ClipMade += OnVoiceClipMade;
+            Closed += (_, _) =>
+            {
+                Services.VoiceClipService.Said -= OnVoiceClipNews;
+                Services.VoiceClipService.ClipMade -= OnVoiceClipMade;
+            };
+
             // While any game has a running session, keep the cards' live totals fresh.
             _liveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
             _liveTimer.Tick += (_, _) =>
@@ -238,6 +247,7 @@ namespace GameTracker
         protected override void OnClosed(EventArgs e)
         {
             UnregisterHotkeys();
+            _hotkeySound.Dispose();
             base.OnClosed(e);
         }
 
@@ -283,18 +293,23 @@ namespace GameTracker
 
             // Same stage as chat redeems: it waits its turn behind anything already playing
             // and behind the chat voice, rather than landing on top of them.
-            Services.AlertQueue.Enqueue(Services.AlertQueue.LengthOf(r), () =>
+            var (snd, vid) = Services.RedeemMedia.Next(r);
+            Services.AlertQueue.Enqueue(Services.AlertQueue.LengthOf(snd, vid), () =>
             {
-                if (!string.IsNullOrWhiteSpace(r.SoundPath))
-                    _hotkeySound.Play(r.SoundPath, r.Volume);
+                if (!string.IsNullOrWhiteSpace(snd))
+                {
+                    // The same speakers as when chat redeems it, not always the Windows default.
+                    _hotkeySound.OutputDevice = Services.SettingsService.LoadSoundAlertsOutputDevice();
+                    _hotkeySound.Play(snd, r.Volume);
+                }
                 Services.OverlayServer.TriggerEffect(r.Effect,
                     r.Effect == "custom" && !string.IsNullOrWhiteSpace(r.ImagePath) ? "/fx/" + index : null);
-                if (!string.IsNullOrWhiteSpace(r.VideoPath))
-                    Services.OverlayServer.PlayVideo("/fxvideo/" + index, (int)(Math.Clamp(r.Volume, 0, 1) * 100));
+                if (!string.IsNullOrWhiteSpace(vid))
+                    Services.OverlayServer.PlayVideo(Services.OverlayServer.PickedVideoUrl(vid), (int)(Math.Clamp(r.Volume, 0, 1) * 100));
                 if (!string.IsNullOrWhiteSpace(r.MorphPreset))
                     Services.VoiceMorphService.ActivateByName(r.MorphPreset);
                 Services.StreamStatsService.CountRedeem();
-            }, audible: Services.AlertQueue.IsAudible(r));
+            }, audible: Services.AlertQueue.IsAudible(snd, vid));
             StatusText.Text = Services.AlertQueue.Queued > 0
                 ? $"Hotkey: {r.Command} queued (slot {index + 1})."
                 : $"Hotkey: fired {r.Command} (slot {index + 1}).";
@@ -991,6 +1006,19 @@ namespace GameTracker
                 RefreshView();
             });
         }
+
+        private void OnVoiceClipNews(string news) =>
+            Dispatcher.BeginInvoke(() => StatusText.Text = "🎬 " + news);
+
+        // Marked at the moment the phrase was said, not when Twitch finished the clip.
+        private void OnVoiceClipMade(DateTime saidAt, string url, string? chatter) => Dispatcher.BeginInvoke(() =>
+        {
+            var game = CurrentlyStreaming();
+            if (game?.ActiveSession == null) return;
+            game.ActiveSession.Markers.Add(new SessionMarker { At = saidAt, Text = (chatter == null ? "voice clip " : $"clip by {chatter} ") + url });
+            Save();
+            RefreshView();
+        });
 
         private void HandleGameRequest(string title, string requester, string platform)
         {

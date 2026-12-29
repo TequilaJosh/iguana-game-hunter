@@ -112,7 +112,7 @@ namespace GameTracker.Views
             _filter.SetResourceReference(ForegroundProperty, "ThemeText");
             _filter.SetResourceReference(BorderBrushProperty, "ThemeBorder");
             _filter.SetResourceReference(TextBoxBase.CaretBrushProperty, "ThemeAccent");
-            _filter.ToolTip = "Search the pokes";
+            _filter.ToolTip = "Search the pokes by chat command or name";
             // Typing needs the focus: take it while the box is clicked, give it back when you leave.
             _filter.PreviewMouseDown += (_, _) => { SetNoActivate(false); Activate(); _filter.Focus(); };
             _filter.TextChanged += (_, _) => { _shownKey = "\0"; Refresh(); };
@@ -201,8 +201,17 @@ namespace GameTracker.Views
 
             // The list, rebuilt only when what's in it changes (so a hovered button stays put)
             var filter = _filter.Text.Trim();
-            var pokes = Pokes().Where(x => filter.Length == 0 ||
-                                           x.Poke.Label.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+            var pokes = Pokes();
+            if (!SearchMatch.IsEmpty(filter))
+            {
+                // Best match first within each game: its commands count before its name.
+                var set = GameEffectService.Settings;
+                var groups = pokes.Select(x => x.Group).Distinct().ToList();
+                pokes = pokes.Select(x => (x.Group, x.Poke, Rank: SearchMatch.Rank(filter, TavernMenuService.PhrasesOf(set, x.Poke), new[] { x.Poke.Label })))
+                             .Where(x => x.Rank != SearchMatch.None)
+                             .OrderBy(x => groups.IndexOf(x.Group)).ThenBy(x => x.Rank)
+                             .Select(x => (x.Group, x.Poke)).ToList();
+            }
             var key = string.Join("|", pokes.Select(x => x.Poke.Id)) + "#" + filter;
             if (key != _shownKey)
             {
@@ -225,7 +234,7 @@ namespace GameTracker.Views
                     {
                         Text = filter.Length > 0 ? "Nothing matches." :
                                GameEffectService.HasGame ? "This game has no pokes yet." :
-                               "Open a game (BizHawk, Warcraft II in a single-player match, or Dragon Quest I & II) and its pokes show here.",
+                               "Open a game (BizHawk, Warcraft II or Command & Conquer in a single-player game, or Dragon Quest I & II) and its pokes show here.",
                         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6), FontSize = 12,
                     });
             }

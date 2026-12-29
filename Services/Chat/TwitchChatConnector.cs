@@ -38,72 +38,90 @@ namespace GameTracker.Services.Chat
             }
 
             _cts = new CancellationTokenSource();
-            _ws = new ClientWebSocket();
-            try
-            {
-                StatusChanged?.Invoke("Connecting…");
-                await _ws.ConnectAsync(new Uri(Endpoint), _cts.Token);
-
-                await SendAsync("CAP REQ :twitch.tv/tags twitch.tv/commands");
-                await SendAsync("PASS SCHMOOPIIE");
-                await SendAsync($"NICK justinfan{_rng.Next(10000, 99999)}");
-                await SendAsync($"JOIN #{_channel}");
-
-                IsConnected = true;
-                StatusChanged?.Invoke($"Connected — #{_channel}");
-                _ = ReceiveLoop(_cts.Token);
-            }
-            catch (Exception ex)
-            {
-                IsConnected = false;
-                StatusChanged?.Invoke("Error: " + ex.Message);
-            }
+            _ = RunLoop(_cts.Token);
         }
 
-        private async Task SendAsync(string line)
+        // Twitch closes long connections now and then (it asks clients to come back), and the
+        // internet drops: keep coming back until the streamer disconnects.
+        private async Task RunLoop(CancellationToken ct)
         {
-            if (_ws is null || _cts is null) return;
-            var bytes = Encoding.UTF8.GetBytes(line + "\r\n");
-            await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, _cts.Token);
+            var wait = FirstRetry;
+            while (!ct.IsCancellationRequested)
+            {
+                var ws = new ClientWebSocket();
+                try
+                {
+                    Say(ct, "Connecting…");
+                    await ws.ConnectAsync(new Uri(Endpoint), ct);
+                    await SendAsync(ws, "CAP REQ :twitch.tv/tags twitch.tv/commands", ct);
+                    await SendAsync(ws, "PASS SCHMOOPIIE", ct);
+                    await SendAsync(ws, $"NICK justinfan{_rng.Next(10000, 99999)}", ct);
+                    await SendAsync(ws, $"JOIN #{_channel}", ct);
+                    if (ct.IsCancellationRequested) break;
+
+                    _ws = ws;
+                    IsConnected = true;
+                    wait = FirstRetry;
+                    Say(ct, $"Connected — #{_channel}");
+                    await ReceiveLoop(ws, ct);
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { Say(ct, "Reconnecting… " + ex.Message); }
+                finally
+                {
+                    if (Current(ct)) IsConnected = false;
+                    ws.Dispose();
+                }
+
+                if (ct.IsCancellationRequested) break;
+                Say(ct, "Reconnecting…");
+                try { await Task.Delay(wait, ct); } catch (OperationCanceledException) { break; }
+                wait = TimeSpan.FromSeconds(Math.Min(30, wait.TotalSeconds * 2));
+            }
+            Say(ct, "Disconnected");
         }
 
-        private async Task ReceiveLoop(CancellationToken ct)
+        private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(2);
+
+        // Connecting again starts a new loop while the old one winds down: only the newest may say
+        // what state the connection is in.
+        private bool Current(CancellationToken ct) => _cts is { } c && c.Token == ct;
+        private void Say(CancellationToken ct, string status) { if (Current(ct)) StatusChanged?.Invoke(status); }
+
+        private static async Task SendAsync(ClientWebSocket ws, string line, CancellationToken ct)
+        {
+            var bytes = Encoding.UTF8.GetBytes(line + "\r\n");
+            await ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+        }
+
+        private async Task ReceiveLoop(ClientWebSocket ws, CancellationToken ct)
         {
             var buffer = new byte[8192];
-            var sb = new StringBuilder();
-            try
+            var text = new Utf8Text();
+            var content = string.Empty;
+            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
-                while (_ws is { State: WebSocketState.Open } && !ct.IsCancellationRequested)
-                {
-                    var result = await _ws.ReceiveAsync(buffer, ct);
-                    if (result.MessageType == WebSocketMessageType.Close) break;
+                var result = await ws.ReceiveAsync(buffer, ct);
+                if (result.MessageType == WebSocketMessageType.Close) break;
 
-                    sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
-                    var content = sb.ToString();
-                    int nl;
-                    while ((nl = content.IndexOf("\r\n", StringComparison.Ordinal)) >= 0)
-                    {
-                        await HandleLine(content.Substring(0, nl));
-                        content = content[(nl + 2)..];
-                    }
-                    sb.Clear();
-                    sb.Append(content);
+                text.Add(buffer, result.Count, result.EndOfMessage);
+                content += text.Take();
+                int nl;
+                while ((nl = content.IndexOf("\r\n", StringComparison.Ordinal)) >= 0)
+                {
+                    var line = content[..nl];
+                    content = content[(nl + 2)..];
+                    if (line.StartsWith("PING", StringComparison.Ordinal)) { await SendAsync(ws, "PONG :tmi.twitch.tv", ct); continue; }
+                    // One line that can't be handled costs that line, not the connection.
+                    try { HandleLine(line); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    { System.Diagnostics.Debug.WriteLine("[Twitch] line: " + ex.Message); }
                 }
             }
-            catch (OperationCanceledException) { }
-            catch (Exception ex) { StatusChanged?.Invoke("Disconnected: " + ex.Message); }
-
-            IsConnected = false;
-            StatusChanged?.Invoke("Disconnected");
         }
 
-        private async Task HandleLine(string line)
+        private void HandleLine(string line)
         {
-            if (line.StartsWith("PING", StringComparison.Ordinal))
-            {
-                await SendAsync("PONG :tmi.twitch.tv");
-                return;
-            }
             if (line.Contains(" USERNOTICE ", StringComparison.Ordinal))
             {
                 var evt = ParseUserNotice(line, _packs, DateTime.UtcNow);
@@ -135,7 +153,7 @@ namespace GameTracker.Services.Chat
                 if (bang > 1) nick = rest.Substring(1, bang - 1);
             }
 
-            string display = nick, color = string.Empty, emotes = string.Empty, badges = string.Empty, id = string.Empty;
+            string display = nick, color = string.Empty, emotes = string.Empty, gifs = string.Empty, badges = string.Empty, id = string.Empty;
             string room = string.Empty, sourceRoom = string.Empty;
             int bits = 0;
             foreach (var kv in tags.Split(';'))
@@ -147,6 +165,7 @@ namespace GameTracker.Services.Chat
                 if (k == "display-name" && v.Length > 0) display = v;
                 else if (k == "color" && v.Length > 0) color = v;
                 else if (k == "emotes") emotes = v;
+                else if (k == "gifs") gifs = UnescapeTag(v);
                 else if (k == "badges") badges = v;
                 else if (k == "id") id = v;
                 else if (k == "bits") int.TryParse(v, out bits);
@@ -159,7 +178,7 @@ namespace GameTracker.Services.Chat
             {
                 Platform = "twitch",
                 User = display,
-                Segments = ChatText.ParseTwitch(message, emotes),
+                Segments = ChatText.ParseTwitch(message, emotes, gifs),
                 UserColor = color,
                 Badges = ParseBadges(badges),
                 IsMod = IsModBadges(badges),

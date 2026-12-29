@@ -47,12 +47,13 @@ namespace GameTracker.Services
                 if (!File.Exists(DataFile))
                     return new List<Game>();
 
-                var json = File.ReadAllText(DataFile);
+                var json = SafeFile.Read(DataFile);
                 return JsonConvert.DeserializeObject<List<Game>>(json) ?? new List<Game>();
             }
             catch
             {
                 LastLoadSucceeded = false;
+                SafeFile.SetAside(DataFile);
                 return new List<Game>();
             }
         }
@@ -64,12 +65,14 @@ namespace GameTracker.Services
                 if (!Directory.Exists(DataFolder))
                     Directory.CreateDirectory(DataFolder);
 
+                if (SafeFile.Frozen) return;   // a backup was just restored
+
                 // Keep the previous good save as a rolling backup before overwriting.
                 if (File.Exists(DataFile))
                     BackupCurrent();
 
                 var json = JsonConvert.SerializeObject(games, Formatting.Indented);
-                File.WriteAllText(DataFile, json);
+                SafeFile.Write(DataFile, json);
             }
             catch (Exception ex)
             {

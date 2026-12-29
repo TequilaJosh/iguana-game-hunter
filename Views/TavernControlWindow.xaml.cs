@@ -37,6 +37,8 @@ namespace GameTracker.Views
             InitializeComponent();
             _working = SettingsService.LoadGameEffects();
             EffectList.ItemsSource = _rows;
+            EffectSearch.Attach(_rows, r => (RedeemMedia.All(r.Command, r.MorePhrases.Prepend(r.Second)), new[] { r.Label, r.Note }));
+            EffectSearch.Searched += ShowElsewhere;
             GameBox.ItemsSource = _packs;
             // Every change counts the moment it's made, as on the Game Effects page: a new
             // price is what !effects, the menu overlay and chat's buys see straight away.
@@ -95,6 +97,61 @@ namespace GameTracker.Views
                 : _packs.ToList().FindIndex(p => string.Equals(p.Key, selectKey, StringComparison.OrdinalIgnoreCase));
             _current = null;    // nothing on screen to keep: the caller kept it already
             GameBox.SelectedIndex = hit >= 0 ? hit : (_packs.Count > 0 ? 0 : -1);
+        }
+
+        /// <summary>One other game with a match: how well its best one matches, and the commands that did.</summary>
+        public sealed record Elsewhere(string Key, string Name, int Rank, List<string> Commands);
+
+        /// <summary>
+        /// The other games in the list with an effect matching this, the best matches first. Goes by
+        /// commands and names, not notes: those would bring up half the list.
+        /// </summary>
+        public List<Elsewhere> FindElsewhere(string query)
+        {
+            var found = new List<Elsewhere>();
+            if (SearchMatch.Squash(query).Length < 2) return found;
+            var choices = new Dictionary<string, PackEffectChoice>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in _working.PackChoices) choices.TryAdd(c.Id, c);
+            foreach (var g in _packs)
+            {
+                if (g == _current) continue;
+                var hits = g.Pokes.Select(p => (Phrases: TavernMenuService.PhrasesOf(choices.GetValueOrDefault(p.Id), p), p.Label))
+                                  .Select(x => (x.Phrases, Rank: SearchMatch.Rank(query, x.Phrases, new[] { x.Label })))
+                                  .Where(x => x.Rank != SearchMatch.None).OrderBy(x => x.Rank).ToList();
+                if (hits.Count > 0)
+                    found.Add(new Elsewhere(g.Key, g.IsAnyGame ? "★ Any game" : g.Name, hits[0].Rank,
+                                            hits.Select(h => h.Phrases.FirstOrDefault() ?? string.Empty).ToList()));
+            }
+            return found.OrderBy(f => f.Rank).ThenByDescending(f => f.Commands.Count).ToList();
+        }
+
+        private void ShowElsewhere()
+        {
+            const int most = 12;
+            ElsewhereList.Children.Clear();
+            var found = FindElsewhere(EffectSearch.Text);
+            ElsewherePanel.Visibility = found.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var f in found.Take(most))
+            {
+                var b = new Button
+                {
+                    Content = $"{f.Name} ({f.Commands.Count})",
+                    Style = (Style)FindResource("SmallBtn"),
+                    FontSize = 11,
+                    Padding = new Thickness(7, 2, 7, 2),
+                    Margin = new Thickness(0, 0, 5, 5),
+                    ToolTip = "Go to it: " + string.Join(", ", f.Commands.Take(8)) + (f.Commands.Count > 8 ? "…" : ""),
+                };
+                var key = f.Key;
+                b.Click += (_, _) => Select(key);   // what's typed stays, so the matches show there too
+                ElsewhereList.Children.Add(b);
+            }
+            if (found.Count > most)
+            {
+                var more = new TextBlock { Text = $"+{found.Count - most} more games", FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+                more.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextFaint");
+                ElsewhereList.Children.Add(more);
+            }
         }
 
         /// <summary>Pick a game by pack id or profile key (tests, and the guide's deep link).</summary>
@@ -162,6 +219,8 @@ namespace GameTracker.Views
                 EditPokesBtn.Visibility = item?.Profile != null ? Visibility.Visible : Visibility.Collapsed;
                 RemoveGameBtn.Visibility = item?.Profile != null ? Visibility.Visible : Visibility.Collapsed;
                 ScanBattleBtn.Visibility = item?.Pack?.Name == Services.Native.DragonQuest12Native.GameTitle ? Visibility.Visible : Visibility.Collapsed;
+                CncModPanel.Visibility = item?.Key == "cnc" && !_currentAnyHere ? Visibility.Visible : Visibility.Collapsed;
+                RefreshMod();
                 LookModPanel.Visibility = item?.Key == "lookoutside" && !_currentAnyHere ? Visibility.Visible : Visibility.Collapsed;
                 RefreshLookMod();
                 if (item == null) return;
@@ -203,7 +262,7 @@ namespace GameTracker.Views
                                       PackEffectChoice.DefaultPrice, false, timed: !item.IsAnyGame));
                 }
             }
-            finally { _switching = false; }
+            finally { _switching = false; EffectSearch.Refresh(); }
         }
 
         private static Row MakeRow(GameMemoryEffect p, PackEffectChoice c, bool defOn, string defCmd, int defPrice, bool defGems,
@@ -221,9 +280,25 @@ namespace GameTracker.Views
             SoundPath = PackEffectChoice.Media(c.SoundPath) ?? string.Empty,
             VideoPath = PackEffectChoice.Media(c.VideoPath) ?? string.Empty,
             Volume = c.Volume,
+            DefaultMorePhrases = defAlert?.MorePhrases.ToList() ?? new(),
+            DefaultOneCommand = defAlert?.OneCommand ?? false,
+            Standard = PackEffectChoice.CommandFrom(p.Label),
+            // The 2nd box: what was set there, or a copy of the standard command until it's changed.
+            Second = c.MorePhrases.Count > 0 ? c.MorePhrases[0] : c.OneCommand ? string.Empty : PackEffectChoice.CommandFrom(p.Label),
+            DefaultMoreSounds = defAlert?.MoreSounds.ToList() ?? new(),
+            DefaultMoreVideos = defAlert?.MoreVideos.ToList() ?? new(),
+            DefaultInOrder = defAlert?.MediaInOrder ?? false,
+            MorePhrases = c.MorePhrases.Skip(1).ToList(),
+            MoreSounds = c.MoreSounds.ToList(),
+            MoreVideos = c.MoreVideos.ToList(),
+            InOrder = c.MediaInOrder,
             Id = p.Id,
             Label = p.Label,
             Note = p.Note,
+            Amount = timed ? EffectAmount.Of(p) : null,
+            AmountsOn = c.Amounts,
+            AmountStep = timed && EffectAmount.Of(p) is { } a ? EffectAmount.StepOf(c, a).ToString() : string.Empty,
+            AmountMax = timed && EffectAmount.Of(p) is { } b ? EffectAmount.MaxOf(c, b).ToString() : string.Empty,
             DefaultOn = defOn,
             DefaultCommand = defCmd,
             DefaultPrice = defPrice,
@@ -280,10 +355,14 @@ namespace GameTracker.Views
                 var cmd = NormalizeCommand(r.Command, r.DefaultCommand);
                 var stored = store.FirstOrDefault(c => string.Equals(c.Id, r.Id, StringComparison.OrdinalIgnoreCase));
                 var seconds = r.SecondsToStore();   // 0 = the pack's own length
+                var (phrases, oneCommand) = PhrasesToStore(r, cmd);
+                bool samePhrases = SameList(phrases, r.DefaultMorePhrases) && oneCommand == r.DefaultOneCommand;
+                bool sameSound = SamePath(r.SoundPath, r.DefaultSound) && SameList(r.MoreSounds, r.DefaultMoreSounds) && r.InOrder == r.DefaultInOrder;
+                bool sameVideo = SamePath(r.VideoPath, r.DefaultVideo) && SameList(r.MoreVideos, r.DefaultMoreVideos) && r.InOrder == r.DefaultInOrder;
                 bool isDefault = r.Enabled == r.DefaultOn && cmd == r.DefaultCommand &&
                                  price == r.DefaultPrice && r.PayIndex == r.DefaultPay &&
-                                 SamePath(r.SoundPath, r.DefaultSound) && SamePath(r.VideoPath, r.DefaultVideo) &&
-                                 r.Volume == r.DefaultVolume && seconds == 0;
+                                 samePhrases && sameSound && sameVideo &&
+                                 r.Volume == r.DefaultVolume && seconds == 0 && !r.AmountsOn;
                 if (isDefault && dropDefaults)
                 {
                     if (stored != null) store.Remove(stored);
@@ -296,29 +375,60 @@ namespace GameTracker.Views
                     store.Add(stored);
                 }
                 stored.Enabled = r.Enabled;
-                stored.Command = cmd == r.DefaultCommand ? string.Empty : cmd;   // follows the name if left alone
+                // Follows the name if left alone. In a game's own Any game settings an empty command
+                // also means "★ Any game's phrases", so different phrases need it written out.
+                stored.Command = cmd == r.DefaultCommand && (samePhrases || !dropDefaults) ? string.Empty : cmd;
+                bool follow = stored.Command.Length == 0 && dropDefaults;
+                stored.MorePhrases = follow ? new() : phrases;
+                stored.OneCommand = !follow && oneCommand;
                 // In a game's own Any game settings a price left as ★ Any game has it follows
                 // ★ Any game, so a new price set there reaches this game too.
                 bool followPrice = dropDefaults && price == r.DefaultPrice && r.PayIndex == r.DefaultPay;
                 stored.Price = followPrice ? PackEffectChoice.FollowPrice : price;
                 stored.Gems = !followPrice && r.PayIndex == 1;
-                stored.SoundPath = MediaToStore(r.SoundPath, r.DefaultSound);
-                stored.VideoPath = MediaToStore(r.VideoPath, r.DefaultVideo);
+                stored.SoundPath = MediaToStore(r.SoundPath, r.DefaultSound, sameSound);
+                stored.VideoPath = MediaToStore(r.VideoPath, r.DefaultVideo, sameVideo);
+                stored.MoreSounds = sameSound ? new() : RedeemMedia.More(r.SoundPath, r.MoreSounds);
+                stored.MoreVideos = sameVideo ? new() : RedeemMedia.More(r.VideoPath, r.MoreVideos);
+                stored.MediaInOrder = r.InOrder;
                 stored.Volume = Math.Clamp(r.Volume, 0, 100);
                 stored.Seconds = seconds;
+                // Switched off, the numbers are kept for when it's switched on again.
+                if (r.Amount != null) (stored.Amounts, stored.AmountStep, stored.AmountMax) = r.AmountsToStore();
             }
+        }
+
+        /// <summary>
+        /// What to keep from the 2nd command box and the phrases after it. A box still holding the
+        /// copy of the standard command keeps nothing: the copy is worked out when it's needed.
+        /// </summary>
+        private static (List<string> More, bool OneCommand) PhrasesToStore(Row r, string cmd)
+        {
+            var second = NormalizeCommand(r.Second, string.Empty);
+            var more = RedeemMedia.More(cmd, r.MorePhrases.Select(p => NormalizeCommand(p, string.Empty)).Prepend(second));
+            if (more.Count == 1 && more[0] == r.Standard) return (new(), false);
+            return (more, more.Count == 0 && second != r.Standard);
         }
 
         private static bool SamePath(string a, string b) => string.Equals(a ?? "", b ?? "", StringComparison.OrdinalIgnoreCase);
 
+        private static bool SameList(List<string> a, List<string> b) => a.SequenceEqual(b, StringComparer.OrdinalIgnoreCase);
+
         // Left as it came: empty (follows ★ Any game in a game's own Any game settings). Taken
         // away where the default has one: "-". Otherwise the file.
-        private static string MediaToStore(string path, string dflt) =>
-            SamePath(path, dflt) ? string.Empty : string.IsNullOrWhiteSpace(path) ? PackEffectChoice.NoMedia : path;
+        private static string MediaToStore(string path, string dflt, bool same) =>
+            same ? string.Empty
+            : !string.IsNullOrWhiteSpace(path) ? path
+            : string.IsNullOrWhiteSpace(dflt) ? string.Empty : PackEffectChoice.NoMedia;
 
         // ---- a sound / video when it starts ----
 
         private SoundService? _preview;
+
+        private void Amount_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is Row r) r.AmountsOn = !r.AmountsOn;
+        }
 
         private void Alert_Click(object sender, RoutedEventArgs e)
         {
@@ -340,10 +450,11 @@ namespace GameTracker.Views
                 into.Items.Add(mi);
                 return mi;
             }
-            static string Name(string path) => System.IO.Path.GetFileName(path);
 
-            Add(menu, r.SoundPath.Length > 0 ? $"\U0001F50A  Sound: {Name(r.SoundPath)} — change…" : "\U0001F50A  Pick a sound…", () => PickAlert(r, video: false));
-            Add(menu, r.VideoPath.Length > 0 ? $"\U0001F3AC  Video: {Name(r.VideoPath)} — change…" : "\U0001F3AC  Pick a video…", () => PickAlert(r, video: true));
+            Add(menu, "\U0001F3B2  More phrases, sounds and videos (up to 5 each)…", () => EditMedia(r));
+            menu.Items.Add(new Separator());
+            Add(menu, r.SoundPath.Length > 0 ? $"\U0001F50A  Sound: {RedeemMedia.Describe(r.SoundPath, r.MoreSounds)} — change…" : "\U0001F50A  Pick a sound…", () => PickAlert(r, video: false));
+            Add(menu, r.VideoPath.Length > 0 ? $"\U0001F3AC  Video: {RedeemMedia.Describe(r.VideoPath, r.MoreVideos)} — change…" : "\U0001F3AC  Pick a video…", () => PickAlert(r, video: true));
             // Reuse one already set up: its sound, video and volume, all together.
             var reuse = new MenuItem { Header = "\U0001F4C2  Use an alert you already have" };
             existing ??= PackAlerts.ExistingAlerts();
@@ -355,8 +466,13 @@ namespace GameTracker.Views
                 foreach (var a in g)
                 {
                     var pick = a;
-                    Add(group, PackAlerts.Describe(pick), () => { r.SoundPath = pick.Sound; r.VideoPath = pick.Video; r.Volume = pick.Volume; },
-                        check: SamePath(r.SoundPath, pick.Sound) && SamePath(r.VideoPath, pick.Video));
+                    Add(group, PackAlerts.Describe(pick), () =>
+                        {
+                            r.MoreSounds = pick.MoreSounds.ToList(); r.MoreVideos = pick.MoreVideos.ToList(); r.InOrder = pick.InOrder;
+                            r.SoundPath = pick.Sound; r.VideoPath = pick.Video; r.Volume = pick.Volume;
+                        },
+                        check: SamePath(r.SoundPath, pick.Sound) && SamePath(r.VideoPath, pick.Video) &&
+                               SameList(r.MoreSounds, pick.MoreSounds) && SameList(r.MoreVideos, pick.MoreVideos));
                 }
                 reuse.Items.Add(group);
             }
@@ -371,16 +487,49 @@ namespace GameTracker.Views
             Add(menu, "▶  Play it now", () =>
             {
                 _preview ??= new SoundService { OutputDevice = SettingsService.LoadSoundAlertsOutputDevice() };
-                FooterHint.Text = PackAlerts.PlayNow(new PackEffectChoice { SoundPath = r.SoundPath, VideoPath = r.VideoPath, Volume = r.Volume }, _preview)
+                FooterHint.Text = PackAlerts.PlayNow(new PackEffectChoice
+                                  {
+                                      Id = r.Id, SoundPath = r.SoundPath, VideoPath = r.VideoPath, Volume = r.Volume,
+                                      MoreSounds = r.MoreSounds, MoreVideos = r.MoreVideos, MediaInOrder = r.InOrder,
+                                  }, _preview)
                                   ?? $"Playing {r.Label}'s alert" + (r.VideoPath.Length > 0 ? " — the video shows on the overlay." : ".");
             }, enabled: r.HasAlert);
             menu.Items.Add(new Separator());
-            Add(menu, "✕  Remove the sound", () => r.SoundPath = string.Empty, enabled: r.SoundPath.Length > 0);
-            Add(menu, "✕  Remove the video", () => r.VideoPath = string.Empty, enabled: r.VideoPath.Length > 0);
+            Add(menu, "✕  Remove the sound", () => { r.MoreSounds = new(); r.SoundPath = string.Empty; }, enabled: r.SoundPath.Length > 0);
+            Add(menu, "✕  Remove the video", () => { r.MoreVideos = new(); r.VideoPath = string.Empty; }, enabled: r.VideoPath.Length > 0);
             if (_currentAnyHere)
-                Add(menu, "↺  Same as ★ Any game", () => { r.SoundPath = r.DefaultSound; r.VideoPath = r.DefaultVideo; r.Volume = r.DefaultVolume; },
-                    enabled: !SamePath(r.SoundPath, r.DefaultSound) || !SamePath(r.VideoPath, r.DefaultVideo) || r.Volume != r.DefaultVolume);
+                Add(menu, "↺  Same as ★ Any game", () =>
+                    {
+                        r.MoreSounds = r.DefaultMoreSounds.ToList(); r.MoreVideos = r.DefaultMoreVideos.ToList(); r.InOrder = r.DefaultInOrder;
+                        r.SoundPath = r.DefaultSound; r.VideoPath = r.DefaultVideo; r.Volume = r.DefaultVolume;
+                    },
+                    enabled: !SamePath(r.SoundPath, r.DefaultSound) || !SamePath(r.VideoPath, r.DefaultVideo) || r.Volume != r.DefaultVolume ||
+                             !SameList(r.MoreSounds, r.DefaultMoreSounds) || !SameList(r.MoreVideos, r.DefaultMoreVideos) || r.InOrder != r.DefaultInOrder);
             return menu;
+        }
+
+        /// <summary>Up to five phrases, sounds and videos for this effect, and how to pick between the files.</summary>
+        private void EditMedia(Row r)
+        {
+            var had = RedeemMedia.All(r.Command, r.MorePhrases.Prepend(r.Second));
+            var dlg = new RedeemMediaWindow(r.Label,
+                "Any of these buys it (up to 5), typed at the start of a message. The !effects list shows the first one; the menu overlay shows the first two.",
+                had, RedeemMedia.All(r.SoundPath, r.MoreSounds),
+                RedeemMedia.All(r.VideoPath, r.MoreVideos), r.InOrder, r.Volume / 100.0) { Owner = this };
+            if (dlg.ShowDialog() != true) return;
+            var now = dlg.Phrases;
+            if (!SameList(had, now))
+            {
+                r.Command = now[0];
+                // Only one shown and only one left: the 2nd box keeps what it had (a copy of the first).
+                if (now.Count > 1 || had.Count > 1) r.Second = now.Count > 1 ? now[1] : string.Empty;
+                r.MorePhrases = now.Skip(2).ToList();
+            }
+            r.MoreSounds = dlg.Sounds.Skip(1).ToList();
+            r.MoreVideos = dlg.Videos.Skip(1).ToList();
+            r.InOrder = dlg.InOrder;
+            r.SoundPath = dlg.Sounds.FirstOrDefault() ?? string.Empty;
+            r.VideoPath = dlg.Videos.FirstOrDefault() ?? string.Empty;
         }
 
         private void PickAlert(Row r, bool video)
@@ -396,12 +545,12 @@ namespace GameTracker.Views
         }
 
         /// <summary>
-        /// The first word as typed, lowercased. No "!" is added: chat matches the first word of a
-        /// message, so a trigger can be "1", "a" or "heal" just as well as "!heal".
+        /// The phrase as typed, lowercased. No "!" is added: chat matches the start of a message, so
+        /// a trigger can be "1", "a" or "heal" just as well as "!heal".
         /// </summary>
         public static string NormalizeCommand(string? typed, string fallback)
         {
-            var s = (typed ?? string.Empty).Trim().Split(' ')[0];
+            var s = string.Join(' ', (typed ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             if (s.Length == 0 || s == "!") return fallback;
             return s.ToLowerInvariant();
         }
@@ -429,6 +578,42 @@ namespace GameTracker.Views
             FooterHint.Text = result == GameEffectService.FireResult.Fired
                 ? $"Fired {r.Label}. Did it do what it says? If so, tick it on."
                 : GameEffectService.Explain(result, r.Label);
+        }
+
+        // ---- Command & Conquer's mod ----
+        private void RefreshMod()
+        {
+            if (_current?.Key != "cnc") return;
+            var state = CncMod.Check();
+            CncModText.Text = state switch
+            {
+                CncMod.State.Installed => "The mod is installed. In Red Alert and in Tiberian Dawn, switch it on once: Options, Mods, tick Tavern Control. Then start a new mission or skirmish.",
+                CncMod.State.Different => "The installed mod isn't the one that goes with this version of the app. Close the game and press Update mod.",
+                _ => "These effects need a small mod in Command & Conquer Remastered. Close the game and press Install mod.",
+            };
+            CncInstallBtn.Content = state == CncMod.State.Different ? "Update mod" : "Install mod";
+            CncInstallBtn.Visibility = state == CncMod.State.Installed ? Visibility.Collapsed : Visibility.Visible;
+            CncRemoveBtn.Visibility = state == CncMod.State.Missing ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void CncInstall_Click(object sender, RoutedEventArgs e)
+        {
+            FooterHint.Text = CncMod.Install() ?? "Mod installed. Now switch it on in the game: Options, Mods, tick Tavern Control.";
+            RefreshMod();
+        }
+
+        private void CncRemove_Click(object sender, RoutedEventArgs e)
+        {
+            if (MessageBox.Show(this, "Remove the Tavern Control mod from Command & Conquer?\n\nSaved games made with the mod on may not load without it.",
+                                "Command & Conquer", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            FooterHint.Text = CncMod.Remove() ?? "Mod removed.";
+            RefreshMod();
+        }
+
+        private void CncSource_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog { FileName = "TavernControl-mod-source.zip", Filter = "Zip file|*.zip" };
+            if (dlg.ShowDialog(this) == true) FooterHint.Text = CncMod.SaveSource(dlg.FileName) ?? "Saved the mod's source code and licence.";
         }
 
         // ---- Look Outside's plugin ----
@@ -495,8 +680,8 @@ namespace GameTracker.Views
             if (PickLookFolder()) RefreshLookMod();
         }
 
-        private void AllOn_Click(object sender, RoutedEventArgs e) { foreach (var r in _rows) r.Enabled = true; }
-        private void AllOff_Click(object sender, RoutedEventArgs e) { foreach (var r in _rows) r.Enabled = false; }
+        private void AllOn_Click(object sender, RoutedEventArgs e) { foreach (var r in EffectSearch.Shown<Row>().ToList()) r.Enabled = true; }
+        private void AllOff_Click(object sender, RoutedEventArgs e) { foreach (var r in EffectSearch.Shown<Row>().ToList()) r.Enabled = false; }
 
         // ---- the streamer's own games ----
 
@@ -632,7 +817,14 @@ namespace GameTracker.Views
 
         /// <summary>Two enabled effects on one command, or null. Save won't go ahead with one.</summary>
         private IGrouping<string, Row>? Clash() =>
-            _rows.Where(r => r.Enabled).GroupBy(r => NormalizeCommand(r.Command, r.DefaultCommand)).FirstOrDefault(g => g.Count() > 1);
+            _rows.Where(r => r.Enabled)
+                 // Not the copies of standard commands: those give way by themselves, so they never stop a save.
+                 .SelectMany(r =>
+                 {
+                     var cmd = NormalizeCommand(r.Command, r.DefaultCommand);
+                     return RedeemMedia.All(cmd, PhrasesToStore(r, cmd).More).Select(p => (Phrase: p, Row: r));
+                 })
+                 .GroupBy(x => x.Phrase, x => x.Row).FirstOrDefault(g => g.Count() > 1);
 
         private void Cancel_Click(object sender, RoutedEventArgs e)
         {
@@ -669,6 +861,7 @@ namespace GameTracker.Views
         protected override void OnClosed(EventArgs e)
         {
             GameEffectService.ReloadSettings();   // saved: re-read them; not saved: put the saved ones back
+            _preview?.Dispose();
             base.OnClosed(e);
         }
 
@@ -757,8 +950,61 @@ namespace GameTracker.Views
 
             public static string SecondsText(double secs) =>
                 Math.Round(secs, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-            public string Command { get => _command; set { _command = value ?? string.Empty; Raise(nameof(Command)); } }
-            public string Price { get => _price; set { _price = value ?? string.Empty; Raise(nameof(Price)); } }
+            public string Command { get => _command; set { _command = value ?? string.Empty; Raise(nameof(Command)); Raise(nameof(AmountSample)); } }
+            public string Price { get => _price; set { _price = value ?? string.Empty; Raise(nameof(Price)); Raise(nameof(AmountSample)); } }
+
+            // ---- chat picks how much (only for effects that give or take an amount) ----
+            private bool _amounts;
+            private string _step = string.Empty, _most = string.Empty;
+            /// <summary>How its amount works; null when it hasn't got one, and then none of this shows.</summary>
+            public EffectAmount.Info? Amount { get; set; }
+            public bool AmountsOn
+            {
+                get => Amount != null && _amounts;
+                set
+                {
+                    _amounts = value;
+                    foreach (var n in new[] { nameof(AmountsOn), nameof(AmountText), nameof(AmountOpacity), nameof(AmountTip), nameof(AmountRowVisibility), nameof(AmountSample) }) Raise(n);
+                }
+            }
+            public string AmountStep { get => _step; set { _step = value ?? string.Empty; Raise(nameof(AmountStep)); Raise(nameof(AmountSample)); } }
+            public string AmountMax { get => _most; set { _most = value ?? string.Empty; Raise(nameof(AmountMax)); Raise(nameof(AmountSample)); } }
+            public Visibility AmountVisibility => Amount != null ? Visibility.Visible : Visibility.Collapsed;
+            public Visibility AmountRowVisibility => AmountsOn ? Visibility.Visible : Visibility.Collapsed;
+            public string AmountText => AmountsOn ? "± on" : "±";
+            public double AmountOpacity => AmountsOn ? 1.0 : 0.45;
+            public string AmountTip => AmountsOn
+                ? "Chat can put a number after the command and pays for that much. Click to switch it off."
+                : "Let chat put a number after the command to say how much, and pay to match. Off: a number is ignored.";
+
+            private static int Number(string text) => (int)Math.Min(EffectAmount.Asked(text), 1_000_000);
+
+            /// <summary>On or off, and the two boxes: 0 when they hold what they would anyway.</summary>
+            public (bool On, int Step, int Most) AmountsToStore()
+            {
+                if (Amount is not { } i) return (false, 0, 0);
+                int step = Number(_step), most = Number(_most);
+                if (step > 0) step = EffectAmount.Fit(i, step);
+                if (step == i.Base) step = 0;
+                if (most > 0) most = EffectAmount.Fit(i, most);
+                if (most == EffectAmount.MaxOf(new PackEffectChoice { AmountStep = step }, i)) most = 0;
+                return (AmountsOn, step, most);
+            }
+
+            /// <summary>"!healhp 60 costs 300": the boxes as they stand, on an amount chat might type.</summary>
+            public string AmountSample
+            {
+                get
+                {
+                    if (!AmountsOn || Amount is not { } i) return string.Empty;
+                    var (_, s, m) = AmountsToStore();
+                    var c = new PackEffectChoice { AmountStep = s, AmountMax = m };
+                    int step = EffectAmount.StepOf(c, i), most = EffectAmount.MaxOf(c, i), ask = EffectAmount.Fit(i, Math.Min(3L * step, most));
+                    int price = int.TryParse(_price.Trim(), out var n) ? Math.Clamp(n, 0, 1_000_000) : DefaultPrice;
+                    var cmd = string.IsNullOrWhiteSpace(_command) ? DefaultCommand : _command.Trim();
+                    return $"{cmd} {ask} costs {EffectAmount.PriceOf(price, ask, step):#,0}";
+                }
+            }
             /// <summary>0 = points, 1 = premium gems.</summary>
             public int PayIndex { get => _pay; set { _pay = value < 0 ? 0 : value; Raise(nameof(PayIndex)); } }
 
@@ -770,15 +1016,36 @@ namespace GameTracker.Views
             public string SoundPath { get => _sound; set { _sound = value ?? string.Empty; RaiseAlert(); } }
             public string VideoPath { get => _video; set { _video = value ?? string.Empty; RaiseAlert(); } }
             public int Volume { get => _volume; set { _volume = Math.Clamp(value, 0, 100); RaiseAlert(); } }
+            /// <summary>The command made from the effect's name; the 2nd box starts as a copy of it.</summary>
+            public string Standard { get; set; } = string.Empty;
+            private string _second = string.Empty;
+            /// <summary>The 2nd command box. Empty = only one command.</summary>
+            public string Second { get => _second; set { _second = value ?? string.Empty; Raise(nameof(Second)); } }
+            public string SecondTip => "A second command that does the same, so one can be descriptive and the other quick to type. " +
+                $"Starts as a copy of the standard {Standard}; if you use that word for something else, that wins. Empty = only one command.";
+            public bool DefaultOneCommand { get; set; }
+            public List<string> DefaultMorePhrases { get; set; } = new();
+            public List<string> DefaultMoreSounds { get; set; } = new();
+            public List<string> DefaultMoreVideos { get; set; } = new();
+            public bool DefaultInOrder { get; set; }
+            private List<string> _morePhrases = new(), _moreSounds = new(), _moreVideos = new();
+            private bool _inOrder;
+            /// <summary>The third to fifth phrase, and the second to fifth sound and video.</summary>
+            public List<string> MorePhrases { get => _morePhrases; set { _morePhrases = value; Raise(nameof(MorePhrases)); Raise(nameof(CommandTip)); } }
+            public List<string> MoreSounds { get => _moreSounds; set { _moreSounds = value; RaiseAlert(); } }
+            public List<string> MoreVideos { get => _moreVideos; set { _moreVideos = value; RaiseAlert(); } }
+            public bool InOrder { get => _inOrder; set { _inOrder = value; RaiseAlert(); } }
+            public string CommandTip => "What chat types to buy it: !heal, heal, or even just 1 — kept exactly as you type it." +
+                (_morePhrases.Count > 0 ? "\nAlso: " + string.Join(", ", _morePhrases) : "\nThe bell can add up to three more.");
             public bool HasAlert => _sound.Length > 0 || _video.Length > 0;
             /// <summary>The bell, bright with an alert and faint without.</summary>
             public double AlertOpacity => HasAlert ? 1.0 : 0.35;
             public string AlertTip => !HasAlert
-                ? "Add a sound or a video that plays when chat sets this off"
+                ? "Add sounds or videos that play when chat sets this off, or more phrases for it"
                 : string.Join("\n", new[]
                   {
-                      _sound.Length > 0 ? "Sound: " + System.IO.Path.GetFileName(_sound) : null,
-                      _video.Length > 0 ? "Video: " + System.IO.Path.GetFileName(_video) : null,
+                      _sound.Length > 0 ? "Sound: " + RedeemMedia.Describe(_sound, _moreSounds) : null,
+                      _video.Length > 0 ? "Video: " + RedeemMedia.Describe(_video, _moreVideos) : null,
                       $"Volume {_volume}% — plays when it starts, in line with redeem alerts",
                   }.Where(x => x != null));
             private void RaiseAlert()

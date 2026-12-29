@@ -241,10 +241,40 @@ namespace GameTracker.Models
         public string SoundPath { get; set; } = string.Empty;
         /// <summary>Video to play on the overlay when it starts; empty and "-" as for the sound.</summary>
         public string VideoPath { get; set; } = string.Empty;
+        /// <summary>The second to fifth sound and video; the first of each is above.</summary>
+        public List<string> MoreSounds { get; set; } = new();
+        public List<string> MoreVideos { get; set; } = new();
+        /// <summary>With several files: false = a random one each time, true = the next one each time.</summary>
+        public bool MediaInOrder { get; set; }
+        /// <summary>The second to fifth phrase that buys it; the first is <see cref="Command"/>.</summary>
+        public List<string> MorePhrases { get; set; } = new();
+        /// <summary>The streamer emptied the 2nd command box. Otherwise, with no other phrase set, the
+        /// effect's standard command (made from its name) works as a second one: it's worked out
+        /// when needed and never written here, so nothing saved is changed by it.</summary>
+        public bool OneCommand { get; set; }
+        /// <summary>The phrases the streamer set (the first may be the standard command).</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public List<string> Phrases => Services.RedeemMedia.All(Command, MorePhrases);
+        /// <summary>The second command it has without anyone setting one: a copy of the standard
+        /// one. "" when it adds nothing or was taken away.</summary>
+        public string StandardCopy(string label)
+        {
+            if (OneCommand || MorePhrases.Count > 0) return string.Empty;
+            var standard = CommandFrom(label);
+            return string.Equals(standard, Command?.Trim(), StringComparison.OrdinalIgnoreCase) ? string.Empty : standard;
+        }
         public int Volume { get; set; } = 100;               // the alert's loudness, 0–100
         /// <summary>How long it lasts, for an effect that lasts a while (Tavern Control's TIME box).
         /// 0 = as long as the pack or poke says.</summary>
         public double Seconds { get; set; }
+
+        /// <summary>Chat may say how much ("!heal 60"), and pays for that much. Off until the streamer
+        /// switches it on; only means anything where <see cref="Services.EffectAmount.Of"/> says it can.</summary>
+        public bool Amounts { get; set; }
+        /// <summary>What the price buys, and what no number gets: 100 points for every 20. 0 = what the effect does as it comes.</summary>
+        public int AmountStep { get; set; }
+        /// <summary>The most at once. 0 = ten times <see cref="AmountStep"/>.</summary>
+        public int AmountMax { get; set; }
 
         public const int DefaultPrice = 100;
         /// <summary>
@@ -447,6 +477,9 @@ namespace GameTracker.Models
                     {
                         Id = id, Enabled = old.Enabled, Command = old.Command, Price = old.Price, Gems = old.Gems,
                         SoundPath = old.SoundPath, VideoPath = old.VideoPath, Volume = old.Volume,
+                        MoreSounds = old.MoreSounds.ToList(), MoreVideos = old.MoreVideos.ToList(),
+                        MediaInOrder = old.MediaInOrder, MorePhrases = old.MorePhrases.ToList(),
+                        OneCommand = old.OneCommand,
                         Seconds = old.Seconds,
                     });
                 }

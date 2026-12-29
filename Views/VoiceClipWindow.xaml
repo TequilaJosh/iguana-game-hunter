@@ -1,0 +1,207 @@
+<Window x:Class="GameTracker.Views.VoiceClipWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Voice Clips"
+        Width="560" Height="700"
+        MinWidth="460" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None" ResizeMode="CanResize"
+        Icon="/iguana-eye.ico"
+        Background="{DynamicResource ScaleBrush}">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="32" ResizeBorderThickness="6"
+                            GlassFrameThickness="0" CornerRadius="0"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <Style x:Key="Lbl" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextDim}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Width" Value="110"/>
+        </Style>
+        <Style x:Key="In" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource ThemeSurface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeText}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource ThemeAccent}"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Btn" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource ThemeSurface2}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccent}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="3"
+                                Padding="{TemplateBinding Padding}"
+                                BorderBrush="{DynamicResource ThemeAccentDeep}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource ThemeAccentDeep}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ThemeBg}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Hdr" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccent}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+        <Style x:Key="Note" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTextFaint}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+    </Window.Resources>
+
+    <Border BorderBrush="{DynamicResource ThemeAccentDeep}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="32"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Background="{DynamicResource ThemeBg}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="0,0,0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                        <Image Source="/iguana-eye.ico" Width="16" Height="16" Margin="0,0,8,0"
+                               VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <TextBlock Text="VOICE CLIPS" Foreground="{DynamicResource ThemeAccent}" FontSize="11"
+                                   FontWeight="Bold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="&#x2715;" Click="Close_Click"
+                            Style="{StaticResource WindowCloseButton}" Height="32"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="16,12,16,14">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Note}"
+                           Text="Say your phrase out loud while you're live, and Twitch makes a clip of the last 30 seconds or so."/>
+
+                <!-- 1. Twitch -->
+                <TextBlock Text="1. TWITCH SIGN-IN" Style="{StaticResource Hdr}"/>
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="SignInText" Foreground="{DynamicResource ThemeText}" FontSize="12"
+                               TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Button x:Name="SignInBtn" Grid.Column="1" Content="Sign in" Click="SignIn_Click" Style="{StaticResource Btn}"/>
+                </Grid>
+                <Border x:Name="CodePanel" Visibility="Collapsed" Background="{DynamicResource ThemeSurface}"
+                        BorderBrush="{DynamicResource ThemeAccentDeep}" BorderThickness="1" CornerRadius="4" Padding="12,8" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Foreground="{DynamicResource ThemeText}" FontSize="12" TextWrapping="Wrap"
+                                   Text="Open Twitch, check that it shows this code, and approve it. This window notices by itself."/>
+                        <TextBlock x:Name="CodeText" Foreground="{DynamicResource ThemeAccent2}" FontSize="24" FontWeight="Bold" Margin="0,6,0,8"/>
+                        <WrapPanel>
+                            <Button Content="Open Twitch" Click="OpenTwitch_Click" Style="{StaticResource Btn}" Margin="0,0,8,4"/>
+                            <Button Content="Copy code" Click="CopyCode_Click" Style="{StaticResource Btn}" Margin="0,0,8,4"/>
+                            <Button Content="Cancel" Click="CancelSignIn_Click" Style="{StaticResource Btn}" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource Note}"
+                           Text="Use the account you stream on. It only allows making clips; your chat connection stays as it is."/>
+
+                <Border Background="{DynamicResource ThemeBorder}" Height="1" Margin="0,2,0,10"/>
+
+                <!-- 2. The command -->
+                <TextBlock Text="2. VOICE COMMAND" Style="{StaticResource Hdr}"/>
+                <CheckBox x:Name="EnabledCb" Margin="0,0,0,4" Foreground="{DynamicResource ThemeText}" FontSize="12"
+                          Content="Listen for my phrase and make a clip" Checked="Enabled_Changed" Unchecked="Enabled_Changed"/>
+                <TextBlock x:Name="ListenText" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="110"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="Phrase" Style="{StaticResource Lbl}"/>
+                    <TextBox x:Name="PhraseBox" Grid.Column="1" Style="{StaticResource In}" MaxLength="60"
+                             LostFocus="Phrase_Done" KeyDown="Phrase_KeyDown"/>
+                    <Button Grid.Column="2" Content="Save" Click="Phrase_Done" Style="{StaticResource Btn}" Margin="8,0,0,0"/>
+                    <TextBlock x:Name="PhraseNote" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Note}" Margin="0,3,0,6"/>
+
+                    <TextBlock Grid.Row="2" Text="Microphone" Style="{StaticResource Lbl}" Margin="0,0,0,8"/>
+                    <ComboBox x:Name="MicBox" Grid.Row="2" Grid.Column="1" Margin="0,0,0,8" SelectionChanged="Mic_Changed" DropDownOpened="Mic_Opened"
+                              ToolTip="Pick your own mic, not a mix of your PC's sound, so only you can set it off. OBS and Voice Morph can use the same one."/>
+
+                    <TextBlock Grid.Row="3" Text="Strictness" Style="{StaticResource Lbl}" Margin="0,0,0,8"/>
+                    <Slider x:Name="StrictSlider" Grid.Row="3" Grid.Column="1" Minimum="60" Maximum="97" SmallChange="1" LargeChange="5"
+                            TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="0,0,0,8"
+                            Foreground="{DynamicResource ThemeAccent}" ValueChanged="Strict_Changed"
+                            ToolTip="How sure it has to be that it heard your phrase. Raise it if it clips by mistake, lower it if it misses you."/>
+                    <TextBlock x:Name="StrictText" Grid.Row="3" Grid.Column="2" Foreground="{DynamicResource ThemeText}" FontSize="12"
+                               VerticalAlignment="Center" Margin="8,0,0,8" MinWidth="34"/>
+
+                    <TextBlock Grid.Row="4" Text="Wait after a clip" Style="{StaticResource Lbl}" Margin="0,0,0,8"/>
+                    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBox x:Name="CooldownBox" Width="50" Style="{StaticResource In}" MaxLength="3" LostFocus="Cooldown_Done"/>
+                        <TextBlock Text="seconds (5 to 300)" Foreground="{DynamicResource ThemeTextDim}" FontSize="12"
+                                   VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    </StackPanel>
+                </Grid>
+                <CheckBox x:Name="SoundsCb" Foreground="{DynamicResource ThemeTextDim}" FontSize="12" Margin="0,0,0,10"
+                          Content="Play a chime when it works, and a low tone when it doesn't"
+                          Checked="Sounds_Changed" Unchecked="Sounds_Changed"/>
+
+                <Border Background="{DynamicResource ThemeBorder}" Height="1" Margin="0,2,0,10"/>
+
+                <!-- 3. Test -->
+                <TextBlock Text="3. TRY YOUR PHRASE" Style="{StaticResource Hdr}"/>
+                <TextBlock Style="{StaticResource Note}"
+                           Text="Starts the mic and shows what it hears. No clips are made during a test, even with the command on."/>
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="TestBtn" Content="Start test" Click="Test_Click" Style="{StaticResource Btn}" MinWidth="96"/>
+                    <ProgressBar x:Name="Level" Grid.Column="1" Height="8" Maximum="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                 Background="{DynamicResource ThemeSurface}" BorderBrush="{DynamicResource ThemeBorder}"
+                                 Foreground="{DynamicResource ThemeAccent}" ToolTip="Mic level"/>
+                </Grid>
+                <StackPanel x:Name="HeardList" MinHeight="54" Margin="0,0,0,6"/>
+                <TextBlock Style="{StaticResource Note}" Margin="0"
+                           Text="Your voice is recognized by Windows on this PC. The sound isn't saved or sent anywhere."/>
+              </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</Window>

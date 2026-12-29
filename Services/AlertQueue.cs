@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
 using GameTracker.Models;
@@ -26,8 +27,8 @@ namespace GameTracker.Services
         /// <summary>Keep TTS quiet for this long — an alert just took the stage. Set by the chat window.</summary>
         public static Action<TimeSpan>? HoldSpeech;
 
-        // A word someone can spam shouldn't book the next five minutes of stream.
-        private const int MaxQueued = 12;
+        // How many alerts can wait their turn. More than this are turned away (and not charged for).
+        private const int MaxQueued = 100;
 
         // Breath between alerts, so two clips don't run into each other. The streamer can ask for
         // a longer wait (GapSeconds, from Chat Features), but never less than this.
@@ -55,28 +56,26 @@ namespace GameTracker.Services
         // the chatter who redeemed it wondering whether it worked.
         private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-        private sealed record Pending(TimeSpan Length, bool Audible, Action Fire, DateTime QueuedUtc);
+        private sealed record Pending(TimeSpan Length, bool Audible, Action Fire, DateTime QueuedUtc, bool Next = false);
 
         private static readonly object Gate = new();
-        private static readonly Queue<Pending> Waiting = new();
+        private static readonly List<Pending> Waiting = new();
         private static DispatcherTimer? _timer;
-        private static DateTime _freeAtUtc = DateTime.MinValue;
+        private static DateTime _freeAtUtc = DateTime.MinValue;   // the gap after what's playing has passed
+        private static DateTime _endsAtUtc = DateTime.MinValue;   // what's playing is over
 
         /// <summary>Alerts still waiting their turn.</summary>
         public static int Queued { get { lock (Gate) return Waiting.Count; } }
 
         /// <summary>Room for one more. Checked before a redeem charges points, so a chatter is
         /// never billed for an alert the queue is too full to play.</summary>
-        public static bool HasRoom { get { lock (Gate) return Waiting.Count < MaxQueued; } }
+        public static bool HasRoom { get { lock (Gate) return Waiting.Count(p => !p.Next) < MaxQueued; } }
 
         /// <summary>
-        /// How long a redeem holds the stage: its video, else its sound, else the effect's own
-        /// four seconds. A morph preset doesn't count — it's a voice that stays on for a minute
-        /// in the background, not an alert the next one should wait for.
+        /// How long an alert holds the stage: its video, else its sound (either may be empty), else
+        /// the effect's own four seconds. A morph preset doesn't count — it's a voice that stays on
+        /// for a minute in the background, not an alert the next one should wait for.
         /// </summary>
-        public static TimeSpan LengthOf(EffectRedeem r) => LengthOf(r.SoundPath, r.VideoPath);
-
-        /// <summary>The same for any sound and video (either may be empty).</summary>
         public static TimeSpan LengthOf(string? soundPath, string? videoPath)
         {
             var len = TimeSpan.Zero;
@@ -91,10 +90,10 @@ namespace GameTracker.Services
             return len > MaxLength ? MaxLength : len;
         }
 
-        /// <summary>Does this redeem make a noise? A silent confetti burst has no quarrel with the
+        /// <summary>Does this alert make a noise? A silent confetti burst has no quarrel with the
         /// chat voice — only a video or a sound needs the room to itself.</summary>
-        public static bool IsAudible(EffectRedeem r) =>
-            !string.IsNullOrWhiteSpace(r.VideoPath) || !string.IsNullOrWhiteSpace(r.SoundPath);
+        public static bool IsAudible(string? soundPath, string? videoPath) =>
+            !string.IsNullOrWhiteSpace(videoPath) || !string.IsNullOrWhiteSpace(soundPath);
 
         /// <summary>
         /// Take a turn on the stage. <paramref name="length"/> is how long the alert runs;
@@ -108,8 +107,25 @@ namespace GameTracker.Services
             {
                 // Full: drop this one rather than what's already waiting — the earlier redeems
                 // were asked for first, and they're the ones chat is still expecting to see.
-                if (Waiting.Count >= MaxQueued) return;
-                Waiting.Enqueue(new Pending(length, audible, fire, DateTime.UtcNow));
+                if (Waiting.Count(p => !p.Next) >= MaxQueued) return;
+                Waiting.Add(new Pending(length, audible, fire, DateTime.UtcNow));
+            }
+            OnUi(Pump);
+        }
+
+        /// <summary>
+        /// Cut in line: this plays the moment what's on now is over, with no gap, ahead of everything
+        /// else waiting. Several of these play one after another in the order they came. A full
+        /// line doesn't turn them away; they have room of their own.
+        /// </summary>
+        public static void EnqueueNext(TimeSpan length, Action fire)
+        {
+            if (fire == null) return;
+            lock (Gate)
+            {
+                int ahead = Waiting.Count(p => p.Next);   // they're all at the front
+                if (ahead >= MaxQueued) return;
+                Waiting.Insert(ahead, new Pending(length, false, fire, DateTime.UtcNow, Next: true));
             }
             OnUi(Pump);
         }
@@ -120,7 +136,7 @@ namespace GameTracker.Services
             lock (Gate)
             {
                 Waiting.Clear();
-                _freeAtUtc = DateTime.MinValue;
+                _freeAtUtc = _endsAtUtc = DateTime.MinValue;
             }
         }
 
@@ -130,15 +146,17 @@ namespace GameTracker.Services
             lock (Gate)
             {
                 if (Waiting.Count == 0) { _timer?.Stop(); return; }
-                var head = Waiting.Peek();
+                var head = Waiting[0];
                 var yieldToVoice = head.Audible
                                    && DateTime.UtcNow - head.QueuedUtc < Patience
                                    && SpeechBusy?.Invoke() == true;
-                if (DateTime.UtcNow >= _freeAtUtc && !yieldToVoice)
+                if (DateTime.UtcNow >= (head.Next ? _endsAtUtc : _freeAtUtc) && !yieldToVoice)
                 {
-                    next = Waiting.Dequeue();
+                    next = head;
+                    Waiting.RemoveAt(0);
                     // The next alert waits out the gap; the chat voice only waits for this one to finish.
-                    _freeAtUtc = DateTime.UtcNow + next.Length + Gap;
+                    _endsAtUtc = DateTime.UtcNow + next.Length;
+                    _freeAtUtc = _endsAtUtc + Gap;
                 }
             }
 
@@ -155,6 +173,10 @@ namespace GameTracker.Services
                 _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
                 _timer.Tick += (_, _) => Pump();
             }
+            // One that cut in line shouldn't lose a fifth of a second to the clock.
+            bool cutIn;
+            lock (Gate) cutIn = Waiting.Count > 0 && Waiting[0].Next;
+            _timer.Interval = TimeSpan.FromMilliseconds(cutIn ? 30 : 200);
             _timer.Start();
         }
 

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace GameTracker.Models
 {
     /// <summary>A chat command wired to a sound file the streamer plays as an alert.</summary>
@@ -11,5 +13,13 @@ namespace GameTracker.Models
         // message, not just as the first word. Matches whole words only, so an alert
         // on "right" triggers on "you're right" but not on "bright".
         public bool MatchAnywhere { get; set; } = false;
+
+        // Up to five phrases and five files: the first of each is above, the rest are here.
+        public List<string> MorePhrases { get; set; } = new();
+        public List<string> MoreSounds { get; set; } = new();
+        public bool MediaInOrder { get; set; } = false;       // false = a random file, true = the next one each time
+
+        [Newtonsoft.Json.JsonIgnore]
+        public List<string> Phrases => Services.RedeemMedia.All(Command, MorePhrases);
     }
 }

@@ -51,46 +51,49 @@ namespace GameTracker.Services.Chat
                 try
                 {
                     ws = new ClientWebSocket();
-                    StatusChanged?.Invoke("Connecting…");
+                    Say(ct, "Connecting…");
                     // Documented "read chat" method: join the session listening on channel 4.
                     // The URL alone subscribes us; no extra join frame is needed (and sending
                     // one without an "in" channel can drop the channel-4 subscription).
                     await ws.ConnectAsync(
                         new Uri($"wss://io.socialstream.ninja/join/{_session}/4"), ct);
 
+                    if (ct.IsCancellationRequested) break;
                     IsConnected = true;
-                    StatusChanged?.Invoke("Connected — waiting for chat");
+                    Say(ct, "Connected — waiting for chat");
 
                     var buffer = new byte[16384];
-                    var sb = new StringBuilder();
+                    var text = new Utf8Text();
                     while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                     {
                         var result = await ws.ReceiveAsync(buffer, ct);
                         if (result.MessageType == WebSocketMessageType.Close) break;
-                        sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
-                        if (result.EndOfMessage)
-                        {
-                            HandlePayload(sb.ToString());
-                            sb.Clear();
-                        }
+                        text.Add(buffer, result.Count, result.EndOfMessage);
+                        if (result.EndOfMessage) HandlePayload(text.Take());
                     }
                 }
                 catch (OperationCanceledException) { }
-                catch (Exception ex) { StatusChanged?.Invoke("Reconnecting… " + ex.Message); }
+                catch (Exception ex) { Say(ct, "Reconnecting… " + ex.Message); }
                 finally
                 {
-                    IsConnected = false;
+                    if (Current(ct)) IsConnected = false;
                     try { ws?.Dispose(); } catch { }
                 }
 
                 if (_want && !ct.IsCancellationRequested)
                 {
-                    StatusChanged?.Invoke("Reconnecting…");
+                    Say(ct, "Reconnecting…");
                     try { await Task.Delay(1500, ct); } catch { }
                 }
             }
-            StatusChanged?.Invoke("Disconnected");
+            Say(ct, "Disconnected");
         }
+
+        // Connecting again starts a new loop while the old one is still winding down. Only the
+        // newest may say what state the connection is in, or the old one's goodbye shows a live
+        // connection as "Disconnected".
+        private bool Current(CancellationToken ct) => _cts is { } c && c.Token == ct;
+        private void Say(CancellationToken ct, string status) { if (Current(ct)) StatusChanged?.Invoke(status); }
 
         private void HandlePayload(string text)
         {
@@ -114,7 +117,7 @@ namespace GameTracker.Services.Chat
             if (msg == null) return;
 
             var name = ChatText.Plain((string?)msg["chatname"]);
-            var segments = ChatText.Parse((string?)msg["chatmessage"]);
+            var segments = ChatText.WithImage(ChatText.Parse((string?)msg["chatmessage"]), Str(msg, "contentimg"));
 
             // Twitch subs and gift subs first: SSN names a gift pack "giftpurchase" or
             // "subscription_gift", and the gift check below would take it for a TikTok-style

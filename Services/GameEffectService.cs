@@ -296,6 +296,9 @@ namespace GameTracker.Services
                 // the "$" address once chat had paid, so it's refused here instead.
                 if (poke.PicksSlot && ScriptVersion is > 0 and < 2) return FireResult.ScriptTooOld;
 
+                // Chat picked how much ("!heal 60").
+                if (EffectAmount.Take(ref extraArgs) is > 0 and var amount) poke = EffectAmount.With(poke, amount);
+
                 // A timer the game runs itself (King's Field's poison) lasts as long as the number
                 // written says, so a redeem's own length goes into that number instead.
                 if (poke.IsTimer && secondsOverride is > 0)
@@ -816,6 +819,15 @@ namespace GameTracker.Services
 
             lock (Gate)
             {
+                // BizHawk went away before collecting these, and is only back now: chat bought them
+                // for a moment that's long gone. Refund them rather than set them all off at once.
+                if (Pending.Count > 0 && DateTime.UtcNow - _lastPollUtc >= LostGrace)
+                {
+                    foreach (var c in Pending)
+                        if (OnFailed.Remove(c.Id, out var f)) turnedDown.Add((f.Tell, "the game wasn't running any more"));
+                    Pending.Clear();
+                }
+
                 _lastPollUtc = DateTime.UtcNow;
 
                 if (fields.TryGetValue("script", out var sv) && int.TryParse(sv, out var svi)) ScriptVersion = svi;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
@@ -65,6 +66,9 @@ namespace GameTracker.Services
                 PruneLocked();
                 _clips[id] = new Clip { Reader = reader, Out = output, PreparedUtc = DateTime.UtcNow };
             }
+            // Not only when the next video comes: the last one of the night would hold the speakers
+            // (and its file) until the app closed.
+            _ = Task.Delay(Unclaimed + TimeSpan.FromSeconds(1)).ContinueWith(_ => { lock (Gate) PruneLocked(); });
             return true;
         }
 

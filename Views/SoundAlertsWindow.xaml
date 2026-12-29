@@ -2,9 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:views="clr-namespace:GameTracker.Views"
         Title="Sound Alerts"
-        Width="640" Height="470"
-        MinWidth="560" MinHeight="360"
+        Width="720" Height="470"
+        MinWidth="640" MinHeight="360"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None" ResizeMode="CanResize"
         Icon="/iguana-eye.ico"
@@ -110,6 +111,7 @@
                 </StackPanel>
                 <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"
                            Text="If OBS captures the app with an Application Audio Capture source (used for the voice morph), alerts get picked up by that AND by Desktop Audio — so they play twice. Routing them to a separate device fixes it."/>
+                <views:ListSearch x:Name="AlertSearch" Hint="Search phrases and sound files…" Margin="0,10,0,0"/>
             </StackPanel>
 
             <!-- Column headers -->
@@ -143,16 +145,17 @@
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBox Grid.Column="0" Text="{Binding Command, UpdateSourceTrigger=PropertyChanged}"
                                          Style="{StaticResource InputBox}" Margin="0,0,6,0"
-                                         ToolTip="The chat command, e.g. !airhorn"/>
+                                         ToolTip="{Binding CommandTip}"/>
                                 <CheckBox Grid.Column="1" IsChecked="{Binding MatchAnywhere, Mode=TwoWay}"
                                           VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,6,0"
                                           ToolTip="Allow mid-sentence activation (no ! needed) for this alert"/>
-                                <TextBox Grid.Column="2" Text="{Binding FilePath}" IsReadOnly="True"
+                                <TextBox Grid.Column="2" Text="{Binding FileText, Mode=OneWay}" IsReadOnly="True"
                                          Style="{StaticResource InputBox}" Margin="0,0,6,0"
-                                         Foreground="{DynamicResource ThemeTextDim}" ToolTip="{Binding FilePath}"/>
+                                         Foreground="{DynamicResource ThemeTextDim}" ToolTip="{Binding FileTip}"/>
                                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"
                                             Margin="0,0,6,0">
                                     <TextBlock Text="&#128266;" FontSize="12" Foreground="{DynamicResource ThemeTextDim}"
@@ -163,9 +166,11 @@
                                 </StackPanel>
                                 <Button Grid.Column="4" Content="Browse" Tag="{Binding}" Click="Browse_Click"
                                         Style="{StaticResource SmallBtn}"/>
-                                <Button Grid.Column="5" Content="&#9654;" Tag="{Binding}" Click="Test_Click"
+                                <Button Grid.Column="5" Content="&#127922; More" Tag="{Binding}" Click="Media_Click"
+                                        Style="{StaticResource SmallBtn}" ToolTip="Up to 5 phrases and 5 sounds for this alert, played at random or in order"/>
+                                <Button Grid.Column="6" Content="&#9654;" Tag="{Binding}" Click="Test_Click"
                                         Style="{StaticResource SmallBtn}" ToolTip="Test play (at this volume)"/>
-                                <Button Grid.Column="6" Content="&#x2715;" Tag="{Binding}" Click="Remove_Click"
+                                <Button Grid.Column="7" Content="&#x2715;" Tag="{Binding}" Click="Remove_Click"
                                         Style="{StaticResource SmallBtn}" Margin="0" ToolTip="Remove"/>
                             </Grid>
                         </DataTemplate>

@@ -42,43 +42,46 @@ namespace GameTracker.Services.Chat
                 try
                 {
                     ws = new ClientWebSocket();
-                    StatusChanged?.Invoke("Connecting…");
+                    Say(ct, "Connecting…");
                     await ws.ConnectAsync(
                         new Uri($"wss://chat.api.restream.io/ws?accessToken={Uri.EscapeDataString(_token)}"), ct);
 
+                    if (ct.IsCancellationRequested) break;
                     IsConnected = true;
-                    StatusChanged?.Invoke("Connected");
+                    Say(ct, "Connected");
 
                     var buffer = new byte[16384];
-                    var sb = new StringBuilder();
+                    var text = new Utf8Text();
                     while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                     {
                         var result = await ws.ReceiveAsync(buffer, ct);
                         if (result.MessageType == WebSocketMessageType.Close) break;
-                        sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
-                        if (result.EndOfMessage)
-                        {
-                            Handle(sb.ToString());
-                            sb.Clear();
-                        }
+                        text.Add(buffer, result.Count, result.EndOfMessage);
+                        if (result.EndOfMessage) Handle(text.Take());
                     }
                 }
                 catch (OperationCanceledException) { }
-                catch (Exception ex) { StatusChanged?.Invoke("Error: " + ex.Message); }
+                catch (Exception ex) { Say(ct, "Error: " + ex.Message); }
                 finally
                 {
-                    IsConnected = false;
+                    if (Current(ct)) IsConnected = false;
                     try { ws?.Dispose(); } catch { }
                 }
 
                 if (_want && !ct.IsCancellationRequested)
                 {
-                    StatusChanged?.Invoke("Reconnecting…");
+                    Say(ct, "Reconnecting…");
                     try { await Task.Delay(2000, ct); } catch { }
                 }
             }
-            StatusChanged?.Invoke("Disconnected");
+            Say(ct, "Disconnected");
         }
+
+        // Connecting again starts a new loop while the old one is still winding down. Only the
+        // newest may say what state the connection is in, or the old one's goodbye shows a live
+        // connection as "Disconnected".
+        private bool Current(CancellationToken ct) => _cts is { } c && c.Token == ct;
+        private void Say(CancellationToken ct, string status) { if (Current(ct)) StatusChanged?.Invoke(status); }
 
         private void Handle(string text)
         {

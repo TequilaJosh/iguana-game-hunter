@@ -24,6 +24,7 @@ namespace GameTracker.Services
         private static WasapiCapture? _capture;
         private static WasapiOut? _out;
         private static BufferedWaveProvider? _buf;
+        private static MMDevice? _mic, _spk;        // held while they're in use, let go with the rest
         private static int _channels = 1;
         private static volatile Chain? _chain;      // null = dry passthrough
         private static Timer? _revert;
@@ -102,9 +103,7 @@ namespace GameTracker.Services
         {
             try
             {
-                using var e = new MMDeviceEnumerator();
-                return e.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active)
-                        .Select(d => d.FriendlyName).ToList();
+                return AudioDevices.Names(DataFlow.Capture);
             }
             catch { return new List<string>(); }
         }
@@ -113,18 +112,15 @@ namespace GameTracker.Services
         {
             try
             {
-                using var e = new MMDeviceEnumerator();
-                return e.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                        .Select(d => d.FriendlyName).ToList();
+                return AudioDevices.Names(DataFlow.Render);
             }
             catch { return new List<string>(); }
         }
 
         private static MMDevice? Find(DataFlow flow, string name)
         {
-            var e = new MMDeviceEnumerator();
-            var all = e.EnumerateAudioEndPoints(flow, DeviceState.Active);
-            var match = all.FirstOrDefault(d => d.FriendlyName == name);
+            using var e = new MMDeviceEnumerator();
+            var match = AudioDevices.Named(e, flow, name);
             if (match != null) return match;
             try
             {
@@ -173,14 +169,16 @@ namespace GameTracker.Services
         {
             lock (Gate)
             {
+                // Switched off while the watchdog was on its way here: leave the mic alone.
+                if (!_desired) return false;
                 StopCore();
                 _lastStartUtc = DateTime.UtcNow;
                 try
                 {
                     bool silent = s.OutputDevice == NoneOutput;
-                    var mic = Find(DataFlow.Capture, s.InputDevice);
-                    var spk = silent ? null : Find(DataFlow.Render, s.OutputDevice);
-                    if (mic == null || (!silent && spk == null)) { LastError = "No audio device found."; return false; }
+                    var mic = _mic = Find(DataFlow.Capture, s.InputDevice);
+                    var spk = _spk = silent ? null : Find(DataFlow.Render, s.OutputDevice);
+                    if (mic == null || (!silent && spk == null)) { StopCore(); LastError = "No audio device found."; return false; }
 
                     _capture = new WasapiCapture(mic, true, 20);
                     _channels = _capture.WaveFormat.Channels;
@@ -208,6 +206,8 @@ namespace GameTracker.Services
                     _faulted = false;
                     IsRunning = true;
                     LastError = string.Empty;
+                    // Voices chat paid for carry on over a restart, on the new device's sample rate.
+                    lock (MorphGate) if (_active.Count > 0) RebuildLocked();
                     return true;
                 }
                 catch (Exception ex)
@@ -257,35 +257,32 @@ namespace GameTracker.Services
         {
             _desired = false;
             lock (Gate) StopCore();
+            // Off for good, not just restarting: no voice is on any more, and the overlay's
+            // countdown for one goes too.
+            ClearMorph(broadcast: _activeName.Length > 0);
         }
 
         // Tear down the device chain. Unsubscribes the fault handlers FIRST so our own stop
         // doesn't look like a failure to the watchdog. Does not change _desired.
         private static void StopCore()
         {
-            try
+            if (_capture != null)
             {
-                if (_capture != null)
-                {
-                    _capture.DataAvailable -= OnAudio;
-                    _capture.RecordingStopped -= OnRecordingStopped;
-                    _capture.StopRecording();
-                    _capture.Dispose();
-                }
+                _capture.DataAvailable -= OnAudio;
+                _capture.RecordingStopped -= OnRecordingStopped;
+                // One at a time: a mic that was unplugged can fail to stop, and must still be let go.
+                try { _capture.StopRecording(); } catch { }
+                try { _capture.Dispose(); } catch { }
             }
-            catch { }
-            try
+            if (_out != null)
             {
-                if (_out != null)
-                {
-                    _out.PlaybackStopped -= OnPlaybackStopped;
-                    _out.Dispose();
-                }
+                _out.PlaybackStopped -= OnPlaybackStopped;
+                try { _out.Dispose(); } catch { }
             }
-            catch { }
-            _capture = null; _out = null; _buf = null;
+            try { _mic?.Dispose(); } catch { }
+            try { _spk?.Dispose(); } catch { }
+            _capture = null; _out = null; _buf = null; _mic = null; _spk = null;
             IsRunning = false;
-            ClearMorph(broadcast: false);
         }
 
         // ---- morph activation ----

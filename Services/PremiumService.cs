@@ -44,10 +44,14 @@ namespace GameTracker.Services
             try
             {
                 _store = File.Exists(FilePath)
-                    ? JsonConvert.DeserializeObject<Store>(File.ReadAllText(FilePath)) ?? new Store()
+                    ? JsonConvert.DeserializeObject<Store>(SafeFile.Read(FilePath)) ?? new Store()
                     : new Store();
             }
-            catch { _store = new Store(); }
+            catch
+            {
+                SafeFile.SetAside(FilePath);   // unreadable: these were paid for, so never just save over them
+                _store = new Store();
+            }
             _store.Balances ??= new();
             _store.Carry ??= new();
             _store.Paid ??= new();
@@ -157,12 +161,7 @@ namespace GameTracker.Services
             {
                 lock (Gate)
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                    // Write beside it and swap in, so a crash mid-write can't eat paid-for balances.
-                    var tmp = FilePath + ".tmp";
-                    File.WriteAllText(tmp, JsonConvert.SerializeObject(Load(), Formatting.Indented));
-                    if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
-                    else File.Move(tmp, FilePath);
+                    SafeFile.Write(FilePath, JsonConvert.SerializeObject(Load(), Formatting.Indented));
                 }
             }
             catch { /* best-effort, like points */ }

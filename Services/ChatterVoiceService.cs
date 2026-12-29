@@ -34,11 +34,11 @@ namespace GameTracker.Services
             try
             {
                 _map = File.Exists(File_)
-                    ? JsonConvert.DeserializeObject<Dictionary<string, Stored>>(File.ReadAllText(File_))
+                    ? JsonConvert.DeserializeObject<Dictionary<string, Stored>>(SafeFile.Read(File_))
                       ?? new Dictionary<string, Stored>()
                     : new Dictionary<string, Stored>();
             }
-            catch { _map = new Dictionary<string, Stored>(); }
+            catch { SafeFile.SetAside(File_); _map = new Dictionary<string, Stored>(); }
             _map = PointsService.JoinSpellings(_map, (a, _) => a);   // the first voice they had
             return _map;
         }
@@ -63,8 +63,7 @@ namespace GameTracker.Services
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(File_)!);
-                File.WriteAllText(File_, JsonConvert.SerializeObject(_map, Formatting.Indented));
+                SafeFile.Write(File_, JsonConvert.SerializeObject(_map, Formatting.Indented));
             }
             catch { /* best-effort */ }
         }

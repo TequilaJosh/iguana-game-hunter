@@ -43,6 +43,14 @@ namespace GameTracker.Services.Native
 
         private RemoteProcess(IntPtr h, int pid, string name) { _h = h; Pid = pid; Name = name; }
 
+        /// <summary>Is a program by this name running? Asked every few seconds, so nothing is left open.</summary>
+        public static bool IsRunning(string name)
+        {
+            var found = Process.GetProcessesByName(name);
+            foreach (var p in found) p.Dispose();
+            return found.Length > 0;
+        }
+
         /// <summary>Open a running program by its process id, or null if Windows won't let us.</summary>
         public static RemoteProcess? Open(Process p)
         {

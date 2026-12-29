@@ -41,13 +41,20 @@ namespace GameTracker.Services
                     zip.CreateEntryFromFile(file, Path.GetFileName(file));
 
             using var src = ZipFile.OpenRead(zipPath);
-            foreach (var entry in src.Entries)
+            // From here until the restart nothing else may save: the windows write their points,
+            // games and settings as they close, and those are the ones being replaced.
+            SafeFile.Frozen = true;
+            try
             {
-                // Only accept flat .json entries — nothing outside the data folder.
-                if (!entry.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
-                if (entry.Name != entry.FullName) continue;
-                entry.ExtractToFile(Path.Combine(DataDir, entry.Name), overwrite: true);
+                foreach (var entry in src.Entries)
+                {
+                    // Only accept flat .json entries — nothing outside the data folder.
+                    if (!entry.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (entry.Name != entry.FullName) continue;
+                    entry.ExtractToFile(Path.Combine(DataDir, entry.Name), overwrite: true);
+                }
             }
+            catch { SafeFile.Frozen = false; throw; }   // no restart: carry on as before
             return safety;
         }
 

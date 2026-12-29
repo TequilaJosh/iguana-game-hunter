@@ -23,6 +23,18 @@ namespace GameTracker.Models
         // hit that the chatter can't afford stays silent instead of nagging them.
         public bool MatchAnywhere { get; set; } = false;
 
+        // Up to five of each (RedeemMedia.Max): the first is Command / SoundPath / VideoPath above,
+        // the rest are here. Any of the phrases sets the redeem off, once per message.
+        public List<string> MorePhrases { get; set; } = new();
+        public List<string> MoreSounds { get; set; } = new();
+        public List<string> MoreVideos { get; set; } = new();
+
+        // With several files: false = a random one each time, true = the next one each time.
+        public bool MediaInOrder { get; set; } = false;
+
+        [Newtonsoft.Json.JsonIgnore]
+        public List<string> Phrases => Services.RedeemMedia.All(Command, MorePhrases);
+
         // Reach into the game itself (BizHawk): the id of a catalog effect, or of a memory
         // poke set up against a ROM. Empty = this redeem doesn't touch the game.
         public string GameEffect { get; set; } = string.Empty;

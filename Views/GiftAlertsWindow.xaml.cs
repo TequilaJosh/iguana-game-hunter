@@ -12,6 +12,7 @@ namespace GameTracker.Views
     public partial class GiftAlertsWindow : Window
     {
         private readonly ObservableCollection<TierItem> _items = new();
+        private readonly ObservableCollection<TierItem> _youtube = new();
         private readonly SoundService _tester = new();
         private readonly ChatFeatureSettings _features;
 
@@ -29,6 +30,48 @@ namespace GameTracker.Views
                     Volume = t.Volume, Effect = t.Effect ?? string.Empty,
                 });
             TierList.ItemsSource = _items;
+            _youtube.Add(YouTubeItem(_features.SuperChatAlert ??= new() { Name = "Super Chat" }, superChat: true));
+            _youtube.Add(YouTubeItem(_features.MemberAlert ??= new() { Name = "New or gifted member" }, superChat: false));
+            YouTubeList.ItemsSource = _youtube;
+        }
+
+        private static TierItem YouTubeItem(CoinAlertTier t, bool superChat) => new()
+        {
+            Name = superChat ? "Super Chat" : "New or gifted member", IsSuperChat = superChat,
+            SoundPath = t.SoundPath ?? string.Empty, Volume = t.Volume, Effect = t.Effect ?? string.Empty,
+            Effects = new()
+            {
+                new(string.Empty, superChat ? "same as the tiers" : "none"), new("confetti", "confetti"),
+                new("fireworks", "fireworks"), new("shake", "shake"),
+            },
+        };
+
+        private void ClearSound_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is TierItem item) item.SoundPath = string.Empty;
+        }
+
+        // Plays what a real one would, with what's in the window now.
+        private void TestYouTube_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.Tag is not TierItem item) return;
+            var (sound, vol, effect) = (item.SoundPath, item.Volume, item.Effect);
+            if (item.IsSuperChat)
+            {
+                var tier = _items.Where(i => i.MinCoins <= 5).OrderByDescending(i => i.MinCoins).FirstOrDefault();
+                if (string.IsNullOrWhiteSpace(sound) && tier != null) (sound, vol) = (tier.SoundPath, tier.Volume);
+                if (string.IsNullOrWhiteSpace(effect)) effect = tier?.Effect ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(sound) && string.IsNullOrWhiteSpace(effect)) effect = "confetti";
+            }
+            if (EnabledChk.IsChecked == true)
+            {
+                if (!string.IsNullOrWhiteSpace(sound)) _tester.Play(sound, vol, msg => Dispatcher.Invoke(() => TestStatus.Text = msg));
+                if (!string.IsNullOrWhiteSpace(effect)) OverlayServer.TriggerEffect(effect);
+            }
+            var text = item.IsSuperChat ? "TestFan sent a $5.00 Super Chat" : "TestFan became a member ⭐";
+            OverlayServer.PushActivity(item.IsSuperChat ? "gift" : "sub", "TestFan", text, "youtube", item.IsSuperChat ? 5 : 0);
+            OverlayServer.Toast(text);
+            SetTestStatus(item.IsSuperChat ? "Super Chat" : "member");
         }
 
         private void Add_Click(object sender, RoutedEventArgs e) =>
@@ -120,6 +163,11 @@ namespace GameTracker.Views
                 })
                 .OrderBy(t => t.MinCoins)
                 .ToList();
+            foreach (var y in _youtube)
+            {
+                var a = y.IsSuperChat ? _features.SuperChatAlert : _features.MemberAlert;
+                (a.SoundPath, a.Volume, a.Effect) = ((y.SoundPath ?? string.Empty).Trim(), y.Volume, y.Effect ?? string.Empty);
+            }
             SettingsService.SaveChatFeatures(_features);
             ChatWindow.Current?.ReloadFeatures();
             DialogResult = true;
@@ -134,6 +182,9 @@ namespace GameTracker.Views
             private string _soundPath = string.Empty;
             private double _volume = 1.0;
             private string _effect = string.Empty;
+
+            public bool IsSuperChat { get; init; }
+            public System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>> Effects { get; init; } = new();
 
             public string Name { get => _name; set { _name = value; OnChanged(nameof(Name)); } }
             public int MinCoins { get => _minCoins; set { _minCoins = value; OnChanged(nameof(MinCoins)); } }

@@ -801,10 +801,10 @@ namespace GameTracker.Views
         private void Save_Click(object sender, RoutedEventArgs e)
         {
             // Two effects on one command can't both be bought; say which before saving.
-            var clash = Clash();
+            var clash = ClashText();
             if (clash != null)
             {
-                FooterHint.Text = $"{clash.Key} is used by {string.Join(" and ", clash.Select(r => r.Label))} — give one another command.";
+                FooterHint.Text = clash;
                 return;
             }
 
@@ -813,6 +813,16 @@ namespace GameTracker.Views
             GameEffectService.ReloadSettings();
             _decided = true;
             DialogResult = true;
+        }
+
+        /// <summary>What to tell the streamer about two effects on one command, or one on the built-in !chaos. Null when fine.</summary>
+        private string? ClashText()
+        {
+            if (Clash() is { } clash)
+                return $"{clash.Key} is used by {string.Join(" and ", clash.Select(r => r.Label))} — give one another command.";
+            var taken = _rows.FirstOrDefault(r => r.Enabled && RedeemMedia.All(NormalizeCommand(r.Command, r.DefaultCommand), r.MorePhrases.Prepend(r.Second))
+                                                                         .Contains(ChaosRedeem.Command, StringComparer.OrdinalIgnoreCase));
+            return taken == null ? null : $"{ChaosRedeem.Command} is built in, so {taken.Label} needs another command.";
         }
 
         /// <summary>Two enabled effects on one command, or null. Save won't go ahead with one.</summary>
@@ -847,10 +857,10 @@ namespace GameTracker.Views
                                          MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (answer == MessageBoxResult.Cancel) { e.Cancel = true; return; }
             if (answer != MessageBoxResult.Yes) return;
-            var clash = Clash();
+            var clash = ClashText();
             if (clash != null)
             {
-                FooterHint.Text = $"{clash.Key} is used by {string.Join(" and ", clash.Select(r => r.Label))} — give one another command.";
+                FooterHint.Text = clash;
                 e.Cancel = true;
                 return;
             }

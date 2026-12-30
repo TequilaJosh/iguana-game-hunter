@@ -406,7 +406,9 @@ namespace GameTracker.Views
 
             // Sound alerts: if the first word matches a configured command, it takes its turn in
             // the alert line, so it never plays over a redeem or a gift alert.
-            var soundHit = _sound.Match(text);
+            // (Not for "!chaos": that's built in, so a sound on the same word doesn't answer it too.)
+            bool chaos = GameEffectService.Settings.Enabled && ChaosRedeem.Typed(InvisibleChars.Replace(text, string.Empty));
+            var soundHit = chaos ? null : _sound.Match(text);
             // The global redeem cooldown covers sound alerts too; a sound that's cooling down just
             // doesn't play (they're free, so there's nothing to tell anyone).
             if (soundHit != null && !_features.IsFreeUser(m.User) && !RedeemCooldown.TryTake(out _, out _))
@@ -448,6 +450,14 @@ namespace GameTracker.Views
                 !string.IsNullOrWhiteSpace(_features.BotIngestToken))
             {
                 _ = ForwardGameCommand(m, text.TrimStart());
+                return;
+            }
+
+            // "!chaos" -> 100 gems for something at random in the open game. Built in, so it comes
+            // before any redeem or effect set up on the same word.
+            if (chaos)
+            {
+                BuyChaos(m);
                 return;
             }
 
@@ -631,7 +641,7 @@ namespace GameTracker.Views
             bool room = AlertQueue.HasRoom;
             if (!room && string.IsNullOrWhiteSpace(r.GameEffect))
             {
-                if (!midSentence) SendChatReply($"@{m.User} too many redeems are waiting to play, try {r.Command.Trim()} again in a bit", m.Platform);
+                if (!midSentence) Refuse($"@{m.User} too many redeems are waiting to play, try {r.Command.Trim()} again in a bit", m.Platform);
                 return;
             }
             // On the never-charge list (Chat Features): the redeem goes ahead as normal, nothing is taken.
@@ -642,7 +652,7 @@ namespace GameTracker.Views
             var cdTicket = DateTime.MaxValue;   // MaxValue: nothing taken, so nothing to give back
             if (!free && !RedeemCooldown.TryTake(out var cdLeft, out cdTicket))
             {
-                if (!midSentence) SendChatReply($"@{m.User} redeems are cooling down — try again in {cdLeft}s", m.Platform);
+                if (!midSentence) Refuse($"@{m.User} redeems are cooling down — try again in {cdLeft}s", m.Platform);
                 return;
             }
             void GiveCooldownBack() { if (cdTicket != DateTime.MaxValue) RedeemCooldown.GiveBack(cdTicket); }
@@ -730,7 +740,7 @@ namespace GameTracker.Views
                             why += " — points refunded";
                         }
                     }
-                    if (!quiet) SendChatReply($"@{user} {why}", platform);
+                    if (!quiet) Refuse($"@{user} {why}", platform);
                     return gameOnly;
                 }
 
@@ -749,7 +759,7 @@ namespace GameTracker.Views
                 if (outcome == GameEffectService.FireResult.Fired) Announce();
                 else if (outcome == GameEffectService.FireResult.Queued)
                 {
-                    if (!midSentence) SendChatReply($"@{user} ⏳ {what} is in line — #{place}, it starts when there's room", platform);
+                    if (!midSentence) Refuse($"@{user} ⏳ {what} is in line — #{place}, it starts when there's room", platform);
                 }
                 else if (Missed(outcome, quiet: midSentence)) { GiveCooldownBack(); return; }
 
@@ -789,7 +799,10 @@ namespace GameTracker.Views
             if (IsElsewhere(m)) return;
             // TikFinity brings TikTok's gifts, subs and follows itself: SSN's copy of the same one
             // would show, count and pay it twice.
-            if (m.Via == "ssn" && m.Platform == "tiktok" && _tikfinity.IsLive) return;
+            // The direct TikTok connection does too, and the YouTube one brings Super Chats and memberships.
+            if (m.Via == "ssn" && m.Platform == "tiktok" && (_tikfinity.IsLive || _tiktok.IsLive)) return;
+            if (m.Via == "ssn" && IsYouTube(m) && _youtube.IsLive &&
+                (m.DonationUsd > 0 || m.EventKind == ChatEventKind.Subscribe)) return;
             var user = string.IsNullOrWhiteSpace(m.User) ? "Someone" : m.User;
             switch (m.EventKind)
             {
@@ -810,6 +823,8 @@ namespace GameTracker.Views
                     if (!m.HasSubDetails && m.Platform == "twitch" && _twitch.IsConnected) break;
                     StreamStatsService.CountSubscribe();
                     var subText = string.IsNullOrWhiteSpace(m.EventText) ? "subscribed" : m.EventText;
+                    if (_features.GiftAlertsEnabled && IsYouTube(m) && _features.MemberAlert is { } member)
+                        PlayAlert(member.SoundPath, member.Volume, member.Effect);
                     AnnounceEvent("sub", user, m.Platform, $"{user} {subText} ⭐" + PremiumSuffix(CreditPremiumForSub(m)),
                         0, toast: true);
                     break;
@@ -881,21 +896,34 @@ namespace GameTracker.Views
                                 "Type your channel here if that's wrong; other channels' chat can't set off effects.";
         }
 
+        private static bool IsYouTube(ChatMessage m) => m.Platform.StartsWith("youtube", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>In line with redeems and sound alerts, so an alert never lands on top of one.</summary>
+        private void PlayAlert(string? sound, double vol, string? effect)
+        {
+            if (string.IsNullOrWhiteSpace(sound) && string.IsNullOrWhiteSpace(effect)) return;
+            AlertQueue.Enqueue(AlertQueue.LengthOf(sound, null), () =>
+            {
+                if (!_sound.Muted && !string.IsNullOrWhiteSpace(sound)) _sound.Play(sound, vol);
+                if (!string.IsNullOrWhiteSpace(effect)) OverlayServer.TriggerEffect(effect);
+            }, audible: !string.IsNullOrWhiteSpace(sound));
+        }
+
         private void HandleGiftAlert(ChatMessage m, string user, long premium = 0)
         {
             var tier = PickCoinTier(m.CoinValue);
-            if (_features.GiftAlertsEnabled && tier != null &&
-                (!string.IsNullOrWhiteSpace(tier.SoundPath) || !string.IsNullOrWhiteSpace(tier.Effect)))
+            if (_features.GiftAlertsEnabled)
             {
-                // In line with redeems and sound alerts, so a gift never lands on top of one.
-                var sound = tier.SoundPath;
-                var vol = tier.Volume;
-                var effect = tier.Effect;
-                AlertQueue.Enqueue(AlertQueue.LengthOf(sound, null), () =>
+                var (sound, vol, effect) = (tier?.SoundPath, tier?.Volume ?? 1, tier?.Effect);
+                if (IsYouTube(m) && m.GiftName.Contains("Super", StringComparison.Ordinal))
                 {
-                    if (!_sound.Muted && !string.IsNullOrWhiteSpace(sound)) _sound.Play(sound, vol);
-                    if (!string.IsNullOrWhiteSpace(effect)) OverlayServer.TriggerEffect(effect);
-                }, audible: !string.IsNullOrWhiteSpace(sound));
+                    // Its own sound and effect, else the tier's. With neither set up it still gets some confetti.
+                    var own = _features.SuperChatAlert;
+                    if (!string.IsNullOrWhiteSpace(own?.SoundPath)) (sound, vol) = (own!.SoundPath, own.Volume);
+                    if (!string.IsNullOrWhiteSpace(own?.Effect)) effect = own!.Effect;
+                    else if (string.IsNullOrWhiteSpace(sound) && string.IsNullOrWhiteSpace(effect)) effect = "confetti";
+                }
+                PlayAlert(sound, vol, effect);
             }
             var label = string.IsNullOrWhiteSpace(m.GiftName) ? "a gift" : m.GiftName;
             var combo = m.Repeat > 1 ? $"{m.Repeat}× " : "";
@@ -933,7 +961,7 @@ namespace GameTracker.Views
         /// </summary>
         private string? LivePackEffects()
         {
-            if (!TavernLive()) return null;
+            if (!TavernLive() && !ChaosRedeem.ForSale(_features)) return null;
             var menu = TavernMenuService.Build(_features);
             static string Price(TavernMenuService.Item i) =>
                 (i.cur == "gems" ? $"💎{i.price}" : i.cur == "points" ? i.price.ToString() : "free") +
@@ -1029,7 +1057,7 @@ namespace GameTracker.Views
             var cdTicket = DateTime.MaxValue;
             if (!free && !RedeemCooldown.TryTake(out var cdLeft, out cdTicket))
             {
-                SendChatReply($"@{user} redeems are cooling down — try again in {cdLeft}s", m.Platform);
+                Refuse($"@{user} redeems are cooling down — try again in {cdLeft}s", m.Platform);
                 return;
             }
             void GiveCooldownBack() { if (cdTicket != DateTime.MaxValue) RedeemCooldown.GiveBack(cdTicket); }
@@ -1041,27 +1069,27 @@ namespace GameTracker.Views
             // isn't paying anyway, so it goes ahead for them.
             if (gemPrice && !_features.PremiumEnabled && !free)
             {
-                SendChatReply($"@{user} {what} is paid for in premium coins, and those aren't switched on.", m.Platform);
+                Refuse($"@{user} {what} is paid for in premium coins, and those aren't switched on.", m.Platform);
                 GiveCooldownBack();
                 return;
             }
             if (gems && !PremiumService.TrySpend(m.Platform, user, c.Price, $"bought {what} ({c.Command})"))
             {
                 var need = c.Price - PremiumService.Get(m.Platform, user);
-                SendChatReply($"@{user} you need {need} more {_features.PremiumName} 💎 for {c.Command}", m.Platform);
+                Refuse($"@{user} you need {need} more {_features.PremiumName} 💎 for {c.Command}", m.Platform);
                 GiveCooldownBack();
                 return;
             }
             if (points && !PointsService.TrySpend(m.Platform, user, c.Price))
             {
                 var need = c.Price - PointsService.Get(m.Platform, user);
-                SendChatReply($"@{user} you need {need} more {_features.PointsName} for {c.Command}", m.Platform);
+                Refuse($"@{user} you need {need} more {_features.PointsName} for {c.Command}", m.Platform);
                 GiveCooldownBack();
                 return;
             }
             if (gems) PremiumService.Save();
             if (points) PointsService.Save();
-            if (capped != null) SendChatReply(capped, m.Platform);
+            if (capped != null) Refuse(capped, m.Platform);
 
             var platform = m.Platform;
 
@@ -1083,7 +1111,7 @@ namespace GameTracker.Views
                     PointsService.Save();
                     why += " — points refunded";
                 }
-                SendChatReply($"@{user} {why}", platform);
+                Refuse($"@{user} {why}", platform);
             }
 
             void Started()
@@ -1116,6 +1144,85 @@ namespace GameTracker.Views
                 SendChatReply($"@{user} ⏳ {what} is in line — #{place}, it starts when there's room", platform);
             }
             else { Refund(result); GiveCooldownBack(); }
+        }
+
+        /// <summary>
+        /// "!chaos": 100 gems, always, for something at random in the open game. If a pick can't
+        /// happen it tries another, and if nothing can the gems go back.
+        /// </summary>
+        private void BuyChaos(ChatMessage m)
+        {
+            var user = m.User ?? string.Empty;
+            var platform = m.Platform;
+            var set = GameEffectService.Settings;
+            bool free = _features.IsFreeUser(user);
+
+            if (!_features.PremiumEnabled && !free)
+            {
+                Refuse($"@{user} {ChaosRedeem.Command} is paid for in premium coins, and those aren't switched on.", platform);
+                return;
+            }
+            if (!GameEffectService.HasGame)
+            {
+                Refuse($"@{user} {ChaosRedeem.Command} needs a game: {GameEffectService.Explain(
+                    GameEffectService.IsConnected ? GameEffectService.FireResult.NoGame : GameEffectService.FireResult.NotConnected, "chaos")}", platform);
+                return;
+            }
+            var pool = ChaosRedeem.Pool(set);
+            if (pool.Count == 0)
+            {
+                Refuse($"@{user} there's nothing for {ChaosRedeem.Command} to pick from in this game.", platform);
+                return;
+            }
+
+            var cdTicket = DateTime.MaxValue;
+            if (!free && !RedeemCooldown.TryTake(out var cdLeft, out cdTicket))
+            {
+                Refuse($"@{user} redeems are cooling down — try again in {cdLeft}s", platform);
+                return;
+            }
+            void GiveCooldownBack() { if (cdTicket != DateTime.MaxValue) RedeemCooldown.GiveBack(cdTicket); }
+
+            if (!free && !PremiumService.TrySpend(platform, user, ChaosRedeem.Price, $"bought {ChaosRedeem.Command}"))
+            {
+                var need = ChaosRedeem.Price - PremiumService.Get(platform, user);
+                Refuse($"@{user} you need {need} more {_features.PremiumName} 💎 for {ChaosRedeem.Command}", platform);
+                GiveCooldownBack();
+                return;
+            }
+            if (!free) PremiumService.Save();
+
+            new ChaosRedeem.Roll
+            {
+                User = user,
+                Post = a => Dispatcher.BeginInvoke(a),
+                Started = (pick, what) =>
+                {
+                    StreamStatsService.CountRedeem();
+                    PackAlerts.Enqueue(pick.Choice, _sound);   // the effect's own sound / video, if it has one
+                    OverlayServer.Toast($"🎲 {user} rolled chaos: {what}", confetti: false);
+                    OverlayServer.PushActivity("redeem", user, $"{user} rolled chaos: {what}", platform);
+                    if (GameEffectService.Settings.AnnounceInChat)
+                        SendChatReply($"🎲 @{user} rolled chaos and got {what}" +
+                                      (pick.Poke.DurationSeconds > 0 ? $" for {pick.Poke.DurationSeconds:0}s" : ""), platform);
+                },
+                Queued = (what, place) =>
+                {
+                    OverlayServer.Toast($"⏳ {user} rolled chaos: {what} (#{place} in line)", confetti: false);
+                    SendChatReply($"@{user} ⏳ chaos picked {what}. It's in line — #{place}, it starts when there's room", platform);
+                },
+                GaveUp = why =>
+                {
+                    if (!free)
+                    {
+                        PremiumService.Add(platform, user, ChaosRedeem.Price, $"refund {ChaosRedeem.Command}: {why}");
+                        PremiumService.Save();
+                        why += $" — {_features.PremiumName} refunded";
+                    }
+                    GiveCooldownBack();
+                    Refuse($"@{user} no chaos this time: {why}", platform);
+                },
+            }.Go(pool);
         }
 
         // ─── Premium coins: earned from subs, memberships, gift subs, bits, TikTok gifts and Super Chats ───
@@ -1300,7 +1407,8 @@ namespace GameTracker.Views
                     text = $"Commands: {balanceCmd} = your {pointsName} · " +
                            (_features.PremiumEnabled ? $"{PremiumBalanceCommand()} = your {_features.PremiumName} · " : "") +
                            (_features.LevelsEnabled ? $"{LevelCommand()} = your level · " : "") +
-                           (TavernLive() ? "!effects = what you can do to the game · " : "") +
+                           (ChaosRedeem.ForSale(_features) ? $"{ChaosRedeem.Command} = something random happens to the game ({ChaosRedeem.Price} {_features.PremiumName}) · " : "") +
+                           (TavernLive() || ChaosRedeem.ForSale(_features) ? "!effects = what you can do to the game · " : "") +
                            "!request <game> = suggest a game · !clipit = clip the stream · " +
                            "type the number (or !vote <#>) = vote in the poll · !roll 3d6 = roll dice · !ghhelp redeems = spendable rewards";
                     break;
@@ -1950,6 +2058,24 @@ namespace GameTracker.Views
             _ = ReplyOnTwitchAsync(text);
         }
 
+        /// <summary>
+        /// Why something someone asked for didn't happen (too few points, cooling down, refunded).
+        /// Said in their chat, or on the overlay when we can't write there (YouTube and TikTok
+        /// without SSN), so it never looks like nothing happened.
+        /// </summary>
+        private void Refuse(string text, string? platform)
+        {
+            if (CanReply(platform)) { SendChatReply(text, platform); return; }
+            if (!_features.ReplyInChat) return;   // replies are switched off
+            // One person hammering a command doesn't fill the screen.
+            var now = DateTime.UtcNow;
+            var who = platform + "|" + text.Split(' ')[0];
+            foreach (var k in _refusedAt.Where(x => now - x.Value > RefuseGap).Select(x => x.Key).ToList()) _refusedAt.Remove(k);
+            if (_refusedAt.TryAdd(who, now)) OverlayServer.Toast(text);
+        }
+        private readonly Dictionary<string, DateTime> _refusedAt = new();
+        private static readonly TimeSpan RefuseGap = TimeSpan.FromSeconds(4);
+
         private async System.Threading.Tasks.Task ReplyOnTwitchAsync(string text)
         {
             if (await _twitch.SendMessageAsync(text)) ShowSent(text);
@@ -2055,7 +2181,7 @@ namespace GameTracker.Views
         private async System.Threading.Tasks.Task ClipFromChat(ChatMessage m)
         {
             var why = await VoiceClipService.ClipForChatAsync(m.User ?? string.Empty);
-            if (why != null) SendChatReply($"@{m.User} {why}", m.Platform);
+            if (why != null) Refuse($"@{m.User} {why}", m.Platform);
         }
 
         // Post a clip to Discord (fire-and-forget). Prefers the companion bot's ingest
@@ -2367,7 +2493,7 @@ namespace GameTracker.Views
             TikTokKeyBox.Visibility = !finity && TikTokKeyBox.Password.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             TikTokKeyLink.IsEnabled = !finity;
             if (!Wanted(TikTokBtn))
-                TikTokStatus.Text = finity ? "TikTok — through the TikFinity app." : "TikTok — @username, chat only.";
+                TikTokStatus.Text = finity ? "TikTok — through the TikFinity app." : "TikTok — @username.";
         }
 
         private void TikTokKey_Click(object sender, RoutedEventArgs e)

@@ -577,7 +577,7 @@ namespace GameTracker.Services.Chat
 
         // Append raw event JSON to a capped debug log so real gift/follow/sub shapes can be verified.
         private static readonly object _dbgLock = new();
-        private static void EventDebug(JObject msg, ChatEventKind kind, string? note = null)
+        internal static void EventDebug(JObject msg, ChatEventKind kind, string? note = null)
         {
             try
             {

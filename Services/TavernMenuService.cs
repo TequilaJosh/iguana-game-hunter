@@ -323,7 +323,26 @@ namespace GameTracker.Services
 
             if (menu.ready && menu.gameItems.Count == 0 && menu.anyItems.Count == 0)
                 menu.hint = EmptyHint(set, mine.FirstOrDefault()?.Game, menu.game);
+            AddChaos(menu, f);
             return menu;
+        }
+
+        // !chaos goes first, in this game's own list if it has one. It's built in, so nothing else answers to it.
+        private static void AddChaos(Menu menu, ChatFeatureSettings f)
+        {
+            if (!menu.ready || !ChaosRedeem.ForSale(f)) return;
+            bool Same(string c) => string.Equals(c, ChaosRedeem.Command, StringComparison.OrdinalIgnoreCase);
+            foreach (var list in new[] { menu.gameItems, menu.anyItems })
+            {
+                list.RemoveAll(i => Same(i.cmd) && i.cmd2.Length == 0);
+                foreach (var i in list) { if (Same(i.cmd2)) i.cmd2 = string.Empty; if (Same(i.cmd)) (i.cmd, i.cmd2) = (i.cmd2, string.Empty); }
+            }
+            (menu.gameItems.Count > 0 || menu.anyItems.Count == 0 ? menu.gameItems : menu.anyItems).Insert(0, new Item
+            {
+                cmd = ChaosRedeem.Command, label = "Chaos", note = "Something at random. Anything in this game could happen.",
+                price = ChaosRedeem.Price, cur = "gems", cd = GameEffectService.CooldownWindow,
+                fired = ChaosRedeem.LastUtc is { } at ? new DateTimeOffset(at, TimeSpan.Zero).ToUnixTimeMilliseconds() : 0,
+            });
         }
 
         // Ready but nothing listed: say what to switch on, so an empty menu isn't a mystery.

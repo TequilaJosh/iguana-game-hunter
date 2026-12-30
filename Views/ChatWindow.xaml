@@ -197,7 +197,7 @@
                             <TextBlock Text="TT" Foreground="Black" FontSize="11" FontWeight="Bold"/>
                         </Border>
                         <TextBox x:Name="TikTokBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource ChanBox}"
-                                 Margin="0,0,6,0" ToolTip="Your TikTok @username. TikTok has no log in for apps like this, so chat is read, not sent"/>
+                                 Margin="0,0,6,0" ToolTip="Your TikTok @username. TikTok has no log in for apps like this, so it's read (chat, gifts, follows, subs), not written to"/>
                         <Button x:Name="TikTokBtn" Grid.Row="0" Grid.Column="2" Content="Connect"
                                 Style="{StaticResource ConnectBtn}" Click="TikTok_Click"/>
                         <CheckBox x:Name="TikFinityCheck" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,5,0,0"
@@ -209,7 +209,7 @@
                         <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" FontSize="11" Margin="0,3,0,0"
                                    Foreground="{DynamicResource ThemeTextFaint}" TextTrimming="CharacterEllipsis"
                                    ToolTip="{Binding Text, ElementName=TikTokStatus}">
-                            <Run x:Name="TikTokStatus" Text="TikTok — @username, chat only."/>
+                            <Run x:Name="TikTokStatus" Text="TikTok — @username."/>
                             <Hyperlink x:Name="TikTokKeyLink" Foreground="{DynamicResource ThemeAccent}" TextDecorations="Underline"
                                        Click="TikTokKey_Click" ToolTip="A shared key is built in. If TikTok often won't connect, a free key of your own from eulerstream.com has its own allowance">Use my own key</Hyperlink>
                         </TextBlock>

@@ -7,12 +7,13 @@ using System.Threading.Tasks;
 using GameTracker.Models;
 using TikTokLiveSharp.Client;
 using TikTokLiveSharp.Errors.Connections;
+using TikTokLiveSharp.Events;
 using TikChat = TikTokLiveSharp.Events.Chat;
 
 namespace GameTracker.Services.Chat
 {
     /// <summary>
-    /// Reads a TikTok LIVE stream's chat with only the streamer's @username, via the
+    /// Reads a TikTok LIVE stream's chat, gifts, subs, follows and shares with only the streamer's @username, via the
     /// TikTokLiveSharp client. TikTok's live socket is signed, so a (free) Euler Stream
     /// signing key is used when provided (set <see cref="SignApiKey"/> first) — without one
     /// the shared public signer is heavily rate-limited and often can't connect. This is an
@@ -25,6 +26,8 @@ namespace GameTracker.Services.Chat
     {
         public string Name => "TikTok";
         public bool IsConnected { get; private set; }
+        /// <summary>It's in the live and hearing it, not just waiting for one.</summary>
+        public bool IsLive { get; private set; }
 
         /// <summary>Euler Stream signing API key (optional but strongly recommended).</summary>
         public string SignApiKey { get; set; } = string.Empty;
@@ -67,6 +70,7 @@ namespace GameTracker.Services.Chat
             void Say(string status) { if (!stop.IsCancellationRequested) StatusChanged?.Invoke(status); }
 
             var seen = new Seen();
+            var events = new TikTokEvents();
             bool useOwn = ownKey.Length > 0;
             int failures = 0;
             while (!stop.IsCancellationRequested)
@@ -76,7 +80,7 @@ namespace GameTracker.Services.Chat
                 {
                     // The streamer's own key has its own allowance; the one built in is shared by everyone.
                     var key = useOwn ? ownKey : ChatKeys.TikTokSignKey.Length > 0 ? ChatKeys.TikTokSignKey : null;
-                    var (lasted, ended) = await Session(user, key, seen, Say, stop);
+                    var (lasted, ended) = await Session(user, key, seen, events, Say, stop);
                     if (stop.IsCancellationRequested) return;
                     seen.Joined = true;
                     // Every connection uses some of the key's allowance: one that keeps dropping waits longer each time.
@@ -138,7 +142,7 @@ namespace GameTracker.Services.Chat
         }
 
         /// <summary>One connection, from start to end. Throws if it never got in.</summary>
-        private async Task<(TimeSpan lasted, bool ended)> Session(string user, string? key, Seen seen, Action<string> say, CancellationToken stop)
+        private async Task<(TimeSpan lasted, bool ended)> Session(string user, string? key, Seen seen, TikTokEvents events, Action<string> say, CancellationToken stop)
         {
             if (await IsOver(user, stop)) throw new LiveNotFoundException("not live");
             using var own = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -158,22 +162,40 @@ namespace GameTracker.Services.Chat
                 // What arrives while connecting is chat from before, up to an hour of it.
                 if (!stop.IsCancellationRequested && seen.IsNew(chat, old: !live)) Emit(chat);
             };
+            // The same goes for these: only what's new, or what a dropped connection missed.
+            void Event(AMessageData? e, Func<ChatMessage?> read)
+            {
+                Heard();
+                try { if (!stop.IsCancellationRequested && seen.IsNew(e, old: !live) && read() is { } m) Raise(m); }
+                catch { /* skip a malformed event */ }
+            }
+            client.OnGiftMessage += (_, g) => Event(g, () => events.Gift(g, DateTime.UtcNow));
+            client.OnSubscribe += (_, s) => Event(s, () => events.Sub(s, DateTime.UtcNow));
+            client.OnSubNotify += (_, s) => Event(s, () => events.Sub(s, DateTime.UtcNow));
+            client.OnFollow += (_, f) => Event(f, () => events.Follow(f));
+            client.OnShare += (_, s) => Event(s, () => events.Share(s, DateTime.UtcNow));
 
             try
             {
                 var room = await client.Start(own.Token, null, false);
                 stop.ThrowIfCancellationRequested();
                 if (string.IsNullOrEmpty(room)) throw new InvalidOperationException("couldn't connect.");
-                live = true;
+                live = IsLive = true;
                 Heard();
                 var since = Environment.TickCount64;
                 say("Connected — @" + user);
                 while (!ended && !dropped && client.Connected && Environment.TickCount64 - Interlocked.Read(ref heard) < Quiet.TotalMilliseconds)
+                {
                     await Task.Delay(1000, stop);
+                    foreach (var m in events.Due(DateTime.UtcNow)) Raise(m);
+                }
                 return (TimeSpan.FromMilliseconds(Environment.TickCount64 - since), ended);
             }
             finally
             {
+                if (live && !stop.IsCancellationRequested) foreach (var m in events.Due(DateTime.UtcNow, all: ended)) Raise(m);
+                // (Stopped from outside: DisconnectAsync has cleared it, and a new connection may have set it since.)
+                if (!stop.IsCancellationRequested) IsLive = false;
                 try { own.Cancel(); } catch { }
                 try { await client.Stop().WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
             }
@@ -184,12 +206,12 @@ namespace GameTracker.Services.Chat
         {
             private readonly HashSet<long> _ids = new();
             private readonly Queue<long> _order = new();
-            private long _newest;
+            private readonly Dictionary<Type, long> _newest = new();
 
             /// <summary>We've been in, or watched it go live, so older chat we haven't seen is chat we missed.</summary>
             public bool Joined;
 
-            public bool IsNew(TikChat? chat, bool old)
+            public bool IsNew(AMessageData? chat, bool old)
             {
                 if (chat == null) return false;
                 lock (_ids)
@@ -198,8 +220,9 @@ namespace GameTracker.Services.Chat
                     if (chat.MessageId != 0) _order.Enqueue(chat.MessageId);
                     if (_order.Count > 2000) _ids.Remove(_order.Dequeue());
                     // Compared with TikTok's own times only: this PC's clock may be off.
-                    bool missed = Joined && chat.TimeStamp >= _newest;
-                    _newest = Math.Max(_newest, chat.TimeStamp);
+                    var newest = _newest.TryGetValue(chat.GetType(), out var t) ? t : 0;
+                    bool missed = Joined && chat.TimeStamp >= newest;
+                    _newest[chat.GetType()] = Math.Max(newest, chat.TimeStamp);
                     return !old || missed;
                 }
             }
@@ -210,12 +233,20 @@ namespace GameTracker.Services.Chat
         private static bool NoSuchPage(Exception ex) => ex.Message.Contains("country", StringComparison.OrdinalIgnoreCase);
         private static bool KeyRefused(Exception ex) => ex.Message.Contains("[401]") || ex.Message.Contains("[403]");
 
+        private void Raise(ChatMessage m)
+        {
+            SocialStreamConnector.EventDebug(new Newtonsoft.Json.Linq.JObject
+            {
+                ["direct"] = "tiktok", ["user"] = m.User, ["gift"] = m.GiftName, ["repeat"] = m.Repeat, ["coins"] = m.CoinValue, ["id"] = m.SourceId,
+            }, m.EventKind, m.EventText);
+            MessageReceived?.Invoke(m);
+        }
+
         private void Emit(TikChat chat)
         {
             try
             {
-                var user = chat?.Sender?.NickName;
-                if (string.IsNullOrEmpty(user)) user = chat?.Sender?.UniqueId;
+                var user = TikTokEvents.NameOf(chat?.Sender);
                 var text = chat?.Message ?? string.Empty;
                 if (string.IsNullOrEmpty(user)) return;
 
@@ -228,7 +259,7 @@ namespace GameTracker.Services.Chat
 
         public Task DisconnectAsync()
         {
-            IsConnected = false;
+            IsConnected = IsLive = false;
             var old = _cts;
             _cts = null;
             if (old != null)

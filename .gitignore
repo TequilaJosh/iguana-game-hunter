@@ -23,3 +23,13 @@ discord-bot/data/
 
 # YouTube sign-in and TikTok keys, built into the app (never commit: this repo is public)
 chat-keys.json
+
+
+# Local only: tool settings, research, samples and guides
+.claude/
+research/
+examples/
+/*.pdf
+
+# Palworld effects, still being tested
+Services/Native/PalworldNative.cs

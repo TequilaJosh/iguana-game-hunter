@@ -268,9 +268,11 @@ namespace GameTracker.Services
 
         // behindLine: someone is already waiting, so a new timed buy counts as "no room" and
         // joins the back of the line instead of jumping it.
+        // evenIfOff: !chaos picks from everything, so an effect's own switch doesn't stop it. The
+        // master switch and "Allow the rough ones" still do.
         private static FireResult FireCore(string effectId, string? user, double? secondsOverride,
                                            string? extraArgs, bool ignoreCooldown, bool test, bool behindLine,
-                                           Action<string>? failed = null)
+                                           Action<string>? failed = null, bool evenIfOff = false)
         {
             if (test) ignoreCooldown = true;
             var set = Settings;
@@ -290,7 +292,7 @@ namespace GameTracker.Services
                 // the poke's own switch does, as it always has.
                 var choice = StoredPackChoice(effectId);
                 var on = choice?.Enabled ?? poke.Enabled;
-                if (!on && !test) return FireResult.EffectOff;
+                if (!on && !test && !evenIfOff) return FireResult.EffectOff;
 
                 // Picking a slot came with script version 2. An older copy would only fail on
                 // the "$" address once chat had paid, so it's refused here instead.
@@ -315,7 +317,7 @@ namespace GameTracker.Services
 
             var opt = set.Options.FirstOrDefault(o =>
                 string.Equals(o.Id, effectId, StringComparison.OrdinalIgnoreCase));
-            if (def != null && opt is { Enabled: false } && !test) return FireResult.EffectOff;
+            if (def != null && opt is { Enabled: false } && !test && !evenIfOff) return FireResult.EffectOff;
             if (def is { Destructive: true } && !set.AllowDestructive) return FireResult.NeedsDestructive;
 
             // The streamer's own hotkey isn't chat: it doesn't queue behind a cooldown that
@@ -390,6 +392,8 @@ namespace GameTracker.Services
             internal Action<FireResult>? Done { get; init; }
             /// <summary>Told why if it did start but the game then turned it down (refund).</summary>
             internal Action<string>? Failed { get; init; }
+            /// <summary>Goes ahead though the effect is switched off (!chaos).</summary>
+            internal bool EvenIfOff { get; init; }
         }
 
         private static readonly List<QueuedBuy> Waiting = new();
@@ -414,15 +418,16 @@ namespace GameTracker.Services
         /// refunds then. <paramref name="position"/> is its place in line (1 = next).
         /// <paramref name="failed"/> is called with the reason when the effect was sent but the
         /// game turned it down ("not during a battle"): that's refunded too.
+        /// <paramref name="evenIfOff"/>: go ahead though this effect is switched off (!chaos).
         /// </summary>
         public static FireResult FireOrQueue(string effectId, string? user, double? secondsOverride,
                                              string? extraArgs, string label, Action<FireResult> done, out int position,
-                                             Action<string>? failed = null)
+                                             Action<string>? failed = null, bool evenIfOff = false)
         {
             position = 0;
             // The chat window has already held this buy to the global cooldown. Checking again here
             // would hold a copy of an effect longer than any other redeem.
-            var r = FireCore(effectId, user, secondsOverride, extraArgs, ignoreCooldown: true, test: false, behindLine: true, failed);
+            var r = FireCore(effectId, user, secondsOverride, extraArgs, ignoreCooldown: true, test: false, behindLine: true, failed, evenIfOff);
             if (r != FireResult.TooBusy) return r;
 
             var max = Math.Clamp(Settings.MaxQueue, 0, 50);
@@ -433,6 +438,7 @@ namespace GameTracker.Services
                 {
                     Seq = _nextSeq++, EffectId = effectId, User = Sanitize(user), Label = Sanitize(label),
                     Seconds = secondsOverride, Args = extraArgs, QueuedUtc = DateTime.UtcNow, Done = done, Failed = failed,
+                    EvenIfOff = evenIfOff,
                 });
                 position = Waiting.Count;
                 _lineTimer ??= new global::System.Threading.Timer(_ => LineTick(), null, 1000, 1000);
@@ -513,7 +519,7 @@ namespace GameTracker.Services
                     // It was bought (and paid for) when it joined the line, so its cooldown
                     // doesn't stop it now.
                     var r = FireCore(next.EffectId, next.User, next.Seconds, next.Args,
-                                     ignoreCooldown: true, test: false, behindLine: false, next.Failed);
+                                     ignoreCooldown: true, test: false, behindLine: false, next.Failed, next.EvenIfOff);
                     if (r == FireResult.TooBusy)
                     {
                         lock (Gate) Waiting.Insert(0, next);   // lost a race for the slot: keep its place
@@ -849,6 +855,7 @@ namespace GameTracker.Services
                         _lastFailure = name + ": " + CleanReason(why);
                         _lastFailureUtc = DateTime.UtcNow;
                         Active.RemoveAll(a => a.Id == fid);
+                        Fired.RemoveAll(a => a.Id == fid);   // it never happened, so it isn't in the feed
                         if (OnFailed.Remove(fid, out var f2) && DateTime.UtcNow - f2.At <= FailedWithin)
                             turnedDown.Add((f2.Tell, CleanReason(why)));
                     }

@@ -23,6 +23,8 @@ namespace GameTracker.Services.Chat
     {
         public string Name => "YouTube";
         public bool IsConnected { get; private set; }
+        /// <summary>It's reading a live chat right now, not just waiting for one.</summary>
+        public bool IsLive { get; private set; }
 
         public event Action<ChatMessage>? MessageReceived;
         public event Action<string>? StatusChanged;
@@ -62,7 +64,7 @@ namespace GameTracker.Services.Chat
         public Task DisconnectAsync()
         {
             bool was = IsConnected;
-            IsConnected = false;
+            IsConnected = IsLive = false;
             try { _cts?.Cancel(); } catch { }
             _cts = null;
             if (was) StatusChanged?.Invoke("Disconnected");
@@ -113,9 +115,11 @@ namespace GameTracker.Services.Chat
 
                 backoff = 0;
                 StatusChanged?.Invoke("Connected — YouTube live");
+                IsLive = true;
                 try { await PollLoopAsync(session, ct); }
                 catch (OperationCanceledException) { return; }
                 catch { /* stream ended or token expired — re-resolve */ }
+                finally { if (_cts == null || _cts.Token == ct) IsLive = false; }
 
                 if (ct.IsCancellationRequested) return;
                 StatusChanged?.Invoke("Reconnecting…");
@@ -238,11 +242,12 @@ namespace GameTracker.Services.Chat
             try
             {
                 var item = action["addChatItemAction"]?["item"];
-                var r = item?["liveChatTextMessageRenderer"];
-                if (r == null) return;   // membership/superchat/system — skip ordinary-chat path
+                var support = YouTubeEvents.Read(item);   // a Super Chat, sticker or membership
+                var r = support?.Item ?? item?["liveChatTextMessageRenderer"];
+                if (r == null) return;   // YouTube's own notices
 
                 // The first look brings the last minutes of chat with it, and so does every reconnect.
-                // Commands in lines from before we connected must not go off now.
+                // Commands in lines from before we connected must not go off now, nor old alerts.
                 var id = (string?)r["id"] ?? "";
                 if (long.TryParse((string?)r["timestampUsec"], out var usec) &&
                     DateTime.UnixEpoch.AddTicks(usec * 10) < _since.AddSeconds(-2)) return;
@@ -253,6 +258,13 @@ namespace GameTracker.Services.Chat
                     if (_seenOrder.Count > 2000) _seen.Remove(_seenOrder.Dequeue());
                 }
 
+                if (support is { } s)
+                {
+                    SocialStreamConnector.EventDebug(new JObject { ["direct"] = "youtube", ["item"] = item }, s.Message.EventKind, s.Message.EventText);
+                    MessageReceived?.Invoke(s.Message);
+                    return;
+                }
+
                 var user = (string?)r["authorName"]?["simpleText"] ?? "";
                 if (string.IsNullOrEmpty(user)) return;
 
@@ -261,23 +273,7 @@ namespace GameTracker.Services.Chat
                 var photo = (r["authorPhoto"]?["thumbnails"] as JArray)?.LastOrDefault();
                 msg.AvatarUrl = (string?)photo?["url"] ?? "";
 
-                if (r["message"]?["runs"] is JArray runs)
-                {
-                    foreach (var run in runs)
-                    {
-                        var text = (string?)run["text"];
-                        if (text != null) { msg.Segments.Add(ChatSegment.PlainText(text)); continue; }
-                        var emoji = run["emoji"];
-                        if (emoji != null)
-                        {
-                            var url = (string?)(emoji["image"]?["thumbnails"] as JArray)?.LastOrDefault()?["url"];
-                            var alt = (string?)(emoji["shortcuts"] as JArray)?.FirstOrDefault()
-                                      ?? (string?)emoji["emojiId"] ?? "";
-                            if (!string.IsNullOrEmpty(url)) msg.Segments.Add(ChatSegment.Emote(url!, alt));
-                            else if (!string.IsNullOrEmpty(alt)) msg.Segments.Add(ChatSegment.PlainText(alt));
-                        }
-                    }
-                }
+                msg.Segments = YouTubeEvents.Segments(r["message"]);
                 if (msg.Segments.Count == 0) return;
 
                 // Author badges (member/moderator/owner/verified) as small labels.

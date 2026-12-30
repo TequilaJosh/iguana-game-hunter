@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="Gift Alerts"
-        Width="780" Height="500"
-        MinWidth="680" MinHeight="380"
+        Width="780" Height="620"
+        MinWidth="680" MinHeight="480"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None" ResizeMode="CanResize"
         Icon="/iguana-eye.ico"
@@ -77,6 +77,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- Title bar -->
@@ -100,7 +101,7 @@
 
             <!-- Hint + toggles -->
             <TextBlock Grid.Row="1" Margin="14,12,14,0" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap"
-                       Text="When a viewer sends a gift (e.g. a TikTok Rose), the highest tier its coin value reaches plays its sound + effect. Tiers are matched by coin value — highest wins."/>
+                       Text="When a viewer sends a gift (e.g. a TikTok Rose), the highest tier its coin value reaches plays its sound + effect. Tiers are matched by coin value — highest wins. Works for TikTok gifts from the direct connection, TikFinity or Social Stream Ninja."/>
             <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="14,10,14,0">
                 <CheckBox x:Name="EnabledChk" Content="Play gift sound alerts" Style="{StaticResource Chk}" Margin="0,0,20,0"/>
                 <CheckBox x:Name="FeedChk" Content="Show gifts/follows/subs on the overlay feed + recap" Style="{StaticResource Chk}"/>
@@ -168,8 +169,48 @@
             <Button Grid.Row="5" Content="+ Add tier" Click="Add_Click" Style="{StaticResource SmallBtn}"
                     HorizontalAlignment="Left" Margin="12,10,0,0"/>
 
+            <!-- YouTube: always these two rows -->
+            <StackPanel Grid.Row="6" Margin="12,14,12,10">
+                <TextBlock Text="YOUTUBE" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold" Margin="2,0,0,4"/>
+                <ItemsControl x:Name="YouTubeList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding Name}" Foreground="{DynamicResource ThemeText}" FontSize="12"
+                                           VerticalAlignment="Center" Margin="2,0,6,0"/>
+                                <TextBox Grid.Column="1" Text="{Binding SoundPath}" IsReadOnly="True"
+                                         Style="{StaticResource InputBox}" Margin="0,0,6,0" Foreground="{DynamicResource ThemeTextDim}" ToolTip="{Binding SoundPath}"/>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+                                    <TextBlock Text="&#128266;" FontSize="12" Foreground="{DynamicResource ThemeTextDim}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                    <Slider Width="56" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1"
+                                            Value="{Binding Volume, Mode=TwoWay}" VerticalAlignment="Center"
+                                            Foreground="{DynamicResource ThemeAccent}" ToolTip="Alert volume"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="3" ItemsSource="{Binding Effects}" SelectedValue="{Binding Effect, Mode=TwoWay}"
+                                          SelectedValuePath="Key" DisplayMemberPath="Value"
+                                          Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Overlay effect"/>
+                                <Button Grid.Column="4" Content="Browse" Tag="{Binding}" Click="Browse_Click" Style="{StaticResource SmallBtn}"/>
+                                <Button Grid.Column="5" Content="&#9654;" Tag="{Binding}" Click="TestYouTube_Click" Style="{StaticResource SmallBtn}" ToolTip="Try this alert"/>
+                                <Button Grid.Column="6" Content="&#x2715;" Tag="{Binding}" Click="ClearSound_Click" Style="{StaticResource SmallBtn}" Margin="0" ToolTip="Take the sound off"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="2,0,0,0"
+                           Text="A Super Chat with nothing picked here uses the tier its dollars reach ($5 counts as 5 coins). Members are paid ones, new or gifted. YouTube doesn't put free subscribes in chat, so those can't alert."/>
+            </StackPanel>
+
             <!-- Test row -->
-            <Border Grid.Row="6" Background="{DynamicResource ThemeSurface}" BorderBrush="{DynamicResource ThemeBorder}"
+            <Border Grid.Row="7" Background="{DynamicResource ThemeSurface}" BorderBrush="{DynamicResource ThemeBorder}"
                     BorderThickness="0,1,0,0" Padding="12,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="Try it:" Foreground="{DynamicResource ThemeTextDim}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -185,7 +226,7 @@
             </Border>
 
             <!-- Footer -->
-            <Grid Grid.Row="7" Margin="12,12,12,14">
+            <Grid Grid.Row="8" Margin="12,12,12,14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>

@@ -192,6 +192,11 @@ namespace GameTracker.Models
             new CoinAlertTier { Name = "Huge gift", MinCoins = 1000, Effect = "fireworks" },
         };
 
+        // YouTube support, beside the coin tiers (MinCoins isn't used). A Super Chat with no sound or
+        // effect of its own here takes them from the tier its dollars reach, as it always has.
+        public CoinAlertTier SuperChatAlert { get; set; } = new() { Name = "Super Chat" };
+        public CoinAlertTier MemberAlert { get; set; } = new() { Name = "New or gifted member", Effect = "confetti" };
+
         // Show stream events (gifts, follows, subs) on the overlay activity feed + a toast.
         public bool EventFeedEnabled { get; set; } = true;
     }

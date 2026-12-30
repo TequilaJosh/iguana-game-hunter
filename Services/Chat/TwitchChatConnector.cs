@@ -9,11 +9,11 @@ using GameTracker.Models;
 namespace GameTracker.Services.Chat
 {
     /// <summary>
-    /// Reads Twitch chat anonymously over IRC-WebSocket (no login required).
+    /// Reads Twitch chat over IRC-WebSocket: anonymously, or as the signed-in streamer, who can send too.
     /// </summary>
     public sealed class TwitchChatConnector : IChatConnector
     {
-        private const string Endpoint = "wss://irc-ws.chat.twitch.tv:443";
+        internal static string Endpoint = "wss://irc-ws.chat.twitch.tv:443";   // replaced in tests
 
         public string Name => "Twitch";
         public bool IsConnected { get; private set; }
@@ -25,6 +25,33 @@ namespace GameTracker.Services.Chat
         private CancellationTokenSource? _cts;
         private string _channel = string.Empty;
         private readonly Random _rng = new();
+        private volatile bool _canSend;
+        private string? _refused;      // a token Twitch's chat turned down
+        private int _refusals;
+
+        /// <summary>Connected as the signed-in streamer, so messages can be sent.</summary>
+        public bool CanSend => _canSend && IsConnected;
+
+        /// <summary>Send to the joined channel. False if not signed in, or it didn't go out.</summary>
+        public async Task<bool> SendMessageAsync(string text)
+        {
+            // One line, whatever a viewer's name or a song title had in it: a line break would be
+            // the start of another command to Twitch.
+            var line = OneLine(text);
+            var ws = _ws; var cts = _cts;
+            if (!CanSend || line.Length == 0 || ws == null || cts == null) return false;
+            try { await SendAsync(ws, $"PRIVMSG #{_channel} :{line}", cts.Token); return true; }
+            catch { return false; }
+        }
+
+        internal static string OneLine(string? text)
+        {
+            var sb = new StringBuilder();
+            foreach (var c in text ?? string.Empty) sb.Append(char.IsControl(c) ? ' ' : c);
+            var s = sb.ToString().Trim();
+            if (s.Length <= 500) return s;   // Twitch's limit
+            return s[..(char.IsHighSurrogate(s[498]) ? 498 : 499)] + "…";
+        }
 
         public async Task ConnectAsync(string channel)
         {
@@ -37,6 +64,7 @@ namespace GameTracker.Services.Chat
                 return;
             }
 
+            _refused = null; _refusals = 0;
             _cts = new CancellationTokenSource();
             _ = RunLoop(_cts.Token);
         }
@@ -54,8 +82,9 @@ namespace GameTracker.Services.Chat
                     Say(ct, "Connecting…");
                     await ws.ConnectAsync(new Uri(Endpoint), ct);
                     await SendAsync(ws, "CAP REQ :twitch.tv/tags twitch.tv/commands", ct);
-                    await SendAsync(ws, "PASS SCHMOOPIIE", ct);
-                    await SendAsync(ws, $"NICK justinfan{_rng.Next(10000, 99999)}", ct);
+                    var me = await SignedInAsync();
+                    await SendAsync(ws, me == null ? "PASS SCHMOOPIIE" : "PASS oauth:" + me.AccessToken, ct);
+                    await SendAsync(ws, me == null ? $"NICK justinfan{_rng.Next(10000, 99999)}" : "NICK " + me.Login.ToLowerInvariant(), ct);
                     await SendAsync(ws, $"JOIN #{_channel}", ct);
                     if (ct.IsCancellationRequested) break;
 
@@ -63,13 +92,13 @@ namespace GameTracker.Services.Chat
                     IsConnected = true;
                     wait = FirstRetry;
                     Say(ct, $"Connected — #{_channel}");
-                    await ReceiveLoop(ws, ct);
+                    await ReceiveLoop(ws, me, ct);
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { Say(ct, "Reconnecting… " + ex.Message); }
                 finally
                 {
-                    if (Current(ct)) IsConnected = false;
+                    if (Current(ct)) { IsConnected = false; _canSend = false; }
                     ws.Dispose();
                 }
 
@@ -88,13 +117,27 @@ namespace GameTracker.Services.Chat
         private bool Current(CancellationToken ct) => _cts is { } c && c.Token == ct;
         private void Say(CancellationToken ct, string status) { if (Current(ct)) StatusChanged?.Invoke(status); }
 
-        private static async Task SendAsync(ClientWebSocket ws, string line, CancellationToken ct)
+        // The sign-in to connect with, or null to read anonymously. A token Twitch turned down is
+        // renewed once; if the new one is turned down too, chat is still read without it.
+        private async Task<TwitchAuthService.SignIn?> SignedInAsync()
         {
-            var bytes = Encoding.UTF8.GetBytes(line + "\r\n");
-            await ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+            if (_refusals > 1 || TwitchAuthService.Current is not { Lapsed: false, CanChat: true }) return null;
+            var (state, s) = await TwitchAuthService.GetTokenAsync(rejected: _refused);
+            return state == TwitchAuthService.TokenState.Ok && s is { CanChat: true } ? s : null;
         }
 
-        private async Task ReceiveLoop(ClientWebSocket ws, CancellationToken ct)
+        // ClientWebSocket allows one send at a time: a PONG and a chat reply can meet.
+        private readonly SemaphoreSlim _sending = new(1, 1);
+
+        private async Task SendAsync(ClientWebSocket ws, string line, CancellationToken ct)
+        {
+            var bytes = Encoding.UTF8.GetBytes(line + "\r\n");
+            await _sending.WaitAsync(ct);
+            try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct); }
+            finally { _sending.Release(); }
+        }
+
+        private async Task ReceiveLoop(ClientWebSocket ws, TwitchAuthService.SignIn? me, CancellationToken ct)
         {
             var buffer = new byte[8192];
             var text = new Utf8Text();
@@ -112,6 +155,23 @@ namespace GameTracker.Services.Chat
                     var line = content[..nl];
                     content = content[(nl + 2)..];
                     if (line.StartsWith("PING", StringComparison.Ordinal)) { await SendAsync(ws, "PONG :tmi.twitch.tv", ct); continue; }
+                    if (me != null && line.StartsWith(":tmi.twitch.tv ", StringComparison.Ordinal))
+                    {
+                        if (line.StartsWith(":tmi.twitch.tv 001 ", StringComparison.Ordinal))
+                        {
+                            _refused = null; _refusals = 0;
+                            if (Current(ct)) _canSend = true;
+                            Say(ct, $"Connected — #{_channel}, sending as {me.Login}");
+                            continue;
+                        }
+                        if (line.Contains(" NOTICE * :", StringComparison.Ordinal) &&
+                            (line.Contains("authentication failed", StringComparison.OrdinalIgnoreCase) ||
+                             line.Contains("improperly formatted", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            _refused = me.AccessToken; _refusals++;
+                            return;   // round again: renewed, or anonymously
+                        }
+                    }
                     // One line that can't be handled costs that line, not the connection.
                     try { HandleLine(line); }
                     catch (Exception ex) when (ex is not OperationCanceledException)
@@ -367,6 +427,7 @@ namespace GameTracker.Services.Chat
             _ws?.Dispose();
             _ws = null;
             IsConnected = false;
+            _canSend = false;
         }
 
         public void Dispose() => _ = DisconnectAsync();

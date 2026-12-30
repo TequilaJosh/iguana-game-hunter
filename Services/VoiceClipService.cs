@@ -62,12 +62,9 @@ namespace GameTracker.Services
         {
             lock (Gate) _settings = s;
             Listen();
+            // Chat signs in with it too, so it's checked whether or not the voice command is on.
             lock (Gate)
-            {
-                if (s.Enabled)
-                    _signInCheck ??= new Timer(_ => _ = TwitchAuthService.CheckAsync(), null, TimeSpan.FromSeconds(5), TimeSpan.FromHours(1));
-                else { _signInCheck?.Dispose(); _signInCheck = null; }
-            }
+                _signInCheck ??= new Timer(_ => _ = TwitchAuthService.CheckAsync(), null, TimeSpan.FromSeconds(5), TimeSpan.FromHours(1));
         }
 
         /// <summary>While testing, the phrase is reported to the window instead of making a clip.</summary>

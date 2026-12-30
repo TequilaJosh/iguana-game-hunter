@@ -149,7 +149,7 @@
                     <CheckBox x:Name="ReplyCb" Style="{StaticResource Chk}"
                               Content="Reply in chat with @mentions (via SSN) for requests, points and redeems"/>
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"
-                               Text="Posts from your account through Social Stream Ninja, so SSN must be connected. Overlay toasts always show either way."/>
+                               Text="Posts from your account: to every chat through Social Stream Ninja when it's connected, or to Twitch if you've logged in to it in the Chat window. Overlay toasts always show either way."/>
 
                     <TextBlock Text="DISCORD" Style="{StaticResource SecHdr}"/>
                     <CheckBox x:Name="PostClipsCb" Style="{StaticResource Chk}"

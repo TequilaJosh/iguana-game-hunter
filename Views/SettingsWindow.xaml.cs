@@ -291,11 +291,13 @@ namespace GameTracker.Views
 
             Section("Chat — connecting");
             Img("chat.png");
-            Step(1, "Open Chat from the top bar. Three sources can run at once — use any or all.");
-            Step(2, "TW (Twitch): type just your channel name and Connect. No login needed — it reads chat anonymously.");
-            Step(3, "SSN (Social Stream Ninja): one session ID brings in every platform SSN supports (YouTube, TikTok, Kick and more). See the next section for the one-time setup.");
-            Step(4, "RS (Restream): paste an access token from a Restream app if you use their service.");
-            Step(5, "\"Auto-connect when a game session starts\" (Settings → Chat) reconnects your saved sources every time you press Start — set it and forget it.");
+            Step(1, "Open Chat from the top bar. Every source can run at once — use any or all.");
+            Step(2, "TW (Twitch): type just your channel name and Connect to read chat, no log in needed. Press Log in to send messages and replies too: it shows a code, you approve it on Twitch, and it's the same log in Voice Clips uses. If you logged in for clips before, log in once more here to allow chat.");
+            Step(3, "YT (YouTube): press Log in, pick the Google account you stream on in your browser, and approve. Your live chat connects by itself when you go live. It reads ordinary chat; Super Chats and memberships still need Social Stream Ninja.");
+            Step(4, "TT (TikTok): TikTok has no log in for apps like this, so type your @username and Connect while you're live. That reads chat only. For gifts, follows and subs, run the TikFinity app on this PC and tick \"Use the TikFinity app instead\". Sending to TikTok needs Social Stream Ninja.");
+            Step(5, "SSN (Social Stream Ninja): one session ID brings in every platform SSN supports (YouTube, TikTok, Kick and more). See the next section for the one-time setup.");
+            Step(6, "RS (Restream): paste an access token from a Restream app if you use their service.");
+            Step(7, "\"Auto-connect when a game session starts\" (Settings → Chat) reconnects your saved sources every time you press Start — set it and forget it.");
 
             Section("Chat — Social Stream Ninja setup (one-time)");
             Body("Social Stream Ninja (SSN) merges chat from every platform — YouTube, TikTok, Kick and more — into one feed. It runs as a browser extension OR the SSN desktop app; either one works, you just need to open its settings screen once.");
@@ -311,7 +313,7 @@ namespace GameTracker.Views
             Step(6, "Stuck? The \"SSN not showing chat? Setup guide\" link under the SSN box walks through this with more detail.");
 
             Section("Chat — sending & auto-replies");
-            Step(1, "Type in the bar at the bottom of the chat window and press Enter — your message goes out through SSN to your chats (needs SSN connected).");
+            Step(1, "Type in the bar at the bottom of the chat window and press Enter — your message goes out to your chats: through SSN when it's connected, or straight to Twitch and YouTube if you've logged in to them.");
             Step(2, "The dropdown next to Send picks the destination: All chats, or one platform. It always resets to All chats on open.");
             Step(3, "The app auto-replies with @mentions for !request confirmations, balance checks, and redeems — only in the chat the viewer used, so other platforms aren't spammed. Toggle in Settings → Chat → Features.");
             Step(4, "Viewers can type !ghhelp any time for a self-serve menu: !ghhelp commands, !ghhelp redeems, !ghhelp points (and !ghhelp premium when premium coins are on).");
@@ -395,12 +397,12 @@ namespace GameTracker.Views
 
             Section("Voice Clips — say \"clip that\"");
             Body("Say a phrase out loud while you're live and Twitch makes a clip of the last 30 seconds or so. It's off until you switch it on, and the mic is only listened to while it's on (or while you're testing).");
-            Step(1, "Settings → 🎬 Voice Clips → Sign in. Approve the code on Twitch with the account you stream on. The permission is for making clips and nothing else.");
+            Step(1, "Settings → 🎬 Voice Clips → Sign in. Approve the code on Twitch with the account you stream on. The same log in lets the Chat window send to your Twitch chat.");
             Step(2, "Pick your microphone. OBS, Discord and Voice Morph can all use the same one at the same time. Pick the mic itself, not a mix that has your PC's sound in it.");
             Step(3, "Press \"Start test\" and say your phrase a few times. ✔ means it would have clipped; nothing is clipped during a test. If it misses you, lower Strictness; if other words set it off, raise it.");
             Step(4, "Tick \"Listen for my phrase and make a clip\". Say it on its own after a short pause, or at the end of a sentence (\"oh my god, clip that\"). Two words or more work much better than one.");
             Step(5, "The clip goes where chat's !clip goes: your Discord (if \"Post clips\" is on), the stream stats, the overlay, and the recap with its link. Text-to-speech reading your phrase aloud can't set it off.");
-            Step(6, "Chat can do it too: !clipit or !clipthat makes the same Twitch clip, for anyone, even with the voice phrase switched off (you still need to be signed in). They share the wait between clips with the voice command. When a clip is ready, however it was asked for, its link is posted to chat; that needs Social Stream Ninja connected and \"Reply in chat\" on. The older !clip still just marks the moment.");
+            Step(6, "Chat can do it too: !clipit or !clipthat makes the same Twitch clip, for anyone, even with the voice phrase switched off (you still need to be signed in). They share the wait between clips with the voice command. When a clip is ready, however it was asked for, its link is posted to chat; that needs \"Reply in chat\" on, and either Social Stream Ninja or Twitch chat connected. The older !clip still just marks the moment.");
             Step(7, "Nothing happening? The line under the tick box and the bar at the bottom of the main window say why: not signed in, not live, clips switched off on your channel, or no mic. If it says speech recognition isn't installed, add it in Windows Settings → Time & language → Language & region → ⋯ next to your language → Language options → Speech.");
 
             Section("Appearance — themes");

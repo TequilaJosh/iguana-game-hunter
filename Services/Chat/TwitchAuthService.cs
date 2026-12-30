@@ -14,14 +14,15 @@ namespace GameTracker.Services.Chat
 {
     /// <summary>
     /// Twitch sign-in with a code (OAuth Device Code Flow: no secret, no redirect). The app shows
-    /// a code, the streamer approves it on twitch.tv, and we get a token that can make clips and
-    /// nothing else. Reading chat doesn't use it. The sign-in is kept encrypted for this Windows
-    /// user in its own file, which backups (*.json) leave out.
+    /// a code, the streamer approves it on twitch.tv, and we get a token that can make clips and read
+    /// and send chat. A sign-in from before v1.0.114 can only make clips (see CanChat). It's kept
+    /// encrypted for this Windows user in its own file, which backups (*.json) leave out.
     /// </summary>
     public static class TwitchAuthService
     {
         public const string ClientId = "whplynisyf55oo3cup0zxvlaiowdf0";   // public, not a secret
         public const string ClipScope = "clips:edit";
+        private const string AllScopes = ClipScope + " chat:read chat:edit";
         private const string DeviceUrl = "https://id.twitch.tv/oauth2/device";
         private const string TokenUrl = "https://id.twitch.tv/oauth2/token";
         private const string ValidateUrl = "https://id.twitch.tv/oauth2/validate";
@@ -42,6 +43,7 @@ namespace GameTracker.Services.Chat
             public DateTime ExpiresUtc;
             public bool Lapsed;          // Twitch no longer accepts it: sign in again
             [JsonIgnore] public bool CanClip => Scopes.Contains(ClipScope);
+            [JsonIgnore] public bool CanChat => Scopes.Contains("chat:read") && Scopes.Contains("chat:edit");
         }
 
         public sealed class DeviceCode
@@ -52,6 +54,11 @@ namespace GameTracker.Services.Chat
             public int Interval = 5;
             public int ExpiresIn = 1800;
         }
+
+        /// <summary>The page to approve the code on. Only ever a Twitch page, whatever came back.</summary>
+        public static string PageFor(DeviceCode? dc) =>
+            Uri.TryCreate(dc?.VerificationUri, UriKind.Absolute, out var u) && u.Scheme == "https"
+            && (u.Host == "twitch.tv" || u.Host.EndsWith(".twitch.tv", StringComparison.Ordinal)) ? u.AbsoluteUri : "https://www.twitch.tv/activate";
 
         /// <summary>Raised (on any thread) when the sign-in is added, removed or lapses.</summary>
         public static event Action? Changed;
@@ -79,7 +86,7 @@ namespace GameTracker.Services.Chat
         {
             try
             {
-                using var resp = await Http.PostAsync(DeviceUrl, Form(("client_id", ClientId), ("scopes", ClipScope))).ConfigureAwait(false);
+                using var resp = await Http.PostAsync(DeviceUrl, Form(("client_id", ClientId), ("scopes", AllScopes))).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode) return null;
                 var json = JObject.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
                 var dc = new DeviceCode
@@ -106,7 +113,7 @@ namespace GameTracker.Services.Chat
                 {
                     await Task.Delay(TimeSpan.FromSeconds(interval), ct).ConfigureAwait(false);
                     using var resp = await Http.PostAsync(TokenUrl, Form(
-                        ("client_id", ClientId), ("scopes", ClipScope), ("device_code", dc.DeviceCodeValue),
+                        ("client_id", ClientId), ("scopes", AllScopes), ("device_code", dc.DeviceCodeValue),
                         ("grant_type", "urn:ietf:params:oauth:grant-type:device_code")), ct).ConfigureAwait(false);
                     var json = JObject.Parse(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
                     if (resp.IsSuccessStatusCode)

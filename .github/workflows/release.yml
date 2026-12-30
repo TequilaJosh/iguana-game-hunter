@@ -28,6 +28,15 @@ jobs:
           $v = "${{ github.ref_name }}".TrimStart('v')
           "version=$v" >> $env:GITHUB_OUTPUT
 
+      - name: Write the chat keys (kept in repository secrets)
+        shell: pwsh
+        env:
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          TIKTOK_SIGN_KEY: ${{ secrets.TIKTOK_SIGN_KEY }}
+        run: |
+          if (-not $env:YOUTUBE_CLIENT_SECRET -or -not $env:TIKTOK_SIGN_KEY) { throw "Add the YOUTUBE_CLIENT_SECRET and TIKTOK_SIGN_KEY repository secrets first." }
+          @{ youtubeClientSecret = $env:YOUTUBE_CLIENT_SECRET; tiktokSignKey = $env:TIKTOK_SIGN_KEY } | ConvertTo-Json | Out-File chat-keys.json -Encoding utf8
+
       - name: Publish (self-contained, single-file)
         shell: pwsh
         run: >

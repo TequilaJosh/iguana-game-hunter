@@ -20,3 +20,6 @@ discord-bot/node_modules/
 discord-bot/.env
 discord-bot/*.log
 discord-bot/data/
+
+# YouTube sign-in and TikTok keys, built into the app (never commit: this repo is public)
+chat-keys.json

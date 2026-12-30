@@ -14,7 +14,7 @@ using GameTracker.Services.Chat;
 
 namespace GameTracker.Views
 {
-    /// <summary>Merged live-chat window (read-only): Twitch, Social Stream Ninja, Restream.</summary>
+    /// <summary>Merged live-chat window: Twitch, YouTube, TikTok, Social Stream Ninja, Restream.</summary>
     public partial class ChatWindow : Window
     {
         private const int MaxMessages = 400;
@@ -23,6 +23,9 @@ namespace GameTracker.Views
         private readonly TwitchChatConnector _twitch = new();
         private readonly SocialStreamConnector _ssn = new();
         private readonly RestreamConnector _restream = new();
+        private readonly YouTubeChatConnector _youtube = new();
+        private readonly TikTokChatConnector _tiktok = new();
+        private readonly TikFinityConnector _tikfinity = new();
         private readonly ObservableCollection<ChatRow> _rows = new();
         private readonly List<ChatMessage> _recent = new();
         private readonly DispatcherTimer _overlayTimer;
@@ -48,6 +51,11 @@ namespace GameTracker.Views
             TwitchBox.Text = "yourchannel";
             SsnBox.Text = "your-session-id";
             RestreamBox.Text = string.Empty;
+            TikTokBox.Text = "@yourname";
+            TikTokKeyBox.Password = string.Empty;
+            TikFinityCheck.IsChecked = false;
+            ShowTikTokMode();
+            ShowLogins();
         }
 
         private const string AllChats = "All chats";
@@ -84,6 +92,9 @@ namespace GameTracker.Views
             Wire(_twitch, s => TwitchStatus.Text = s);
             Wire(_ssn, s => SsnStatus.Text = s);
             Wire(_restream, s => RestreamStatus.Text = s);
+            Wire(_youtube, s => YouTubeStatus.Text = s);
+            Wire(_tiktok, s => TikTokStatus.Text = s);
+            Wire(_tikfinity, s => TikTokStatus.Text = s);
 
             // SSN sends recent chat again when it (re)connects: be wary of familiar lines for a bit.
             _ssn.StatusChanged += s =>
@@ -102,6 +113,17 @@ namespace GameTracker.Views
             TwitchBox.Text = saved.TwitchChannel;
             SsnBox.Text = saved.SsnSession;
             RestreamBox.Text = saved.RestreamToken;
+            TikTokBox.Text = saved.TikTokUser;
+            TikTokKeyBox.Password = saved.TikTokSignKey;
+            TikFinityCheck.IsChecked = saved.TikTokUseFinity;
+            ShowTikTokMode();
+            ShowLogins();
+            _twitchAs = TwitchChatLogin();
+            TwitchAuthService.Changed += OnTwitchLoginChanged;
+            YouTubeAuthService.Changed += OnYouTubeLoginChanged;
+
+            // The connect bar scrolls rather than push the chat and the send bar off a short window.
+            SizeChanged += (_, _) => ConnectScroll.MaxHeight = Math.Max(120, ActualHeight - 260);
 
             // Window transparency (set in Settings) applies to this window.
             Opacity = saved.Opacity is >= 0.25 and <= 1.0 ? saved.Opacity : 1.0;
@@ -227,7 +249,8 @@ namespace GameTracker.Views
         /// Identity of a chat line for duplicate checks: platform + user + the message's
         /// normalized PLAIN TEXT (not its segment structure). The same Twitch line arrives from
         /// Twitch direct (emotes split into their own segments) and from Social Stream Ninja /
-        /// Restream (parsed from HTML/plain text) — different segments, same words. Invisible
+        /// Restream (parsed from HTML/plain text) — different segments, same words; YouTube's and
+        /// TikTok's do the same, and one may write "@name" where the other has "name". Invisible
         /// characters are stripped, whitespace collapsed, everything case-folded. Image-only
         /// messages (no text) fall back to their URLs so two different GIFs aren't merged.
         /// </summary>
@@ -239,7 +262,7 @@ namespace GameTracker.Views
                 ? text
                 : string.Concat(m.Segments.Select(s => ChatText.ImageKey(s.Url) + "⁤"));
             return PointsService.Plain((m.Platform ?? string.Empty).Trim().ToLowerInvariant() + "␟" +
-                   (m.User ?? string.Empty).Trim().ToLowerInvariant() + "␟" + content);
+                   (m.User ?? string.Empty).Trim().TrimStart('@').ToLowerInvariant() + "␟" + content);
         }
 
         // ---- TTS replay guard ----
@@ -322,7 +345,8 @@ namespace GameTracker.Views
         /// source was connected — saved just before the app restarts to apply an update.</summary>
         public ChatSnapshot Snapshot() => Dispatcher.Invoke(() => new ChatSnapshot
         {
-            WasConnected = _twitch.IsConnected || _ssn.IsConnected || _restream.IsConnected,
+            WasConnected = _twitch.IsConnected || _ssn.IsConnected || _restream.IsConnected
+                        || _youtube.IsConnected || _tiktok.IsConnected || _tikfinity.IsConnected,
             Messages = _rows.Select(r => r.Source).Where(s => s != null).Select(s => s!).ToList(),
         });
 
@@ -763,6 +787,9 @@ namespace GameTracker.Views
             // Bits, raids, follows and subs in someone else's channel (SSN relays every Twitch
             // chat open in the browser) aren't this stream's: no alert, feed row, stats or gems.
             if (IsElsewhere(m)) return;
+            // TikFinity brings TikTok's gifts, subs and follows itself: SSN's copy of the same one
+            // would show, count and pay it twice.
+            if (m.Via == "ssn" && m.Platform == "tiktok" && _tikfinity.IsLive) return;
             var user = string.IsNullOrWhiteSpace(m.User) ? "Someone" : m.User;
             switch (m.EventKind)
             {
@@ -883,11 +910,11 @@ namespace GameTracker.Views
         // ─── Tavern Control: ready-made game effects bought with their own commands ───
 
         // The pack for the loaded game, if chat may buy from it right now.
-        // Replies in the asker's chat when SSN can send; otherwise an overlay toast, so the
+        // Replies in the asker's chat when we can send there; otherwise an overlay toast, so the
         // answer still shows somewhere (same as !ghhelp).
         private void SendChatReplyOrToast(ChatMessage m, string text)
         {
-            if (_features.ReplyInChat && _ssn.IsConnected) SendChatReply($"@{m.User} {text}", m.Platform);
+            if (CanReply(m.Platform)) SendChatReply($"@{m.User} {text}", m.Platform);
             else OverlayServer.Toast(text);
         }
 
@@ -1336,7 +1363,7 @@ namespace GameTracker.Views
                     break;
             }
 
-            if (_features.ReplyInChat && _ssn.IsConnected)
+            if (CanReply(m.Platform))
                 SendChatReply($"@{m.User} {text}", m.Platform);
             else
                 OverlayServer.Toast(text);
@@ -1841,6 +1868,9 @@ namespace GameTracker.Views
             s.TwitchChannel = TwitchBox.Text.Trim();
             s.SsnSession = SsnBox.Text.Trim();
             s.RestreamToken = RestreamBox.Text.Trim();
+            s.TikTokUser = TikTokBox.Text.Trim();
+            s.TikTokUseFinity = TikFinityCheck.IsChecked == true;
+            if (s.TikTokSignKey != TikTokKeyBox.Password.Trim()) s.TikTokSignKey = TikTokKeyBox.Password.Trim();
             s.TrackerDock = _trackerDocked;
             if (_trackerDocked && TrackerRow.ActualHeight >= 60) s.TrackerDockHeight = TrackerRow.ActualHeight;
             SettingsService.SaveChat(s);
@@ -1912,9 +1942,39 @@ namespace GameTracker.Views
 
         public void SendChatReply(string text, string? platform = null)
         {
-            if (!_features.ReplyInChat || !_ssn.IsConnected || string.IsNullOrWhiteSpace(text)) return;
+            if (string.IsNullOrWhiteSpace(text) || !CanReply(platform)) return;
             RememberSentLine(text);
-            _ = _ssn.SendChatAsync(text, ReplyTarget(platform));
+            if (_ssn.IsConnected) { _ = _ssn.SendChatAsync(text, ReplyTarget(platform)); return; }
+            text = TwitchChatConnector.OneLine(text);
+            RememberSentLine(text);
+            _ = ReplyOnTwitchAsync(text);
+        }
+
+        private async System.Threading.Tasks.Task ReplyOnTwitchAsync(string text)
+        {
+            if (await _twitch.SendMessageAsync(text)) ShowSent(text);
+        }
+
+        /// <summary>
+        /// Automatic replies can reach this platform's chat (no platform: any chat). Without SSN
+        /// they go out on Twitch only: every message sent to YouTube uses up a daily allowance that
+        /// everyone using the app shares, so that's kept for what the streamer types.
+        /// </summary>
+        private bool CanReply(string? platform) => _features.ReplyInChat &&
+            (_ssn.IsConnected || (_twitch.CanSend && ReplyTarget(platform) is null or "twitch"));
+
+        // Twitch doesn't send our own messages back, so what we send there is shown here. If SSN is
+        // connected too, the duplicate filter drops its copy.
+        private void ShowSent(string text)
+        {
+            if (TwitchAuthService.Current is not { } me) return;
+            var m = new ChatMessage
+            {
+                Platform = "twitch", User = me.Login, At = DateTime.Now, Channel = NormChannel(TwitchBox.Text),
+                PlatformId = "sent-" + Guid.NewGuid().ToString("N"),   // each one is its own message, even the same words twice
+            };
+            m.Segments.Add(ChatSegment.PlainText(text));
+            OnMessage(m);
         }
 
         // The last few lines we sent to chat ourselves, normalized the way ChatKey normalizes
@@ -2041,29 +2101,62 @@ namespace GameTracker.Views
             var text = SendBox.Text.Trim();
             if (text.Length == 0) return;
 
-            if (!_ssn.IsConnected)
-            {
-                SsnStatus.Text = "Connect Social Stream Ninja to send messages.";
-                return;
-            }
-
+            var target = SelectedSendTarget();   // null = all of them
+            var sent = new List<string>();
+            var failed = new List<string>();
             SendBtn.IsEnabled = false;
             try
             {
-                var target = SelectedSendTarget();
-                bool ok = await _ssn.SendChatAsync(text, target);
-                if (ok)
+                async System.Threading.Tasks.Task Twitch()
                 {
-                    SendBox.Clear();   // the message echoes back through SSN's chat feed
-                    SsnStatus.Text = target == null ? "Sent to all chats." : $"Sent to {target}.";
+                    var line = TwitchChatConnector.OneLine(text);
+                    if (await _twitch.SendMessageAsync(line)) { sent.Add("Twitch"); ShowSent(line); }
+                    else failed.Add("Twitch (it didn't go through)");
                 }
-                else
+                async System.Threading.Tasks.Task YouTube()
                 {
-                    SsnStatus.Text = "Couldn't send — check SSN is running with remote API control on.";
+                    var (ok, why) = await YouTubeAuthService.SendAsync(text);
+                    if (ok) sent.Add("YouTube"); else failed.Add($"YouTube ({why})");
                 }
+
+                if (target == "twitch" && _twitch.CanSend) await Twitch();
+                else if (target == "youtube" && YouTubeAuthService.CanSend) await YouTube();
+                else if (_ssn.IsConnected)
+                {
+                    // SSN sends to every platform it has open; the message echoes back through its feed.
+                    if (await _ssn.SendChatAsync(text, target)) sent.Add(target ?? "all chats");
+                    else failed.Add("Social Stream Ninja (is it running with remote API control on?)");
+                }
+                else if (target == null)
+                {
+                    if (_twitch.CanSend) await Twitch();
+                    if (YouTubeAuthService.CanSend && _youtube.IsConnected) await YouTube();
+                }
+
+                if (sent.Count > 0) SendBox.Clear();
+                SendNote(failed.Count > 0
+                    ? "⚠ Not sent to " + string.Join(", ", failed) + (sent.Count > 0 ? ". Sent to " + string.Join(", ", sent) + "." : "")
+                    : sent.Count > 0 ? "Sent to " + string.Join(", ", sent) + "."
+                    : target != null ? $"⚠ Can't send to {target}: log in and connect above, or connect Social Stream Ninja."
+                    : "⚠ To send, log in and connect Twitch or YouTube above, or connect Social Stream Ninja.");
             }
             finally { SendBtn.IsEnabled = true; }
         }
+
+        // Shown by the send bar, which is there whether or not the connect bar is hidden.
+        private void SendNote(string text)
+        {
+            SendNoteText.Text = text;
+            SendNoteText.Visibility = Visibility.Visible;
+            _sendNoteTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(8), DispatcherPriority.Background, (_, _) =>
+            {
+                _sendNoteTimer!.Stop();
+                SendNoteText.Visibility = Visibility.Collapsed;
+            }, Dispatcher);
+            _sendNoteTimer.Stop();
+            _sendNoteTimer.Start();
+        }
+        private DispatcherTimer? _sendNoteTimer;
 
         /// <summary>Connect every source that has a saved value and isn't already connected.</summary>
         public void ConnectSaved()
@@ -2074,6 +2167,10 @@ namespace GameTracker.Views
                 Ssn_Click(this, new RoutedEventArgs());
             if (!string.IsNullOrWhiteSpace(RestreamBox.Text) && !Wanted(RestreamBtn))
                 Restream_Click(this, new RoutedEventArgs());
+            if (YouTubeAuthService.CanSend && !Wanted(YouTubeBtn))
+                YouTube_Click(this, new RoutedEventArgs());
+            if ((TikFinityCheck.IsChecked == true || !string.IsNullOrWhiteSpace(TikTokBox.Text)) && !Wanted(TikTokBtn))
+                TikTok_Click(this, new RoutedEventArgs());
         }
 
         // The button says what a click does. A source that lost its connection keeps trying to come
@@ -2096,6 +2193,187 @@ namespace GameTracker.Views
         {
             if (Wanted(RestreamBtn)) { await _restream.DisconnectAsync(); RestreamBtn.Content = "Connect"; }
             else { SaveChat(); if (RestreamBox.Text.Trim().Length > 0) RestreamBtn.Content = "Disconnect"; await _restream.ConnectAsync(RestreamBox.Text); }
+        }
+
+        // ---- logging in ----
+
+        private System.Threading.CancellationTokenSource? _twitchLogin, _youtubeLogin;
+        private TwitchAuthService.DeviceCode? _twitchCode;
+        private string _twitchAs = string.Empty;   // who Twitch chat was last connected as
+        private bool _closed;
+
+        /// <summary>Who Twitch chat can sign in as, or empty: nobody, or a sign-in that only allows clips.</summary>
+        private static string TwitchChatLogin() =>
+            TwitchAuthService.Current is { Lapsed: false, CanChat: true } who ? who.Login : string.Empty;
+
+        private void ShowLogins()
+        {
+            // Docs pictures never show who's logged in.
+            var twitch = _docsMode ? null : TwitchAuthService.Current;
+            var youtube = _docsMode ? null : YouTubeAuthService.Current;
+
+            bool twitchIn = twitch is { Lapsed: false, CanChat: true };
+            TwitchLoginBtn.Content = twitchIn ? "Log out" : "Log in";
+            TwitchLoginBtn.IsEnabled = _twitchLogin == null;
+            if (!Wanted(TwitchBtn))
+                TwitchStatus.Text = twitchIn ? $"Twitch — logged in as {twitch!.Login}"
+                    : twitch is { Lapsed: true } ? $"⚠ Your Twitch log in as {twitch.Login} ran out. Log in again to send"
+                    : twitch != null ? "Twitch — logged in for clips only. Log in again to send"
+                    : "Twitch — channel name to read, log in to send";
+
+            bool youtubeIn = youtube is { Lapsed: false };
+            YouTubeLoginBtn.Content = _youtubeLogin != null ? "Cancel" : youtubeIn ? "Log out" : "Log in";
+            YouTubeBtn.Visibility = youtubeIn || Wanted(YouTubeBtn) ? Visibility.Visible : Visibility.Collapsed;
+            if (!Wanted(YouTubeBtn))
+                YouTubeStatus.Text = youtubeIn ? $"YouTube — {youtube!.Title}"
+                    : youtube != null ? $"⚠ Your YouTube log in ({youtube.Title}) ran out. Log in again"
+                    : "YouTube — not logged in";
+
+            if (twitchIn) AddSendTarget("twitch");
+            if (youtubeIn) AddSendTarget("youtube");
+        }
+
+        // Raised by this window and by Voice Clips, which shares the log in.
+        private void OnTwitchLoginChanged() => Dispatcher.BeginInvoke(async () =>
+        {
+            if (_closed) return;
+            var now = TwitchChatLogin();
+            bool changed = !string.Equals(now, _twitchAs, StringComparison.OrdinalIgnoreCase);
+            _twitchAs = now;
+            if (now.Length > 0 && TwitchBox.Text.Trim().Length == 0) { TwitchBox.Text = now; SaveChat(); }
+            ShowLogins();
+            // Connect again as whoever it is now (or as nobody).
+            if (changed && Wanted(TwitchBtn)) await _twitch.ConnectAsync(TwitchBox.Text);
+        });
+
+        private void OnYouTubeLoginChanged() => Dispatcher.BeginInvoke(ShowLogins);
+
+        private async void TwitchLogin_Click(object sender, RoutedEventArgs e)
+        {
+            if (_twitchLogin != null) return;
+            if (TwitchChatLogin().Length > 0) { await TwitchAuthService.SignOutAsync(); return; }
+
+            var cts = _twitchLogin = new System.Threading.CancellationTokenSource();
+            string? problem = null;
+            bool ok = false;
+            TwitchLoginBtn.IsEnabled = false;
+            _twitchCode = await TwitchAuthService.BeginAsync();
+            if (_twitchCode == null) problem = "Couldn't reach Twitch. Check your internet connection and try again";
+            else if (!_closed)
+            {
+                CodeText.Text = _twitchCode.UserCode;
+                CodePanel.Visibility = Visibility.Visible;
+                (ok, var why) = await TwitchAuthService.CompleteAsync(_twitchCode, cts.Token);
+                if (!ok && !cts.IsCancellationRequested) problem = why;
+            }
+            _twitchLogin = null;
+            _twitchCode = null;
+            cts.Dispose();
+            if (_closed) return;
+            CodePanel.Visibility = Visibility.Collapsed;
+            ShowLogins();
+            if (problem != null) TwitchStatus.Text = "⚠ " + problem;
+            else if (ok && !Wanted(TwitchBtn))
+            {
+                if (TwitchBox.Text.Trim().Length == 0) TwitchBox.Text = TwitchChatLogin();
+                Twitch_Click(this, new RoutedEventArgs());
+            }
+        }
+
+        private void OpenTwitch_Click(object sender, RoutedEventArgs e)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(TwitchAuthService.PageFor(_twitchCode)) { UseShellExecute = true }); } catch { }
+        }
+
+        private void CopyCode_Click(object sender, RoutedEventArgs e)
+        {
+            try { Clipboard.SetText(CodeText.Text); } catch { /* clipboard busy: the code is on screen */ }
+        }
+
+        private void CancelTwitchLogin_Click(object sender, RoutedEventArgs e) => _twitchLogin?.Cancel();
+
+        private async void YouTubeLogin_Click(object sender, RoutedEventArgs e)
+        {
+            // While the browser is open, the button gives up waiting for it.
+            if (_youtubeLogin != null) { _youtubeLogin.Cancel(); return; }
+            if (YouTubeAuthService.CanSend)
+            {
+                await _youtube.DisconnectAsync();
+                YouTubeBtn.Content = "Connect";
+                YouTubeAuthService.SignOut();
+                return;
+            }
+            var cts = _youtubeLogin = new System.Threading.CancellationTokenSource();
+            YouTubeLoginBtn.Content = "Cancel";
+            YouTubeStatus.Text = "Log in on the page in your browser…";
+            var (ok, why) = await YouTubeAuthService.LoginAsync(cts.Token);
+            bool cancelled = cts.IsCancellationRequested;
+            _youtubeLogin = null;
+            cts.Dispose();
+            if (_closed) return;
+            ShowLogins();
+            if (ok) { if (!Wanted(YouTubeBtn)) YouTube_Click(this, new RoutedEventArgs()); }
+            else if (!cancelled) YouTubeStatus.Text = "⚠ " + why;
+        }
+
+        private async void YouTube_Click(object sender, RoutedEventArgs e)
+        {
+            if (Wanted(YouTubeBtn)) { await _youtube.DisconnectAsync(); YouTubeBtn.Content = "Connect"; ShowLogins(); }
+            else if (YouTubeAuthService.Current is { } who) { YouTubeBtn.Content = "Disconnect"; await _youtube.ConnectAsync(who.ChannelId); }
+        }
+
+        // ---- TikTok: a username, or the TikFinity app ----
+
+        private async void TikTok_Click(object sender, RoutedEventArgs e)
+        {
+            if (Wanted(TikTokBtn))
+            {
+                TikTokBtn.Content = "Connect";
+                await _tiktok.DisconnectAsync();
+                await _tikfinity.DisconnectAsync();
+                TikTokStatus.Text = "Disconnected";
+                return;
+            }
+            SaveChat();
+            if (TikFinityCheck.IsChecked == true)
+            {
+                TikTokBtn.Content = "Disconnect";
+                await _tikfinity.ConnectAsync(string.Empty);
+            }
+            else
+            {
+                if (TikTokBox.Text.Trim().TrimStart('@').Length > 0) TikTokBtn.Content = "Disconnect";
+                _tiktok.SignApiKey = TikTokKeyBox.Password.Trim();
+                await _tiktok.ConnectAsync(TikTokBox.Text);
+            }
+        }
+
+        private async void TikFinity_Click(object sender, RoutedEventArgs e)
+        {
+            SaveChat();
+            ShowTikTokMode();
+            if (!Wanted(TikTokBtn)) return;
+            // Switch over what's connected.
+            await _tiktok.DisconnectAsync();
+            await _tikfinity.DisconnectAsync();
+            TikTokBtn.Content = "Connect";
+            TikTok_Click(this, new RoutedEventArgs());
+        }
+
+        private void ShowTikTokMode()
+        {
+            bool finity = TikFinityCheck.IsChecked == true;
+            TikTokBox.IsEnabled = !finity;
+            TikTokKeyBox.Visibility = !finity && TikTokKeyBox.Password.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            TikTokKeyLink.IsEnabled = !finity;
+            if (!Wanted(TikTokBtn))
+                TikTokStatus.Text = finity ? "TikTok — through the TikFinity app." : "TikTok — @username, chat only.";
+        }
+
+        private void TikTokKey_Click(object sender, RoutedEventArgs e)
+        {
+            if (TikTokKeyBox.Visibility != Visibility.Visible) { TikTokKeyBox.Visibility = Visibility.Visible; return; }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.eulerstream.com") { UseShellExecute = true }); } catch { }
         }
 
         private void Pin_Click(object sender, RoutedEventArgs e)
@@ -2122,6 +2400,12 @@ namespace GameTracker.Views
         {
             if (ReferenceEquals(Current, this)) Current = null;
             SaveChat();
+            _closed = true;
+            TwitchAuthService.Changed -= OnTwitchLoginChanged;
+            YouTubeAuthService.Changed -= OnYouTubeLoginChanged;
+            _twitchLogin?.Cancel();
+            _youtubeLogin?.Cancel();
+            _sendNoteTimer?.Stop();
             TrackerService.Flush();   // a tick made in the last half-second still counts
             _chattersTimer?.Stop();
             PointsService.Save();
@@ -2138,6 +2422,9 @@ namespace GameTracker.Views
             _twitch.Dispose();
             _ssn.Dispose();
             _restream.Dispose();
+            _youtube.Dispose();
+            _tiktok.Dispose();
+            _tikfinity.Dispose();
             base.OnClosed(e);
         }
 

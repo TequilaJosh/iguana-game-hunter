@@ -8,7 +8,7 @@
     <RootNamespace>GameTracker</RootNamespace>
     <Nullable>enable</Nullable>
     <ApplicationIcon>iguana-eye.ico</ApplicationIcon>
-    <Version>1.0.113</Version>
+    <Version>1.0.114</Version>
     <!-- AssemblyVersion and FileVersion are left unset on purpose so they always follow
          <Version> (and -p:Version in the release build). A hard-coded AssemblyVersion that
          lagged behind made v1.0.105 report itself as 1.0.104 and loop on the update prompt. -->
@@ -26,6 +26,8 @@
     <PackageReference Include="NWaves" Version="0.9.6" />
     <!-- The "clip that" voice command: Windows' built-in, offline speech recognizer. -->
     <PackageReference Include="System.Speech" Version="8.0.0" />
+    <!-- Reads TikTok LIVE chat from just an @username. -->
+    <PackageReference Include="TikTokLive_Sharp" Version="1.2.3" />
     <!-- Text-to-speech uses the Windows OneCore engine (Windows.Media.SpeechSynthesis),
          available via the Windows 10 target above; playback goes through NAudio. -->
   </ItemGroup>
@@ -33,6 +35,8 @@
     <Resource Include="iguana-eye.ico" />
   </ItemGroup>
   <ItemGroup>
+    <!-- YouTube sign-in and TikTok keys. Not in git; see Services/Chat/ChatKeys.cs. -->
+    <EmbeddedResource Include="chat-keys.json" LogicalName="chat-keys.json" Condition="Exists('chat-keys.json')" />
     <!-- The live OBS overlay, served by OverlayServer from inside the exe. -->
     <EmbeddedResource Include="overlay\LiveOverlay.html" />
     <!-- Custom text-panel overlays, served at /panel/1..5. -->

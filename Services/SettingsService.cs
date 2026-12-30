@@ -13,6 +13,26 @@ namespace GameTracker.Services
         public string TwitchChannel { get; set; } = string.Empty;
         public string SsnSession { get; set; } = string.Empty;
         public string RestreamToken { get; set; } = string.Empty;
+        public string TikTokUser { get; set; } = string.Empty;       // @username; there's no sign-in for TikTok
+        public bool TikTokUseFinity { get; set; }                    // read TikTok from the TikFinity app instead
+        public string TikTokKeyEncrypted { get; set; } = string.Empty; // the streamer's own Euler Stream key (DPAPI)
+        [JsonIgnore]
+        public string TikTokSignKey
+        {
+            get
+            {
+                try
+                {
+                    return TikTokKeyEncrypted.Length == 0 ? string.Empty : System.Text.Encoding.UTF8.GetString(
+                        System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(TikTokKeyEncrypted), null,
+                            System.Security.Cryptography.DataProtectionScope.CurrentUser));
+                }
+                catch { return string.Empty; }   // copied from another PC: enter it again
+            }
+            set => TikTokKeyEncrypted = string.IsNullOrEmpty(value) ? string.Empty : Convert.ToBase64String(
+                System.Security.Cryptography.ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes(value), null,
+                    System.Security.Cryptography.DataProtectionScope.CurrentUser));
+        }
         public bool AutoConnect { get; set; } = true; // connect saved sources when a session starts
         public double Opacity { get; set; } = 1.0;    // chat window transparency (0.25–1.0)
         public string SendTarget { get; set; } = "";  // outgoing SSN target platform ("" = all)

@@ -128,7 +128,7 @@
                     </StackPanel>
                 </Border>
                 <TextBlock Style="{StaticResource Note}"
-                           Text="Use the account you stream on. It only allows making clips; your chat connection stays as it is."/>
+                           Text="Use the account you stream on. The same log in lets the Chat window send messages for you; logging out here logs out there too."/>
 
                 <Border Background="{DynamicResource ThemeBorder}" Height="1" Margin="0,2,0,10"/>
 

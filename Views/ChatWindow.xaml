@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:local="clr-namespace:GameTracker.Views"
+        xmlns:ctl="clr-namespace:GameTracker.Views.Controls"
         Title="Chat"
         x:Name="ChatRoot"
         Width="460" Height="680"
@@ -107,14 +108,17 @@
             </Border>
 
             <!-- Connect panel -->
-            <Border x:Name="ConnectPanel" Grid.Row="1" Background="{DynamicResource ThemeSurface}" Padding="10"
+            <Border x:Name="ConnectPanel" Grid.Row="1" Background="{DynamicResource ThemeSurface}"
                     BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="0,0,0,1">
+                <!-- Scrolls when the window is too short for it all (MaxHeight follows the window). -->
+                <ScrollViewer x:Name="ConnectScroll" VerticalScrollBarVisibility="Auto" Padding="10">
                 <StackPanel>
-                    <!-- Twitch (direct, no login) -->
+                    <!-- Twitch: a channel name reads chat; signing in sends too -->
                     <Grid Margin="0,0,0,9">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="42"/>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
@@ -126,12 +130,89 @@
                             <TextBlock Text="TW" Foreground="White" FontSize="11" FontWeight="Bold"/>
                         </Border>
                         <TextBox x:Name="TwitchBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource ChanBox}"
-                                 Margin="0,0,6,0" ToolTip="Twitch channel name (no login needed)"/>
+                                 Margin="0,0,6,0" ToolTip="Twitch channel name (reading chat needs no log in)"/>
                         <Button x:Name="TwitchBtn" Grid.Row="0" Grid.Column="2" Content="Connect"
                                 Style="{StaticResource ConnectBtn}" Click="Twitch_Click"/>
-                        <TextBlock x:Name="TwitchStatus" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
-                                   Text="Twitch — channel name, no login" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11"
-                                   Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                        <Button x:Name="TwitchLoginBtn" Grid.Row="0" Grid.Column="3" Content="Log in" Margin="6,0,0,0"
+                                Style="{StaticResource ConnectBtn}" Click="TwitchLogin_Click"
+                                ToolTip="Log in with Twitch to send messages and replies from this window, and to make clips"/>
+                        <TextBlock x:Name="TwitchStatus" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
+                                   Text="Twitch — channel name to read, log in to send" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11"
+                                   Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    </Grid>
+                    <Border x:Name="CodePanel" Visibility="Collapsed" Background="{DynamicResource ThemeBg}"
+                            BorderBrush="{DynamicResource ThemeAccentDeep}" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="42,0,0,9">
+                        <StackPanel>
+                            <TextBlock Foreground="{DynamicResource ThemeText}" FontSize="12" TextWrapping="Wrap"
+                                       Text="Open Twitch, check that it shows this code, and approve it. This window notices by itself."/>
+                            <TextBlock x:Name="CodeText" Foreground="{DynamicResource ThemeAccent2}" FontSize="22" FontWeight="Bold" Margin="0,4,0,6"/>
+                            <WrapPanel>
+                                <Button Content="Open Twitch" Click="OpenTwitch_Click" Style="{StaticResource ConnectBtn}" Margin="0,0,6,4"/>
+                                <Button Content="Copy code" Click="CopyCode_Click" Style="{StaticResource ConnectBtn}" Margin="0,0,6,4"/>
+                                <Button Content="Cancel" Click="CancelTwitchLogin_Click" Style="{StaticResource ConnectBtn}" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- YouTube: signing in finds the streamer's own live chat -->
+                    <Grid Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="42"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#FF0000" CornerRadius="3"
+                                Padding="6,3" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <TextBlock Text="YT" Foreground="White" FontSize="11" FontWeight="Bold"/>
+                        </Border>
+                        <TextBlock x:Name="YouTubeStatus" Grid.Column="1" VerticalAlignment="Center"
+                                   Text="YouTube — not logged in" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11"
+                                   TextTrimming="CharacterEllipsis" Margin="0,0,6,0"
+                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        <Button x:Name="YouTubeBtn" Grid.Column="2" Content="Connect" Visibility="Collapsed"
+                                Style="{StaticResource ConnectBtn}" Click="YouTube_Click"/>
+                        <Button x:Name="YouTubeLoginBtn" Grid.Column="3" Content="Log in" Margin="6,0,0,0"
+                                Style="{StaticResource ConnectBtn}" Click="YouTubeLogin_Click"
+                                ToolTip="Log in with Google to read and send your YouTube live chat"/>
+                    </Grid>
+
+                    <!-- TikTok: has no log in for chat apps, so a username, or the TikFinity app -->
+                    <Grid Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="42"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Grid.Column="0" Background="#25F4EE" CornerRadius="3"
+                                Padding="6,3" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <TextBlock Text="TT" Foreground="Black" FontSize="11" FontWeight="Bold"/>
+                        </Border>
+                        <TextBox x:Name="TikTokBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource ChanBox}"
+                                 Margin="0,0,6,0" ToolTip="Your TikTok @username. TikTok has no log in for apps like this, so chat is read, not sent"/>
+                        <Button x:Name="TikTokBtn" Grid.Row="0" Grid.Column="2" Content="Connect"
+                                Style="{StaticResource ConnectBtn}" Click="TikTok_Click"/>
+                        <CheckBox x:Name="TikFinityCheck" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,5,0,0"
+                                  Foreground="{DynamicResource ThemeText}" FontSize="11" Click="TikFinity_Click"
+                                  Content="Use the TikFinity app instead (chat and gifts)"
+                                  ToolTip="Reads TikTok from the TikFinity desktop app on this PC. It has to be running"/>
+                        <ctl:RevealBox x:Name="TikTokKeyBox" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,5,0,0"
+                                       Visibility="Collapsed" ToolTip="Your own Euler Stream key (optional)"/>
+                        <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" FontSize="11" Margin="0,3,0,0"
+                                   Foreground="{DynamicResource ThemeTextFaint}" TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Text, ElementName=TikTokStatus}">
+                            <Run x:Name="TikTokStatus" Text="TikTok — @username, chat only."/>
+                            <Hyperlink x:Name="TikTokKeyLink" Foreground="{DynamicResource ThemeAccent}" TextDecorations="Underline"
+                                       Click="TikTokKey_Click" ToolTip="A shared key is built in. If TikTok often won't connect, a free key of your own from eulerstream.com has its own allowance">Use my own key</Hyperlink>
+                        </TextBlock>
                     </Grid>
 
                     <!-- Social Stream Ninja (aggregator: all platforms) -->
@@ -215,6 +296,7 @@
                         </StackPanel>
                     </Grid>
                 </StackPanel>
+                </ScrollViewer>
             </Border>
 
             <!-- Chatter count bar -->
@@ -291,7 +373,7 @@
                           Cursor="SizeNS" ToolTip="Drag to resize the tracker"/>
             <local:TrackerPanel x:Name="TrackerDock" Grid.Row="5" Visibility="Collapsed"/>
 
-            <!-- Send bar (two-way chat via Social Stream Ninja) -->
+            <!-- Send bar: through SSN, or straight to the platforms logged in to above -->
             <Border Grid.Row="6" Background="{DynamicResource ThemeSurface}" BorderBrush="{DynamicResource ThemeBorder}"
                     BorderThickness="0,1,0,0" Padding="8,6">
                 <Grid>
@@ -300,9 +382,15 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="SendNoteText" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" TextWrapping="Wrap"
+                               Foreground="{DynamicResource ThemeTextDim}" FontSize="11" Margin="0,5,0,0"/>
                     <TextBox x:Name="SendBox" Grid.Column="0" Style="{StaticResource ChanBox}"
                              KeyDown="SendBox_KeyDown" Margin="0,0,6,0"
-                             ToolTip="Send a message to your chats through Social Stream Ninja (needs SSN connected)"/>
+                             ToolTip="Send a message to your chats. Needs Twitch or YouTube logged in and connected, or Social Stream Ninja connected"/>
                     <ComboBox x:Name="SendTargetCombo" Grid.Column="1" MinWidth="92" Margin="0,0,6,0"
                               VerticalAlignment="Center" SelectionChanged="SendTarget_Changed"
                               ToolTip="Where to send: all connected chats, or just one platform"/>

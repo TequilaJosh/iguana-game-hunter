@@ -951,7 +951,9 @@ namespace GameTracker
 
             bool hasSaved = !string.IsNullOrWhiteSpace(chat.TwitchChannel)
                          || !string.IsNullOrWhiteSpace(chat.SsnSession)
-                         || !string.IsNullOrWhiteSpace(chat.RestreamToken);
+                         || !string.IsNullOrWhiteSpace(chat.RestreamToken)
+                         || !string.IsNullOrWhiteSpace(chat.TikTokUser) || chat.TikTokUseFinity
+                         || Services.Chat.YouTubeAuthService.CanSend;
             if (!hasSaved) return;
 
             OpenChatWindow().ConnectSaved();

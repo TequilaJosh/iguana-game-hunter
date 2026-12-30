@@ -123,10 +123,7 @@ namespace GameTracker.Views
 
         private void OpenTwitch_Click(object sender, RoutedEventArgs e)
         {
-            // Only ever a Twitch page, whatever came back.
-            var url = Uri.TryCreate(_code?.VerificationUri, UriKind.Absolute, out var u) && u.Scheme == "https"
-                      && (u.Host == "twitch.tv" || u.Host.EndsWith(".twitch.tv")) ? u.AbsoluteUri : "https://www.twitch.tv/activate";
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+            try { Process.Start(new ProcessStartInfo(TwitchAuthService.PageFor(_code)) { UseShellExecute = true }); } catch { }
         }
 
         private void CopyCode_Click(object sender, RoutedEventArgs e)

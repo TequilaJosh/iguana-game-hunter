@@ -135,7 +135,7 @@
                                 Style="{StaticResource ConnectBtn}" Click="Twitch_Click"/>
                         <Button x:Name="TwitchLoginBtn" Grid.Row="0" Grid.Column="3" Content="Log in" Margin="6,0,0,0"
                                 Style="{StaticResource ConnectBtn}" Click="TwitchLogin_Click"
-                                ToolTip="Log in with Twitch to send messages and replies from this window, and to make clips"/>
+                                ToolTip="Log in with Twitch to send messages and replies from this window, make clips, and get follow alerts"/>
                         <TextBlock x:Name="TwitchStatus" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
                                    Text="Twitch — channel name to read, log in to send" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11"
                                    Margin="0,3,0,0" TextTrimming="CharacterEllipsis"

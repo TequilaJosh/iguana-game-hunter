@@ -59,7 +59,15 @@ namespace GameTracker.Services
                             Rest(r.SoundPath, r.MoreSounds), Rest(r.VideoPath, r.MoreVideos), r.MediaInOrder));
             foreach (var t in features?.CoinTiers ?? new List<CoinAlertTier>())
                 all.Add(new("Gift alerts", string.IsNullOrWhiteSpace(t.Name) ? $"{t.MinCoins}+ coins" : t.Name,
-                            Clean(t.SoundPath), string.Empty, Pct(t.Volume), none, none, false));
+                            Clean(t.SoundPath), Clean(t.VideoPath), Pct(t.Volume), none, none, false));
+            if (features != null)
+                foreach (var (name, t) in new[]
+                {
+                    ("Follow", features.FollowAlert), ("New sub", features.SubAlert), ("Gift subs", features.GiftSubAlert),
+                    ("Bits", features.BitsAlert), ("Raid", features.RaidAlert), ("Share", features.ShareAlert),
+                    ("Super Chat", features.SuperChatAlert), ("YouTube member", features.MemberAlert),
+                })
+                    if (t != null) all.Add(new("Stream alerts", name, Clean(t.SoundPath), Clean(t.VideoPath), Pct(t.Volume), none, none, false));
             return all.Where(a => a.Sound.Length > 0 || a.Video.Length > 0)
                       .GroupBy(a => string.Join("|", new[] { a.Sound, a.Video, a.InOrder.ToString() }.Concat(a.MoreSounds).Append("").Concat(a.MoreVideos)).ToLowerInvariant())
                       .Select(g => g.First() with { Name = string.IsNullOrWhiteSpace(g.First().Name) ? FileName(g.First()) : g.First().Name.Trim() })

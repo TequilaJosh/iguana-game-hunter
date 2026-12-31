@@ -11,6 +11,7 @@ namespace GameTracker.Services
     public class ChatSettings
     {
         public string TwitchChannel { get; set; } = string.Empty;
+        public bool TwitchLoginPromptOff { get; set; }               // "Don't ask again" about logging in for follow alerts
         public string SsnSession { get; set; } = string.Empty;
         public string RestreamToken { get; set; } = string.Empty;
         public string TikTokUser { get; set; } = string.Empty;       // @username; there's no sign-in for TikTok

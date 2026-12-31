@@ -76,7 +76,11 @@ namespace GameTracker
             };
 
             // Quietly check GitHub releases for a newer version on launch.
-            Loaded += async (_, _) => await Services.UpdateService.CheckForUpdatesAsync(silent: true);
+            Loaded += async (_, _) =>
+            {
+                await Services.UpdateService.CheckForUpdatesAsync(silent: true);
+                AskForTwitchLogin();   // after it, so there's only ever one of the two on screen
+            };
         }
 
         // The active session most recently started — what the overlay shows.
@@ -941,6 +945,21 @@ namespace GameTracker
                 _chatWindow.Show();
             }
             return _chatWindow;
+        }
+
+        // Logged in to Twitch from before follow alerts: say that it takes logging in once more, or
+        // they'd never know why follows don't alert. Asks at every start until it's done or turned off.
+        private void AskForTwitchLogin()
+        {
+            if (!IsVisible || !Views.TwitchLoginPrompt.IsNeeded) return;
+            var ask = new Views.TwitchLoginPrompt { Owner = this };
+            ask.LogIn += () =>
+            {
+                var chat = OpenChatWindow();
+                chat.Activate();
+                chat.StartTwitchLogin();
+            };
+            ask.Show();
         }
 
         // On session start: if enabled and chat sources are saved, open chat and connect them.

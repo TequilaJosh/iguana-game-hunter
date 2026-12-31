@@ -29,6 +29,10 @@ namespace GameTracker.Services.Chat
         private string? _refused;      // a token Twitch's chat turned down
         private int _refusals;
 
+        private readonly TwitchFollows _follows = new();
+        /// <summary>Follows come straight from Twitch right now.</summary>
+        public bool ReadsFollows => IsConnected && _follows.IsReading;
+
         /// <summary>Connected as the signed-in streamer, so messages can be sent.</summary>
         public bool CanSend => _canSend && IsConnected;
 
@@ -67,6 +71,13 @@ namespace GameTracker.Services.Chat
             _refused = null; _refusals = 0;
             _cts = new CancellationTokenSource();
             _ = RunLoop(_cts.Token);
+            _ = _follows.RunAsync(_channel, Follow, _cts.Token);
+        }
+
+        private void Follow(ChatMessage m)
+        {
+            SocialStreamConnector.EventDebug(new Newtonsoft.Json.Linq.JObject { ["direct"] = "twitch", ["user"] = m.User }, m.EventKind, m.EventText);
+            MessageReceived?.Invoke(m);
         }
 
         // Twitch closes long connections now and then (it asks clients to come back), and the
@@ -161,7 +172,9 @@ namespace GameTracker.Services.Chat
                         {
                             _refused = null; _refusals = 0;
                             if (Current(ct)) _canSend = true;
-                            Say(ct, $"Connected — #{_channel}, sending as {me.Login}");
+                            Say(ct, $"Connected — #{_channel}, sending as {me.Login}" +
+                                (me.CanSeeFollows || !string.Equals(me.Login, _channel, StringComparison.OrdinalIgnoreCase)
+                                    ? "" : ". Log in again for follow alerts"));
                             continue;
                         }
                         if (line.Contains(" NOTICE * :", StringComparison.Ordinal) &&
@@ -273,7 +286,7 @@ namespace GameTracker.Services.Chat
         private static readonly TimeSpan PackWindow = TimeSpan.FromSeconds(90);
 
         /// <summary>
-        /// Turn a Twitch USERNOTICE line into a Subscribe event (null if it isn't a sub, or is
+        /// Turn a Twitch USERNOTICE line into a Subscribe or Raid event (null if it's neither, or is
         /// one recipient of a gift pack already counted). Public so the test suite can feed it
         /// real lines; <paramref name="packs"/> carries the pack state between calls.
         /// </summary>
@@ -353,8 +366,15 @@ namespace GameTracker.Services.Chat
                     if (m.SubTier == 0) m.SubTier = 1;
                     m.EventText = "continued their sub" + (m.SubTier > 1 ? $" (Tier {m.SubTier})" : "");
                     return m;
+
+                case "raid":
+                    if (T("msg-param-displayName").Length > 0) m.User = T("msg-param-displayName");
+                    m.EventKind = ChatEventKind.Raid;
+                    m.EventText = int.TryParse(T("msg-param-viewerCount"), out var viewers) && viewers > 0
+                        ? $"raided with {viewers} viewer{(viewers == 1 ? "" : "s")}" : "raided";
+                    return m;
             }
-            return null;   // raids, announcements, bits badges and the rest aren't subs
+            return null;   // announcements, bits badges and the rest
         }
 
         private static bool IsModBadges(string badges) =>

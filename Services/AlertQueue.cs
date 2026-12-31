@@ -56,7 +56,7 @@ namespace GameTracker.Services
         // the chatter who redeemed it wondering whether it worked.
         private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-        private sealed record Pending(TimeSpan Length, bool Audible, Action Fire, DateTime QueuedUtc, bool Next = false);
+        private sealed record Pending(TimeSpan Length, bool Audible, Action Fire, DateTime QueuedUtc, bool Next = false, string? Kind = null);
 
         private static readonly object Gate = new();
         private static readonly List<Pending> Waiting = new();
@@ -66,6 +66,9 @@ namespace GameTracker.Services
 
         /// <summary>Alerts still waiting their turn.</summary>
         public static int Queued { get { lock (Gate) return Waiting.Count; } }
+
+        /// <summary>How many alerts of this kind are waiting ("follow"), so a wave of them can be held to a few.</summary>
+        public static int QueuedOf(string kind) { lock (Gate) return Waiting.Count(p => p.Kind == kind); }
 
         /// <summary>Room for one more. Checked before a redeem charges points, so a chatter is
         /// never billed for an alert the queue is too full to play.</summary>
@@ -100,7 +103,7 @@ namespace GameTracker.Services
         /// <paramref name="audible"/> says it makes a noise, so it waits for the chat voice and
         /// keeps it quiet while it plays; <paramref name="fire"/> plays it, on the UI thread.
         /// </summary>
-        public static void Enqueue(TimeSpan length, Action fire, bool audible = true)
+        public static void Enqueue(TimeSpan length, Action fire, bool audible = true, string? kind = null)
         {
             if (fire == null) return;
             lock (Gate)
@@ -108,7 +111,7 @@ namespace GameTracker.Services
                 // Full: drop this one rather than what's already waiting — the earlier redeems
                 // were asked for first, and they're the ones chat is still expecting to see.
                 if (Waiting.Count(p => !p.Next) >= MaxQueued) return;
-                Waiting.Add(new Pending(length, audible, fire, DateTime.UtcNow));
+                Waiting.Add(new Pending(length, audible, fire, DateTime.UtcNow, Kind: kind));
             }
             OnUi(Pump);
         }

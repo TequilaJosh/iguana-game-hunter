@@ -18,7 +18,7 @@ namespace GameTracker.Services
         private static readonly Dictionary<string, TimeSpan?> Cache = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>The file's playing time, or null when it can't be read (missing, or a
-        /// container Windows can't decode — a WebM video with no audio track, say).</summary>
+        /// container Windows can't read).</summary>
         public static TimeSpan? Of(string? path)
         {
             if (string.IsNullOrWhiteSpace(path)) return null;
@@ -38,9 +38,25 @@ namespace GameTracker.Services
                 try { using var a = new AudioFileReader(file); len = a.TotalTime; } catch { }
             }
             if (len is { } t && t <= TimeSpan.Zero) len = null;
+            len ??= VideoLength(file);
 
             lock (Cache) Cache[key] = len;
             return len;
+        }
+
+        /// <summary>A video with no sound track can't be opened as audio: ask Windows for its length.</summary>
+        private static TimeSpan? VideoLength(string file)
+        {
+            try
+            {
+                var ask = System.Threading.Tasks.Task.Run(async () =>
+                {
+                    var f = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(Path.GetFullPath(file));
+                    return (await f.Properties.GetVideoPropertiesAsync()).Duration;
+                });
+                return ask.Wait(TimeSpan.FromSeconds(2)) && ask.Result > TimeSpan.Zero ? ask.Result : null;
+            }
+            catch { return null; }
         }
     }
 }

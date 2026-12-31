@@ -14,15 +14,16 @@ namespace GameTracker.Services.Chat
 {
     /// <summary>
     /// Twitch sign-in with a code (OAuth Device Code Flow: no secret, no redirect). The app shows
-    /// a code, the streamer approves it on twitch.tv, and we get a token that can make clips and read
-    /// and send chat. A sign-in from before v1.0.114 can only make clips (see CanChat). It's kept
+    /// a code, the streamer approves it on twitch.tv, and we get a token that can make clips, read
+    /// and send chat, and see who follows. An older sign-in can do less: see CanChat and CanSeeFollows. It's kept
     /// encrypted for this Windows user in its own file, which backups (*.json) leave out.
     /// </summary>
     public static class TwitchAuthService
     {
         public const string ClientId = "whplynisyf55oo3cup0zxvlaiowdf0";   // public, not a secret
         public const string ClipScope = "clips:edit";
-        private const string AllScopes = ClipScope + " chat:read chat:edit";
+        private const string FollowScope = "moderator:read:followers";
+        private const string AllScopes = ClipScope + " chat:read chat:edit " + FollowScope;
         private const string DeviceUrl = "https://id.twitch.tv/oauth2/device";
         private const string TokenUrl = "https://id.twitch.tv/oauth2/token";
         private const string ValidateUrl = "https://id.twitch.tv/oauth2/validate";
@@ -44,6 +45,7 @@ namespace GameTracker.Services.Chat
             public bool Lapsed;          // Twitch no longer accepts it: sign in again
             [JsonIgnore] public bool CanClip => Scopes.Contains(ClipScope);
             [JsonIgnore] public bool CanChat => Scopes.Contains("chat:read") && Scopes.Contains("chat:edit");
+            [JsonIgnore] public bool CanSeeFollows => Scopes.Contains(FollowScope);
         }
 
         public sealed class DeviceCode
@@ -80,6 +82,9 @@ namespace GameTracker.Services.Chat
                 }
             }
         }
+
+        /// <summary>Someone logged in before, but it can't see follows (an older log in, or one that ran out).</summary>
+        public static bool NeedsNewLogin => Current is { } s && (s.Lapsed || !s.CanSeeFollows);
 
         /// <summary>Start signing in. The code and page to show the streamer, or null if Twitch can't be reached.</summary>
         public static async Task<DeviceCode?> BeginAsync()

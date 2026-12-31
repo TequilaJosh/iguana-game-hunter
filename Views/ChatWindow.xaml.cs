@@ -118,7 +118,7 @@ namespace GameTracker.Views
             TikFinityCheck.IsChecked = saved.TikTokUseFinity;
             ShowTikTokMode();
             ShowLogins();
-            _twitchAs = TwitchChatLogin();
+            _twitchAs = TwitchAs();
             TwitchAuthService.Changed += OnTwitchLoginChanged;
             YouTubeAuthService.Changed += OnYouTubeLoginChanged;
 
@@ -402,7 +402,7 @@ namespace GameTracker.Views
             // chaos!" contains "chaos", so it fired the redeem again, and the reply to that
             // fired it once more until the dedupe window finally caught the repeat. Nothing
             // we said ourselves is ever a chatter's command.
-            if (IsOwnEcho(text)) return;
+            if (IsOwnEcho(text) || CommandList.IsPage(text)) return;
 
             // Sound alerts: if the first word matches a configured command, it takes its turn in
             // the alert line, so it never plays over a redeem or a gift alert.
@@ -564,6 +564,18 @@ namespace GameTracker.Views
             if (string.Equals(cmd, "!effects", StringComparison.OrdinalIgnoreCase) && LivePackEffects() is { } menu)
             {
                 SendChatReplyOrToast(m, menu);
+                return;
+            }
+
+            // "!listcommands [page or word]" -> all of that and the redeems, a page at a time.
+            if (CommandList.Typed(cmd))
+            {
+                bool inChat = CanReply(m.Platform);
+                // Leaves the same room for nearly every name, so page 3 is the same page whoever asks.
+                int name = Math.Max(20, (m.User ?? string.Empty).Length) + 2;
+                SendChatReplyOrToast(m, CommandList.Reply(CommandList.Build(_features, TavernMenuService.Build(_features)),
+                    parts.Length == 2 ? parts[1] : string.Empty,
+                    inChat ? CommandList.Room(m.Platform) - name : 195));
                 return;
             }
 
@@ -787,7 +799,9 @@ namespace GameTracker.Views
                 if (!string.IsNullOrWhiteSpace(r.MorphPreset)) StreamStatsService.CountMorph();
                 OverlayServer.Toast($"{user} redeemed {name}!", confetti: false);
                 OverlayServer.PushActivity("redeem", user, $"{user} redeemed {name}", platform);
-                SendChatReply($"@{user} redeemed {name}!", platform);
+                // Said in passing: the streamer can have it play without a line in chat every time.
+                if (!midSentence || _features.AnnounceSentenceRedeems)
+                    SendChatReply($"@{user} redeemed {name}!", platform);
             }, audible: AlertQueue.IsAudible(snd, vid));
         }
 
@@ -813,8 +827,11 @@ namespace GameTracker.Views
                     HandleGiftAlert(m, user, CreditPremiumForGift(m));
                     break;
                 case ChatEventKind.Follow:
+                    // Straight from Twitch too, once the log in allows it. Each person counts once, whoever said it first.
+                    if (m.Platform == "twitch" && ((m.Via == "ssn" && _twitch.ReadsFollows) ||
+                        (m.User.Trim().Length > 0 && !_twitchFollowed.Add(m.User.Trim())))) break;
                     StreamStatsService.CountFollow();
-                    AnnounceEvent("follow", user, m.Platform, $"{user} followed 💚", 0, toast: false);
+                    AnnounceAlert(m, "follow", user, $"{user} followed 💚", toast: false);
                     break;
                 case ChatEventKind.Subscribe:
                     // With the direct Twitch connection up, Twitch's own sub notices (tier,
@@ -823,20 +840,21 @@ namespace GameTracker.Views
                     if (!m.HasSubDetails && m.Platform == "twitch" && _twitch.IsConnected) break;
                     StreamStatsService.CountSubscribe();
                     var subText = string.IsNullOrWhiteSpace(m.EventText) ? "subscribed" : m.EventText;
-                    if (_features.GiftAlertsEnabled && IsYouTube(m) && _features.MemberAlert is { } member)
-                        PlayAlert(member.SoundPath, member.Volume, member.Effect);
-                    AnnounceEvent("sub", user, m.Platform, $"{user} {subText} ⭐" + PremiumSuffix(CreditPremiumForSub(m)),
-                        0, toast: true);
+                    AnnounceAlert(m, "sub", user, $"{user} {subText} ⭐" + PremiumSuffix(CreditPremiumForSub(m)));
                     break;
                 case ChatEventKind.Share:
-                    AnnounceEvent("share", user, m.Platform, $"{user} shared the stream 🔗", 0, toast: true);
+                    AnnounceAlert(m, "share", user, $"{user} shared the stream 🔗");
                     break;
                 case ChatEventKind.Raid:
-                    AnnounceEvent("raid", user, m.Platform, $"{user} raided ⚔️", 0, toast: true);
+                    // Straight from Twitch as well, with how many came along.
+                    if (m.Platform == "twitch" && m.Via == "ssn" && _twitch.IsConnected) break;
+                    AnnounceAlert(m, "raid", user, $"{user} {(string.IsNullOrWhiteSpace(m.EventText) ? "raided" : m.EventText)} ⚔️");
                     break;
                 // Likes and unclassified events are too frequent/ambiguous to surface.
             }
         }
+
+        private readonly HashSet<string> _twitchFollowed = new(StringComparer.OrdinalIgnoreCase);
 
         // With the Twitch box empty (SSN-only streamers), the first Twitch channel SSN names this
         // session is taken as the streamer's. After a raid SSN's tab moves to the raided channel,
@@ -898,41 +916,45 @@ namespace GameTracker.Views
 
         private static bool IsYouTube(ChatMessage m) => m.Platform.StartsWith("youtube", StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>In line with redeems and sound alerts, so an alert never lands on top of one.</summary>
-        private void PlayAlert(string? sound, double vol, string? effect)
+        // A wave of follows or shares only gets this many alerts in line, so it can't hold up redeems
+        // for minutes. The rest still show in the feed. What people pay for is never skipped.
+        private const int MostWaiting = 3;
+
+        /// <summary>
+        /// Plays an event's sound, video and effect, in line with redeems and sound alerts so it never
+        /// lands on top of one. The words come up with it. False when there's nothing to play.
+        /// </summary>
+        private bool PlayAlert(ChatMessage m, string words, bool confetti = false)
         {
-            if (string.IsNullOrWhiteSpace(sound) && string.IsNullOrWhiteSpace(effect)) return;
-            AlertQueue.Enqueue(AlertQueue.LengthOf(sound, null), () =>
+            var a = EventAlerts.For(_features, m, m.EventKind == ChatEventKind.Gift ? PickCoinTier(m.CoinValue) : null);
+            if (a == null || !AlertQueue.HasRoom) return false;
+            bool free = m.EventKind is ChatEventKind.Follow or ChatEventKind.Share;
+            var kind = m.EventKind.ToString();
+            if (free && AlertQueue.QueuedOf(kind) >= MostWaiting) return false;
+            bool toast = _features.EventFeedEnabled;
+            AlertQueue.Enqueue(AlertQueue.LengthOf(a.Sound, a.Video), () =>
             {
-                if (!_sound.Muted && !string.IsNullOrWhiteSpace(sound)) _sound.Play(sound, vol);
-                if (!string.IsNullOrWhiteSpace(effect)) OverlayServer.TriggerEffect(effect);
-            }, audible: !string.IsNullOrWhiteSpace(sound));
+                if (!_sound.Muted && a.Sound.Length > 0) _sound.Play(a.Sound, a.Volume);
+                if (a.Effect.Length > 0) OverlayServer.TriggerEffect(a.Effect);
+                if (a.Video.Length > 0)
+                {
+                    OverlayServer.PlayVideo(OverlayServer.PickedVideoUrl(a.Video), (int)(a.Volume * 100));
+                    StreamStatsService.CountVideo();
+                }
+                if (toast) OverlayServer.Toast(words, confetti);
+            }, audible: AlertQueue.IsAudible(a.Sound, a.Video), kind: kind);
+            return true;
         }
 
         private void HandleGiftAlert(ChatMessage m, string user, long premium = 0)
         {
-            var tier = PickCoinTier(m.CoinValue);
-            if (_features.GiftAlertsEnabled)
-            {
-                var (sound, vol, effect) = (tier?.SoundPath, tier?.Volume ?? 1, tier?.Effect);
-                if (IsYouTube(m) && m.GiftName.Contains("Super", StringComparison.Ordinal))
-                {
-                    // Its own sound and effect, else the tier's. With neither set up it still gets some confetti.
-                    var own = _features.SuperChatAlert;
-                    if (!string.IsNullOrWhiteSpace(own?.SoundPath)) (sound, vol) = (own!.SoundPath, own.Volume);
-                    if (!string.IsNullOrWhiteSpace(own?.Effect)) effect = own!.Effect;
-                    else if (string.IsNullOrWhiteSpace(sound) && string.IsNullOrWhiteSpace(effect)) effect = "confetti";
-                }
-                PlayAlert(sound, vol, effect);
-            }
             var label = string.IsNullOrWhiteSpace(m.GiftName) ? "a gift" : m.GiftName;
             var combo = m.Repeat > 1 ? $"{m.Repeat}× " : "";
             var coins = m.CoinValue > 0 && m.DonationUsd <= 0 ? $" ({m.CoinValue} 🪙)" : "";
             if (m.DonationUsd > 0 && m.Text.Trim() is { Length: > 0 } said)
                 coins = $": {(said.Length > 60 ? said[..60] + "…" : said)}";
             var did = m.Bits > 0 ? $"cheered {m.Bits} {(m.Bits == 1 ? "bit" : "bits")}" : $"sent {combo}{label}{coins}";
-            AnnounceEvent("gift", user, m.Platform, $"{user} {did}" + PremiumSuffix(premium), m.CoinValue,
-                toast: true, confetti: m.CoinValue >= 100);
+            AnnounceAlert(m, "gift", user, $"{user} {did}" + PremiumSuffix(premium), m.CoinValue, confetti: m.CoinValue >= 100);
         }
 
         // ─── Tavern Control: ready-made game effects bought with their own commands ───
@@ -981,7 +1003,7 @@ namespace GameTracker.Views
                 head = h;
                 shown++;
             }
-            if (shown < all.Count) text += $" · +{all.Count - shown} more";
+            if (shown < all.Count) text += $" · +{all.Count - shown} more: {CommandList.Command}";
             return text.Trim();
         }
 
@@ -1337,6 +1359,15 @@ namespace GameTracker.Views
                 .FirstOrDefault();
         }
 
+        /// <summary>An event's alert and its line in the feed. The words on screen come up with the alert when it
+        /// has one (it may have to wait its turn), else right away.</summary>
+        private void AnnounceAlert(ChatMessage m, string kind, string user, string text, int amount = 0,
+            bool toast = true, bool confetti = false)
+        {
+            bool played = PlayAlert(m, text, confetti);
+            AnnounceEvent(kind, user, m.Platform, text, amount, toast && !played, confetti);
+        }
+
         private void AnnounceEvent(string kind, string user, string platform, string text, int amount,
             bool toast, bool confetti = false)
         {
@@ -1409,6 +1440,7 @@ namespace GameTracker.Views
                            (_features.LevelsEnabled ? $"{LevelCommand()} = your level · " : "") +
                            (ChaosRedeem.ForSale(_features) ? $"{ChaosRedeem.Command} = something random happens to the game ({ChaosRedeem.Price} {_features.PremiumName}) · " : "") +
                            (TavernLive() || ChaosRedeem.ForSale(_features) ? "!effects = what you can do to the game · " : "") +
+                           $"{CommandList.Command} = everything you can buy · " +
                            "!request <game> = suggest a game · !clipit = clip the stream · " +
                            "type the number (or !vote <#>) = vote in the poll · !roll 3d6 = roll dice · !ghhelp redeems = spendable rewards";
                     break;
@@ -1428,7 +1460,7 @@ namespace GameTracker.Views
                     text = redeems.Count == 0
                         ? "No point redeems are set up yet."
                         : $"Spend {pointsName} on: " + string.Join(" · ", redeems) +
-                          (more > 0 ? $" (+{more} more)" : "");
+                          (more > 0 ? $" (+{more} more: {CommandList.Command})" : "");
                     break;
 
                 case "points":
@@ -2332,6 +2364,10 @@ namespace GameTracker.Views
         private static string TwitchChatLogin() =>
             TwitchAuthService.Current is { Lapsed: false, CanChat: true } who ? who.Login : string.Empty;
 
+        /// <summary>Who that is and whether they can see follows: when it changes, chat connects again.</summary>
+        private static string TwitchAs() =>
+            TwitchChatLogin() + (TwitchAuthService.Current is { CanSeeFollows: true } ? "+" : "");
+
         private void ShowLogins()
         {
             // Docs pictures never show who's logged in.
@@ -2339,7 +2375,11 @@ namespace GameTracker.Views
             var youtube = _docsMode ? null : YouTubeAuthService.Current;
 
             bool twitchIn = twitch is { Lapsed: false, CanChat: true };
-            TwitchLoginBtn.Content = twitchIn ? "Log out" : "Log in";
+            // A log in from before follow alerts can't see follows: logging in again adds that.
+            TwitchLoginBtn.Content = !twitchIn ? "Log in" : twitch!.CanSeeFollows ? "Log out" : "Log in again";
+            TwitchLoginBtn.ToolTip = twitchIn && !twitch!.CanSeeFollows
+                ? "Follow alerts need one more permission from Twitch. Log in again to allow it; everything else keeps working until you do"
+                : "Log in with Twitch to send messages and replies from this window, make clips, and get follow alerts";
             TwitchLoginBtn.IsEnabled = _twitchLogin == null;
             if (!Wanted(TwitchBtn))
                 TwitchStatus.Text = twitchIn ? $"Twitch — logged in as {twitch!.Login}"
@@ -2364,8 +2404,9 @@ namespace GameTracker.Views
         {
             if (_closed) return;
             var now = TwitchChatLogin();
-            bool changed = !string.Equals(now, _twitchAs, StringComparison.OrdinalIgnoreCase);
-            _twitchAs = now;
+            var asWhom = TwitchAs();
+            bool changed = !string.Equals(asWhom, _twitchAs, StringComparison.OrdinalIgnoreCase);
+            _twitchAs = asWhom;
             if (now.Length > 0 && TwitchBox.Text.Trim().Length == 0) { TwitchBox.Text = now; SaveChat(); }
             ShowLogins();
             // Connect again as whoever it is now (or as nobody).
@@ -2374,10 +2415,19 @@ namespace GameTracker.Views
 
         private void OnYouTubeLoginChanged() => Dispatcher.BeginInvoke(ShowLogins);
 
+        /// <summary>Start logging in to Twitch, with the code where it can be seen. Never logs anyone out.</summary>
+        public void StartTwitchLogin()
+        {
+            if (!TwitchAuthService.NeedsNewLogin && TwitchAuthService.Current != null) return;
+            if (_collapsed) Collapse_Click(this, new RoutedEventArgs());
+            ConnectScroll.ScrollToTop();
+            TwitchLogin_Click(this, new RoutedEventArgs());
+        }
+
         private async void TwitchLogin_Click(object sender, RoutedEventArgs e)
         {
             if (_twitchLogin != null) return;
-            if (TwitchChatLogin().Length > 0) { await TwitchAuthService.SignOutAsync(); return; }
+            if (TwitchChatLogin().Length > 0 && TwitchAuthService.Current is { CanSeeFollows: true }) { await TwitchAuthService.SignOutAsync(); return; }
 
             var cts = _twitchLogin = new System.Threading.CancellationTokenSource();
             string? problem = null;

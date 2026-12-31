@@ -61,6 +61,7 @@ namespace GameTracker.Models
         public string Name { get; set; } = string.Empty;     // label shown on the feed, e.g. "Big gift"
         public int MinCoins { get; set; } = 1;               // inclusive coin threshold
         public string SoundPath { get; set; } = string.Empty; // sound to play (optional)
+        public string VideoPath { get; set; } = string.Empty; // video to play on the overlay (optional)
         public double Volume { get; set; } = 1.0;
         public string Effect { get; set; } = string.Empty;   // "" | confetti | fireworks | shake
     }
@@ -80,6 +81,10 @@ namespace GameTracker.Models
 
         // Reply in chat (via Social Stream Ninja) with @mentions for requests/points/redeems.
         public bool ReplyInChat { get; set; } = true;
+
+        // Say "@viewer redeemed …" in chat for a redeem set off by a word in a sentence. Off: it
+        // still plays and pops up on the overlay. One typed as a command is always announced.
+        public bool AnnounceSentenceRedeems { get; set; } = true;
 
         // Redeem videos: Game Hunter plays the soundtrack itself (and the overlay shows the
         // video muted), so it reaches the stream through Desktop Audio or an OBS capture of the
@@ -196,6 +201,15 @@ namespace GameTracker.Models
         // effect of its own here takes them from the tier its dollars reach, as it always has.
         public CoinAlertTier SuperChatAlert { get; set; } = new() { Name = "Super Chat" };
         public CoinAlertTier MemberAlert { get; set; } = new() { Name = "New or gifted member", Effect = "confetti" };
+
+        // The rest of what viewers do, on any platform that tells us. Nothing plays until the streamer
+        // picks something. Bits with no file of their own use the coin tiers, gift subs the new sub's.
+        public CoinAlertTier FollowAlert { get; set; } = new() { Name = "Follow" };
+        public CoinAlertTier SubAlert { get; set; } = new() { Name = "Sub" };
+        public CoinAlertTier GiftSubAlert { get; set; } = new() { Name = "Gift subs" };
+        public CoinAlertTier BitsAlert { get; set; } = new() { Name = "Bits" };
+        public CoinAlertTier RaidAlert { get; set; } = new() { Name = "Raid" };
+        public CoinAlertTier ShareAlert { get; set; } = new() { Name = "Share" };
 
         // Show stream events (gifts, follows, subs) on the overlay activity feed + a toast.
         public bool EventFeedEnabled { get; set; } = true;

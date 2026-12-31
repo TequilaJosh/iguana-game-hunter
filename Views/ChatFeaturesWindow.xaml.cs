@@ -82,6 +82,7 @@ namespace GameTracker.Views
             CountOverlayCb.IsChecked = f.CountOnOverlay;
             ChattersOverlayCb.IsChecked = f.ShowChattersOnOverlay;
             ReplyCb.IsChecked = f.ReplyInChat;
+            SentenceReplyCb.IsChecked = f.AnnounceSentenceRedeems;
             PostClipsCb.IsChecked = f.PostClips;
             DiscordWebhookBox.Password = f.DiscordWebhook;
             BotIngestUrlBox.Text = f.BotIngestUrl;
@@ -564,6 +565,7 @@ namespace GameTracker.Views
             f.CountOnOverlay = CountOverlayCb.IsChecked == true;
             f.ShowChattersOnOverlay = ChattersOverlayCb.IsChecked == true;
             f.ReplyInChat = ReplyCb.IsChecked == true;
+            f.AnnounceSentenceRedeems = SentenceReplyCb.IsChecked == true;
             f.PostClips = PostClipsCb.IsChecked == true;
             f.DiscordWebhook = (DiscordWebhookBox.Password ?? string.Empty).Trim();
             f.BotIngestUrl = (BotIngestUrlBox.Text ?? string.Empty).Trim();

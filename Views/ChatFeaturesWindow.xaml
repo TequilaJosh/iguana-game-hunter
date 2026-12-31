@@ -150,6 +150,11 @@
                               Content="Reply in chat with @mentions (via SSN) for requests, points and redeems"/>
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"
                                Text="Posts from your account: to every chat through Social Stream Ninja when it's connected, or to Twitch if you've logged in to it in the Chat window. Overlay toasts always show either way."/>
+                    <CheckBox x:Name="SentenceReplyCb" Style="{StaticResource Chk}" Margin="0,8,0,0"
+                              IsEnabled="{Binding IsChecked, ElementName=ReplyCb}"
+                              Content="Also say it in chat when a word in a sentence sets off a redeem"/>
+                    <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"
+                               Text="Untick this if &quot;@viewer redeemed …&quot; fills up your chat. The sound or video still plays, and redeems typed as a command are still announced."/>
 
                     <TextBlock Text="DISCORD" Style="{StaticResource SecHdr}"/>
                     <CheckBox x:Name="PostClipsCb" Style="{StaticResource Chk}"

@@ -156,18 +156,54 @@
                                                  Style="{StaticResource In}" ToolTip="Hex color, e.g. #7cc44a"/>
                                     </Grid>
 
-                                    <!-- Background opacity -->
+                                    <!-- Border and background color, background opacity -->
                                     <Grid Margin="0,0,0,6">
                                         <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Background" Style="{StaticResource Lb}"/>
-                                        <Slider Grid.Column="1" Minimum="0" Maximum="100" SmallChange="5"
+                                        <TextBlock Grid.Column="0" Text="Border" Style="{StaticResource Lb}"/>
+                                        <Button Grid.Column="1" Tag="{Binding}" Click="PickBorderColor_Click"
+                                                Cursor="Hand" Margin="0,0,4,0" ToolTip="Pick a border color">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Width="18" Height="18" CornerRadius="3"
+                                                            Background="{Binding BorderBrush}"
+                                                            BorderBrush="{DynamicResource ThemeAccentDeep}" BorderThickness="1"/>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                        <TextBox Grid.Column="2" Width="66" Text="{Binding BorderColor, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource In}" ToolTip="Hex color, e.g. #1a2b3c. Empty = the normal look"/>
+                                        <Button Grid.Column="3" Content="&#x2715;" Tag="{Binding}" Click="ClearBorderColor_Click"
+                                                Style="{StaticResource Btn}" Margin="4,0,12,0" ToolTip="Back to the normal border color"/>
+                                        <TextBlock Grid.Column="4" Text="Background" Style="{StaticResource Lb}"/>
+                                        <Button Grid.Column="5" Tag="{Binding}" Click="PickBackColor_Click"
+                                                Cursor="Hand" Margin="0,0,4,0" ToolTip="Pick a background color">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Width="18" Height="18" CornerRadius="3"
+                                                            Background="{Binding BackBrush}"
+                                                            BorderBrush="{DynamicResource ThemeAccentDeep}" BorderThickness="1"/>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                        <TextBox Grid.Column="6" Width="66" Text="{Binding BackColor, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource In}" ToolTip="Hex color, e.g. #1a2b3c. Empty = the normal look"/>
+                                        <Button Grid.Column="7" Content="&#x2715;" Tag="{Binding}" Click="ClearBackColor_Click"
+                                                Style="{StaticResource Btn}" Margin="4,0,12,0" ToolTip="Back to the normal background color"/>
+                                        <Slider Grid.Column="8" Minimum="0" Maximum="100" SmallChange="5"
                                                 Value="{Binding Opacity}" VerticalAlignment="Center"
                                                 Foreground="{DynamicResource ThemeAccent}" ToolTip="Background opacity (100 = solid)"/>
-                                        <TextBlock Grid.Column="2" Text="{Binding OpacityLabel}" Foreground="{DynamicResource ThemeTextDim}"
+                                        <TextBlock Grid.Column="9" Text="{Binding OpacityLabel}" Foreground="{DynamicResource ThemeTextDim}"
                                                    FontSize="11" VerticalAlignment="Center" Width="38"
                                                    TextAlignment="Right"/>
                                     </Grid>

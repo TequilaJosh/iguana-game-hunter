@@ -136,6 +136,28 @@ namespace GameTracker.Views
             }
         }
 
+        private void PickBackColor_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is PanelVm vm &&
+                ColorPickerWindow.Pick(this, vm.BackShown) is string hex) vm.BackColor = hex;
+        }
+
+        private void ClearBackColor_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is PanelVm vm) vm.BackColor = "";
+        }
+
+        private void PickBorderColor_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is PanelVm vm &&
+                ColorPickerWindow.Pick(this, vm.BorderShown) is string hex) vm.BorderColor = hex;
+        }
+
+        private void ClearBorderColor_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is PanelVm vm) vm.BorderColor = "";
+        }
+
         private static string? BrowseImage(Window owner)
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
@@ -236,6 +258,7 @@ namespace GameTracker.Views
             private int _rightSize = 20, _rightImageWidth = 200, _rightSpeed = 60;
             private bool _rightScroll;
             private int _opacity = 100;
+            private string _backColor = "", _borderColor = "";
 
             public ObservableCollection<LineVm> Lines { get; } = new();
             public List<string> Fonts => FontChoices;
@@ -310,6 +333,23 @@ namespace GameTracker.Views
             }
             public string OpacityLabel => _opacity + "%";
 
+            // Empty means the overlay's own look, which is what the swatches then show.
+            private const string DefaultBack = "#0a1410", DefaultBorder = "#4a7c3a";
+            public string BackColor
+            {
+                get => _backColor;
+                set { _backColor = (value ?? "").Trim(); Bump(nameof(BackColor)); Raise(nameof(BackBrush)); }
+            }
+            public Brush BackBrush => TryBrush(BackShown);
+            public string BackShown => _backColor.Length == 0 ? DefaultBack : _backColor;
+            public string BorderColor
+            {
+                get => _borderColor;
+                set { _borderColor = (value ?? "").Trim(); Bump(nameof(BorderColor)); Raise(nameof(BorderBrush)); }
+            }
+            public Brush BorderBrush => TryBrush(BorderShown);
+            public string BorderShown => _borderColor.Length == 0 ? DefaultBorder : _borderColor;
+
             public void SetIndex(int i) { _index = i; Raise(nameof(Title)); Raise(nameof(Url)); }
 
             public static PanelVm From(TextPanel p, Action changed)
@@ -339,6 +379,8 @@ namespace GameTracker.Views
                     _rightScroll = p.RightScroll,
                     _rightSpeed = Math.Clamp(p.RightSpeed, 20, 300),
                     _opacity = Math.Clamp(p.Opacity, 0, 100),
+                    _backColor = p.BackColor ?? "",
+                    _borderColor = p.BorderColor ?? "",
                 };
                 foreach (var l in (p.Lines ?? new List<TextPanelLine>()).Take(MaxLines))
                     vm.Lines.Add(LineVm.From(l, changed));
@@ -358,7 +400,7 @@ namespace GameTracker.Views
                 RightText = RightText, RightFont = RightFont, RightSize = RightSize, RightColor = RightColor,
                 RightImage = RightImage, RightImageWidth = RightImageWidth,
                 RightDir = RightDir, RightScroll = RightScroll, RightSpeed = RightSpeed,
-                Opacity = Opacity,
+                Opacity = Opacity, BackColor = BackColor, BorderColor = BorderColor,
                 Lines = Lines.Select(l => l.ToModel()).ToList(),
             };
 

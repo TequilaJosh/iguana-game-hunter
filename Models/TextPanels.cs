@@ -49,5 +49,9 @@ namespace GameTracker.Models
 
         // Background opacity for this overlay, 0–100 (default fully opaque).
         public int Opacity { get; set; } = 100;
+
+        // Box background and border colors (hex); "" = the overlay's own look.
+        public string BackColor { get; set; } = string.Empty;
+        public string BorderColor { get; set; } = string.Empty;
     }
 }

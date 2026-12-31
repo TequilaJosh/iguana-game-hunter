@@ -1300,6 +1300,7 @@ namespace GameTracker.Services
                     speed = p.RightSpeed,
                 },
                 opacity = Math.Clamp(p.Opacity, 0, 100),
+                back = p.BackColor ?? string.Empty, border = p.BorderColor ?? string.Empty,
                 lines = (p.Lines ?? new List<TextPanelLine>()).Take(10).Select(l => new
                 {
                     text = l.Text ?? string.Empty,

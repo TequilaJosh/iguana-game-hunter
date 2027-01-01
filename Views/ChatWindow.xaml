@@ -178,6 +178,28 @@
                                 ToolTip="Log in with Google to read and send your YouTube live chat"/>
                     </Grid>
 
+                    <!-- Kick: logging in brings the streamer's own chat, follows, subs and KICKs -->
+                    <Grid x:Name="KickRow" Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="42"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#53FC18" CornerRadius="3" Padding="6,3"
+                                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <TextBlock Text="KI" Foreground="Black" FontSize="11" FontWeight="Bold"/>
+                        </Border>
+                        <TextBlock x:Name="KickStatus" Grid.Column="1" VerticalAlignment="Center"
+                                   Text="Kick — not logged in" Foreground="{DynamicResource ThemeTextFaint}" FontSize="11"
+                                   TextTrimming="CharacterEllipsis" Margin="0,0,6,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        <Button x:Name="KickBtn" Grid.Column="2" Content="Connect" Visibility="Collapsed"
+                                Style="{StaticResource ConnectBtn}" Click="Kick_Click"/>
+                        <Button x:Name="KickLoginBtn" Grid.Column="3" Content="Log in" Margin="6,0,0,0"
+                                Style="{StaticResource ConnectBtn}" Click="KickLogin_Click"
+                                ToolTip="Log in with Kick to read and send your chat, and get follow, sub, gifted sub and KICKs alerts"/>
+                    </Grid>
+
                     <!-- TikTok: has no log in for chat apps, so a username, or the TikFinity app -->
                     <Grid Margin="0,0,0,9">
                         <Grid.ColumnDefinitions>
@@ -390,7 +412,7 @@
                                Foreground="{DynamicResource ThemeTextDim}" FontSize="11" Margin="0,5,0,0"/>
                     <TextBox x:Name="SendBox" Grid.Column="0" Style="{StaticResource ChanBox}"
                              KeyDown="SendBox_KeyDown" Margin="0,0,6,0"
-                             ToolTip="Send a message to your chats. Needs Twitch or YouTube logged in and connected, or Social Stream Ninja connected"/>
+                             ToolTip="Send a message to your chats. Needs Twitch, YouTube or Kick logged in and connected, or Social Stream Ninja connected"/>
                     <ComboBox x:Name="SendTargetCombo" Grid.Column="1" MinWidth="92" Margin="0,0,6,0"
                               VerticalAlignment="Center" SelectionChanged="SendTarget_Changed"
                               ToolTip="Where to send: all connected chats, or just one platform"/>

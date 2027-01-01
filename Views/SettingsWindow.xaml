@@ -575,6 +575,11 @@
                                        Text="Importing first saves your current data to a safety backup, then restores the file and restarts the app."/>
                             <TextBlock x:Name="BackupStatus" Foreground="{DynamicResource ThemeAccent}" FontSize="11"
                                        TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            <TextBlock Text="CONNECTION LOG" Style="{StaticResource SecHdr}" Margin="0,18,0,6"/>
+                            <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"
+                                       Text="Every connection to Kick and to its relay, and how it went. If something won't connect, open this, try again, then save it to a file. Log ins are never written to it."/>
+                            <Button Content="Open connection log…" Click="ConnectionLog_Click"
+                                    Style="{StaticResource Btn}" HorizontalAlignment="Left"/>
                         </StackPanel>
                     </ScrollViewer>
 

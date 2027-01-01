@@ -24,6 +24,7 @@ namespace GameTracker.Views
         private readonly SocialStreamConnector _ssn = new();
         private readonly RestreamConnector _restream = new();
         private readonly YouTubeChatConnector _youtube = new();
+        private readonly KickChatConnector _kick = new();
         private readonly TikTokChatConnector _tiktok = new();
         private readonly TikFinityConnector _tikfinity = new();
         private readonly ObservableCollection<ChatRow> _rows = new();
@@ -93,6 +94,7 @@ namespace GameTracker.Views
             Wire(_ssn, s => SsnStatus.Text = s);
             Wire(_restream, s => RestreamStatus.Text = s);
             Wire(_youtube, s => YouTubeStatus.Text = s);
+            Wire(_kick, s => KickStatus.Text = s);
             Wire(_tiktok, s => TikTokStatus.Text = s);
             Wire(_tikfinity, s => TikTokStatus.Text = s);
 
@@ -121,6 +123,7 @@ namespace GameTracker.Views
             _twitchAs = TwitchAs();
             TwitchAuthService.Changed += OnTwitchLoginChanged;
             YouTubeAuthService.Changed += OnYouTubeLoginChanged;
+            KickAuthService.Changed += OnKickLoginChanged;
 
             // The connect bar scrolls rather than push the chat and the send bar off a short window.
             SizeChanged += (_, _) => ConnectScroll.MaxHeight = Math.Max(120, ActualHeight - 260);
@@ -236,9 +239,10 @@ namespace GameTracker.Views
         {
             // Direct Twitch is the only connection with no name of its own that gives message ids.
             bool twitch = string.Equals(m.Platform, "twitch", StringComparison.OrdinalIgnoreCase);
-            bool direct = twitch && m.Via.Length == 0 && m.PlatformId.Length > 0;
+            bool kick = m.Via == "kick";       // straight from Kick, with its own ids too
+            bool direct = kick || (twitch && m.Via.Length == 0 && m.PlatformId.Length > 0);
             return _repeats.Check(ChatKey(m), ViaOf(m, direct), m.PlatformId, m.SourceId,
-                                  direct, twitch && _twitch.IsConnected, DateTime.UtcNow,
+                                  direct, (twitch && _twitch.IsConnected) || (m.Platform == "kick" && _kick.IsLive), DateTime.UtcNow,
                                   spammable: ChatWordMatch.Typed(InvisibleChars.Replace(m.Text ?? string.Empty, ""), SpiderSecret.Command) > 0);
         }
 
@@ -346,7 +350,7 @@ namespace GameTracker.Views
         public ChatSnapshot Snapshot() => Dispatcher.Invoke(() => new ChatSnapshot
         {
             WasConnected = _twitch.IsConnected || _ssn.IsConnected || _restream.IsConnected
-                        || _youtube.IsConnected || _tiktok.IsConnected || _tikfinity.IsConnected,
+                        || _youtube.IsConnected || _kick.IsConnected || _tiktok.IsConnected || _tikfinity.IsConnected,
             Messages = _rows.Select(r => r.Source).Where(s => s != null).Select(s => s!).ToList(),
         });
 
@@ -817,6 +821,8 @@ namespace GameTracker.Views
             if (m.Via == "ssn" && m.Platform == "tiktok" && (_tikfinity.IsLive || _tiktok.IsLive)) return;
             if (m.Via == "ssn" && IsYouTube(m) && _youtube.IsLive &&
                 (m.DonationUsd > 0 || m.EventKind == ChatEventKind.Subscribe)) return;
+            // Logged in to Kick, its follows, subs and KICKs come from Kick itself.
+            if (m.Via == "ssn" && m.Platform == "kick" && _kick.Hears(m.EventKind)) return;
             var user = string.IsNullOrWhiteSpace(m.User) ? "Someone" : m.User;
             switch (m.EventKind)
             {
@@ -830,6 +836,7 @@ namespace GameTracker.Views
                     // Straight from Twitch too, once the log in allows it. Each person counts once, whoever said it first.
                     if (m.Platform == "twitch" && ((m.Via == "ssn" && _twitch.ReadsFollows) ||
                         (m.User.Trim().Length > 0 && !_twitchFollowed.Add(m.User.Trim())))) break;
+                    if (m.Platform == "kick" && m.User.Trim().Length > 0 && !_kickFollowed.Add(m.User.Trim())) break;
                     StreamStatsService.CountFollow();
                     AnnounceAlert(m, "follow", user, $"{user} followed 💚", toast: false);
                     break;
@@ -855,6 +862,7 @@ namespace GameTracker.Views
         }
 
         private readonly HashSet<string> _twitchFollowed = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _kickFollowed = new(StringComparer.OrdinalIgnoreCase);
 
         // With the Twitch box empty (SSN-only streamers), the first Twitch channel SSN names this
         // session is taken as the streamer's. After a raid SSN's tab moves to the raided channel,
@@ -2084,7 +2092,11 @@ namespace GameTracker.Views
         {
             if (string.IsNullOrWhiteSpace(text) || !CanReply(platform)) return;
             RememberSentLine(text);
-            if (_ssn.IsConnected) { _ = _ssn.SendChatAsync(text, ReplyTarget(platform)); return; }
+            var to = ReplyTarget(platform);
+            if (to == "kick" && KickUp) { _ = ReplyOnKickAsync(text); return; }
+            if (_ssn.IsConnected) { _ = _ssn.SendChatAsync(text, to); return; }
+            if (to == null && KickUp) _ = ReplyOnKickAsync(text);
+            if (!_twitch.CanSend) return;
             text = TwitchChatConnector.OneLine(text);
             RememberSentLine(text);
             _ = ReplyOnTwitchAsync(text);
@@ -2108,6 +2120,12 @@ namespace GameTracker.Views
         private readonly Dictionary<string, DateTime> _refusedAt = new();
         private static readonly TimeSpan RefuseGap = TimeSpan.FromSeconds(4);
 
+        /// <summary>Kick is logged in and its chat is up, so replies can go straight there.</summary>
+        private bool KickUp => KickAuthService.CanSend && _kick.IsLive;
+
+        private static async System.Threading.Tasks.Task ReplyOnKickAsync(string text) =>
+            await KickAuthService.SendAsync(text.Length > 500 ? text[..499] + "…" : text);     // how it went is in the connection log
+
         private async System.Threading.Tasks.Task ReplyOnTwitchAsync(string text)
         {
             if (await _twitch.SendMessageAsync(text)) ShowSent(text);
@@ -2115,11 +2133,11 @@ namespace GameTracker.Views
 
         /// <summary>
         /// Automatic replies can reach this platform's chat (no platform: any chat). Without SSN
-        /// they go out on Twitch only: every message sent to YouTube uses up a daily allowance that
+        /// they go out on Twitch and Kick only: every message sent to YouTube uses up a daily allowance that
         /// everyone using the app shares, so that's kept for what the streamer types.
         /// </summary>
         private bool CanReply(string? platform) => _features.ReplyInChat &&
-            (_ssn.IsConnected || (_twitch.CanSend && ReplyTarget(platform) is null or "twitch"));
+            (_ssn.IsConnected || (_twitch.CanSend && ReplyTarget(platform) is null or "twitch") || (KickUp && ReplyTarget(platform) is null or "kick"));
 
         // Twitch doesn't send our own messages back, so what we send there is shown here. If SSN is
         // connected too, the duplicate filter drops its copy.
@@ -2276,9 +2294,16 @@ namespace GameTracker.Views
                     var (ok, why) = await YouTubeAuthService.SendAsync(text);
                     if (ok) sent.Add("YouTube"); else failed.Add($"YouTube ({why})");
                 }
+                async System.Threading.Tasks.Task Kick()
+                {
+                    // Kick sends our own message back with the rest of the chat, so it isn't shown here.
+                    var (ok, why) = await KickAuthService.SendAsync(text);
+                    if (ok) sent.Add("Kick"); else failed.Add($"Kick ({why})");
+                }
 
                 if (target == "twitch" && _twitch.CanSend) await Twitch();
                 else if (target == "youtube" && YouTubeAuthService.CanSend) await YouTube();
+                else if (target == "kick" && KickAuthService.CanSend) await Kick();
                 else if (_ssn.IsConnected)
                 {
                     // SSN sends to every platform it has open; the message echoes back through its feed.
@@ -2289,6 +2314,7 @@ namespace GameTracker.Views
                 {
                     if (_twitch.CanSend) await Twitch();
                     if (YouTubeAuthService.CanSend && _youtube.IsConnected) await YouTube();
+                    if (KickUp) await Kick();
                 }
 
                 if (sent.Count > 0) SendBox.Clear();
@@ -2296,7 +2322,7 @@ namespace GameTracker.Views
                     ? "⚠ Not sent to " + string.Join(", ", failed) + (sent.Count > 0 ? ". Sent to " + string.Join(", ", sent) + "." : "")
                     : sent.Count > 0 ? "Sent to " + string.Join(", ", sent) + "."
                     : target != null ? $"⚠ Can't send to {target}: log in and connect above, or connect Social Stream Ninja."
-                    : "⚠ To send, log in and connect Twitch or YouTube above, or connect Social Stream Ninja.");
+                    : "⚠ To send, log in and connect Twitch, YouTube or Kick above, or connect Social Stream Ninja.");
             }
             finally { SendBtn.IsEnabled = true; }
         }
@@ -2327,6 +2353,8 @@ namespace GameTracker.Views
                 Restream_Click(this, new RoutedEventArgs());
             if (YouTubeAuthService.CanSend && !Wanted(YouTubeBtn))
                 YouTube_Click(this, new RoutedEventArgs());
+            if (KickAuthService.CanSend && !Wanted(KickBtn))
+                Kick_Click(this, new RoutedEventArgs());
             if ((TikFinityCheck.IsChecked == true || !string.IsNullOrWhiteSpace(TikTokBox.Text)) && !Wanted(TikTokBtn))
                 TikTok_Click(this, new RoutedEventArgs());
         }
@@ -2386,6 +2414,18 @@ namespace GameTracker.Views
                     : twitch is { Lapsed: true } ? $"⚠ Your Twitch log in as {twitch.Login} ran out. Log in again to send"
                     : twitch != null ? "Twitch — logged in for clips only. Log in again to send"
                     : "Twitch — channel name to read, log in to send";
+
+            // Without the relay's address in the build there's nothing to log in to.
+            KickRow.Visibility = KickAuthService.Available ? Visibility.Visible : Visibility.Collapsed;
+            var kick = _docsMode ? null : KickAuthService.Current;
+            bool kickIn = kick is { Lapsed: false };
+            KickLoginBtn.Content = _kickLogin != null ? "Cancel" : kickIn ? "Log out" : "Log in";
+            KickBtn.Visibility = kickIn || Wanted(KickBtn) ? Visibility.Visible : Visibility.Collapsed;
+            if (!Wanted(KickBtn))
+                KickStatus.Text = kickIn ? $"Kick — {kick!.Name}"
+                    : kick != null ? $"⚠ Your Kick log in ({kick.Name}) ran out. Log in again"
+                    : "Kick — not logged in";
+            if (kickIn && KickAuthService.Available) AddSendTarget("kick");
 
             bool youtubeIn = youtube is { Lapsed: false };
             YouTubeLoginBtn.Content = _youtubeLogin != null ? "Cancel" : youtubeIn ? "Log out" : "Log in";
@@ -2498,6 +2538,48 @@ namespace GameTracker.Views
             else if (YouTubeAuthService.Current is { } who) { YouTubeBtn.Content = "Disconnect"; await _youtube.ConnectAsync(who.ChannelId); }
         }
 
+        // ---- Kick ----
+
+        private System.Threading.CancellationTokenSource? _kickLogin;
+
+        // It ran out while the window is open: the button goes back to Connect with it.
+        private void OnKickLoginChanged() => Dispatcher.BeginInvoke(() =>
+        {
+            if (_closed || _kickLogin != null) return;
+            if (KickAuthService.Current is not { Lapsed: false }) KickBtn.Content = "Connect";
+            ShowLogins();
+        });
+
+        private async void KickLogin_Click(object sender, RoutedEventArgs e)
+        {
+            // While the browser is open, the button gives up waiting for it.
+            if (_kickLogin != null) { _kickLogin.Cancel(); return; }
+            if (KickAuthService.CanSend)
+            {
+                await _kick.DisconnectAsync();
+                KickBtn.Content = "Connect";
+                KickAuthService.SignOut();
+                return;
+            }
+            var cts = _kickLogin = new System.Threading.CancellationTokenSource();
+            KickLoginBtn.Content = "Cancel";
+            KickStatus.Text = "Log in on the page in your browser…";
+            var (ok, why) = await KickAuthService.LoginAsync(cts.Token);
+            bool cancelled = cts.IsCancellationRequested;
+            _kickLogin = null;
+            cts.Dispose();
+            if (_closed) return;
+            ShowLogins();
+            if (ok) { if (!Wanted(KickBtn)) Kick_Click(this, new RoutedEventArgs()); }
+            else if (!cancelled) KickStatus.Text = "⚠ " + why;
+        }
+
+        private async void Kick_Click(object sender, RoutedEventArgs e)
+        {
+            if (Wanted(KickBtn)) { await _kick.DisconnectAsync(); KickBtn.Content = "Connect"; ShowLogins(); }
+            else if (KickAuthService.CanSend) { KickBtn.Content = "Disconnect"; await _kick.ConnectAsync(string.Empty); }
+        }
+
         // ---- TikTok: a username, or the TikFinity app ----
 
         private async void TikTok_Click(object sender, RoutedEventArgs e)
@@ -2579,8 +2661,10 @@ namespace GameTracker.Views
             _closed = true;
             TwitchAuthService.Changed -= OnTwitchLoginChanged;
             YouTubeAuthService.Changed -= OnYouTubeLoginChanged;
+            KickAuthService.Changed -= OnKickLoginChanged;
             _twitchLogin?.Cancel();
             _youtubeLogin?.Cancel();
+            _kickLogin?.Cancel();
             _sendNoteTimer?.Stop();
             TrackerService.Flush();   // a tick made in the last half-second still counts
             _chattersTimer?.Stop();
@@ -2596,6 +2680,7 @@ namespace GameTracker.Views
             _tts.Dispose();
             _sound.Dispose();
             _twitch.Dispose();
+            _kick.Dispose();
             _ssn.Dispose();
             _restream.Dispose();
             _youtube.Dispose();

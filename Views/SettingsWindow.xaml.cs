@@ -295,9 +295,10 @@ namespace GameTracker.Views
             Step(2, "TW (Twitch): type just your channel name and Connect to read chat, no log in needed. Press Log in to send messages and replies too: it shows a code, you approve it on Twitch, and it's the same log in Voice Clips uses. It also lets Game Hunter see new follows on your own channel. If you logged in with an older version, the button says \"Log in again\": press it once to allow follows too.");
             Step(3, "YT (YouTube): press Log in, pick the Google account you stream on in your browser, and approve. Your live chat connects by itself when you go live. It reads chat, Super Chats, Super Stickers and memberships (new, renewed and gifted), and pays gems for them.");
             Step(4, "TT (TikTok): TikTok has no log in for apps like this, so type your @username and Connect while you're live. That reads chat, gifts, subs, follows and shares, and pays gems for gifts and subs. If TikTok won't connect, run the TikFinity app on this PC and tick \"Use the TikFinity app instead\". Sending to TikTok needs Social Stream Ninja.");
-            Step(5, "SSN (Social Stream Ninja): one session ID brings in every platform SSN supports (YouTube, TikTok, Kick and more). See the next section for the one-time setup.");
-            Step(6, "RS (Restream): paste an access token from a Restream app if you use their service.");
-            Step(7, "\"Auto-connect when a game session starts\" (Settings → Chat) reconnects your saved sources every time you press Start — set it and forget it.");
+            Step(5, "KI (Kick): press Log in and approve it on Kick in your browser. Your chat, follows, subs, gifted subs and KICKs come straight from Kick, and messages and replies go back to it. If it won't connect, look in Settings → Backup → Connection log.");
+            Step(6, "SSN (Social Stream Ninja): one session ID brings in every platform SSN supports (YouTube, TikTok, Kick and more). See the next section for the one-time setup.");
+            Step(7, "RS (Restream): paste an access token from a Restream app if you use their service.");
+            Step(8, "\"Auto-connect when a game session starts\" (Settings → Chat) reconnects your saved sources every time you press Start — set it and forget it.");
 
             Section("Chat — Social Stream Ninja setup (one-time)");
             Body("Social Stream Ninja (SSN) merges chat from every platform — YouTube, TikTok, Kick and more — into one feed. It runs as a browser extension OR the SSN desktop app; either one works, you just need to open its settings screen once.");
@@ -1364,6 +1365,8 @@ namespace GameTracker.Views
         }
 
         // ---- backup / restore ----
+
+        private void ConnectionLog_Click(object sender, RoutedEventArgs e) => ConnectionLogWindow.Open(this);
 
         private void ExportBackup_Click(object sender, RoutedEventArgs e)
         {

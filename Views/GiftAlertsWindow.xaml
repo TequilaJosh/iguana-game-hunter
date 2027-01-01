@@ -196,7 +196,7 @@
                     <TextBlock Text="FOLLOWS, SUBS AND THE REST" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold" Margin="2,6,0,6"/>
                     <ItemsControl x:Name="EventList" ItemTemplate="{StaticResource AlertRow}"/>
                     <TextBlock Foreground="{DynamicResource ThemeTextFaint}" FontSize="11" TextWrapping="Wrap" Margin="2,0,0,0"
-                               Text="Twitch follows need you logged in to Twitch in the Chat window (log in again if you did before this was added). Kick follows come through Social Stream Ninja. TikTok follows and shares come from the TikTok connection. YouTube doesn't tell anyone about free subscribes."/>
+                               Text="Twitch follows need you logged in to Twitch in the Chat window (log in again if you did before this was added). Kick follows come from Kick when you log in to it there, or through Social Stream Ninja. TikTok follows and shares come from the TikTok connection. YouTube doesn't tell anyone about free subscribes."/>
                     <TextBlock Text="GIFTS BY COIN VALUE" Foreground="{DynamicResource ThemeAccent}" FontSize="10" FontWeight="Bold" Margin="2,16,0,6"/>
                     <ItemsControl x:Name="TierList" ItemTemplate="{StaticResource AlertRow}"/>
                     <Button Content="+ Add tier" Click="Add_Click" Style="{StaticResource SmallBtn}" HorizontalAlignment="Left" Margin="0,2,0,6"/>
